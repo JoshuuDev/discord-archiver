@@ -1,0 +1,597 @@
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/db";
+import { getMinioUrl } from "@/lib/utils";
+import { collectEmojiIds } from "@/lib/discordMarkdown";
+
+export interface MessageAttachmentDto {
+  id: string;
+  url: string;
+  filename: string;
+  contentType: string | null;
+  isImage: boolean;
+  isSpoiler: boolean;
+  width: number | null;
+  height: number | null;
+  contentHash: string | null;
+  size: number;
+  discordUrl: string;
+}
+
+export interface ReplyPreviewDto {
+  id: string;
+  authorName: string;
+  authorAvatar: string | null;
+  content: string;
+}
+
+export interface MentionNames {
+  users: Record<string, string>;
+  roles: Record<string, string>;
+  channels: Record<string, string>;
+}
+
+export interface MessageDto {
+  id: string;
+  content: string;
+  createdAt: string;
+  authorId: string;
+  authorName: string;
+  authorAvatar: string;
+  authorBot: boolean;
+  type: number;
+  flags: number;
+  hasEmbeds: boolean;
+  replyToId: string | null;
+  replyTo: ReplyPreviewDto | null;
+  attachments: MessageAttachmentDto[];
+  raw: unknown;
+  emojiUrls: Record<string, string>;
+  mentionNames: MentionNames;
+}
+
+type RawMentions = {
+  users?:
+    | {
+        id: string;
+        username?: string;
+        globalName?: string | null;
+        nickname?: string | null;
+      }[]
+    | string[];
+  roles?: { id: string; name?: string }[] | string[];
+  channels?: { id: string; name?: string | null }[] | string[];
+};
+
+type AuthorNameCache = Map<
+  string,
+  { displayName: string | null; username: string }
+>;
+
+type DbMessage = {
+  id: string;
+  content: string;
+  createdAt: Date;
+  authorId: string;
+  authorUsername: string;
+  authorDisplayName: string | null;
+  authorAvatarUrl: string | null;
+  type: number;
+  flags: number;
+  hasEmbeds: boolean;
+  replyToId: string | null;
+  raw: unknown;
+  attachments: {
+    id: string;
+    discordUrl: string;
+    filename: string;
+    contentType: string | null;
+    size: number;
+    width: number | null;
+    height: number | null;
+    storageKey: string | null;
+    contentHash: string | null;
+    isImage: boolean;
+    isSpoiler: boolean;
+  }[];
+};
+
+/**
+ * Dedupe image attachments within a message (legacy buggy extracts).
+ */
+export function dedupeAttachments(
+  attachments: MessageAttachmentDto[]
+): MessageAttachmentDto[] {
+  const seen = new Set<string>();
+  const out: MessageAttachmentDto[] = [];
+
+  for (const att of attachments) {
+    let key: string;
+    if (att.contentHash) {
+      key = `h:${att.contentHash}`;
+    } else if (att.isImage && att.width && att.height) {
+      key = `d:${att.size}:${att.width}:${att.height}`;
+    } else {
+      // Normalize filename: strip uuid prefixes / path variants
+      const base = att.filename.replace(/^[0-9a-f-]{36}/i, "").toLowerCase();
+      key = `f:${att.size}:${base}:${att.discordUrl.split("?")[0]}`;
+    }
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(att);
+  }
+  return out;
+}
+
+function isBotFromRaw(raw: unknown): boolean {
+  if (raw && typeof raw === "object" && "author" in raw) {
+    const author = (raw as { author?: { bot?: boolean } }).author;
+    return Boolean(author?.bot);
+  }
+  return false;
+}
+
+function getRawMentions(raw: unknown): RawMentions | null {
+  if (!raw || typeof raw !== "object") return null;
+  const mentions = (raw as { mentions?: RawMentions }).mentions;
+  return mentions ?? null;
+}
+
+/** Collect user/channel/role snowflakes from Discord content tokens. */
+export function collectMentionIdsFromText(text: string): {
+  userIds: string[];
+  channelIds: string[];
+  roleIds: string[];
+} {
+  const userIds: string[] = [];
+  const channelIds: string[] = [];
+  const roleIds: string[] = [];
+  if (!text) return { userIds, channelIds, roleIds };
+
+  for (const m of text.matchAll(/<@!?(\d+)>/g)) userIds.push(m[1]);
+  for (const m of text.matchAll(/<#(\d+)>/g)) channelIds.push(m[1]);
+  for (const m of text.matchAll(/<@&(\d+)>/g)) roleIds.push(m[1]);
+  return { userIds, channelIds, roleIds };
+}
+
+function textsFromRaw(raw: unknown): string[] {
+  const out: string[] = [];
+  if (!raw || typeof raw !== "object") return out;
+  const r = raw as {
+    embeds?: { description?: string; title?: string; fields?: { name?: string; value?: string }[] }[];
+  };
+  for (const e of r.embeds || []) {
+    if (e.title) out.push(e.title);
+    if (e.description) out.push(e.description);
+    for (const f of e.fields || []) {
+      if (f.name) out.push(f.name);
+      if (f.value) out.push(f.value);
+    }
+  }
+  return out;
+}
+
+/**
+ * Resolve a single user mention display name (Discord-style priority).
+ * Never returns a bare snowflake — falls back to "user".
+ */
+export function resolveUserMentionName(opts: {
+  overrideNickname?: string | null;
+  rawNickname?: string | null;
+  rawGlobalName?: string | null;
+  rawUsername?: string | null;
+  authorDisplayName?: string | null;
+  authorUsername?: string | null;
+}): string {
+  return (
+    opts.overrideNickname ||
+    opts.rawNickname ||
+    opts.rawGlobalName ||
+    opts.authorDisplayName ||
+    opts.rawUsername ||
+    opts.authorUsername ||
+    "user"
+  );
+}
+
+/**
+ * Resolve a channel mention display name.
+ * Never returns a bare snowflake — falls back to "channel".
+ */
+export function resolveChannelMentionName(opts: {
+  dbName?: string | null;
+  rawName?: string | null;
+}): string {
+  return opts.dbName || opts.rawName || "channel";
+}
+
+/**
+ * Pure merge of mention name sources (for unit tests + mapMessagesToDto).
+ *
+ * Priority (users): override nick → raw nick → raw globalName → archive author
+ * display → raw/username → "user"
+ * Priority (channels): Channel table → raw name → "channel"
+ */
+export function buildMentionNameMaps(input: {
+  userIds: Iterable<string>;
+  channelIds: Iterable<string>;
+  roleIds?: Iterable<string>;
+  overrideMap: Map<string, { nickname: string | null; avatarKey?: string | null }>;
+  authorCache: AuthorNameCache;
+  channelDbNames: Map<string, string>;
+  rawMentionsList: (RawMentions | null | undefined)[];
+}): MentionNames {
+  const users: Record<string, string> = {};
+  const roles: Record<string, string> = {};
+  const channels: Record<string, string> = {};
+
+  // Index raw mention payloads by id
+  const rawUsers = new Map<
+    string,
+    {
+      nickname?: string | null;
+      globalName?: string | null;
+      username?: string;
+    }
+  >();
+  const rawChannels = new Map<string, string | null>();
+  const rawRoles = new Map<string, string | null>();
+
+  for (const mentions of input.rawMentionsList) {
+    if (!mentions) continue;
+    for (const u of mentions.users || []) {
+      if (typeof u === "string") {
+        // Legacy: only know the id — do not treat snowflake as a display name
+        if (!rawUsers.has(u)) rawUsers.set(u, {});
+        continue;
+      }
+      const prev = rawUsers.get(u.id);
+      rawUsers.set(u.id, {
+        nickname: u.nickname ?? prev?.nickname ?? null,
+        globalName: u.globalName ?? prev?.globalName ?? null,
+        username: u.username ?? prev?.username,
+      });
+    }
+    for (const c of mentions.channels || []) {
+      if (typeof c === "string") {
+        if (!rawChannels.has(c)) rawChannels.set(c, null);
+        continue;
+      }
+      if (c.name) rawChannels.set(c.id, c.name);
+      else if (!rawChannels.has(c.id)) rawChannels.set(c.id, null);
+    }
+    for (const r of mentions.roles || []) {
+      if (typeof r === "string") {
+        if (!rawRoles.has(r)) rawRoles.set(r, null);
+        continue;
+      }
+      if (r.name) rawRoles.set(r.id, r.name);
+      else if (!rawRoles.has(r.id)) rawRoles.set(r.id, null);
+    }
+  }
+
+  const allUserIds = new Set<string>([
+    ...input.userIds,
+    ...rawUsers.keys(),
+  ]);
+  for (const id of allUserIds) {
+    const ov = input.overrideMap.get(id);
+    const raw = rawUsers.get(id);
+    const author = input.authorCache.get(id);
+    users[id] = resolveUserMentionName({
+      overrideNickname: ov?.nickname,
+      rawNickname: raw?.nickname,
+      rawGlobalName: raw?.globalName,
+      rawUsername: raw?.username,
+      authorDisplayName: author?.displayName,
+      authorUsername: author?.username,
+    });
+  }
+
+  const allChannelIds = new Set<string>([
+    ...input.channelIds,
+    ...rawChannels.keys(),
+    ...input.channelDbNames.keys(),
+  ]);
+  for (const id of allChannelIds) {
+    channels[id] = resolveChannelMentionName({
+      dbName: input.channelDbNames.get(id),
+      rawName: rawChannels.get(id),
+    });
+  }
+
+  const allRoleIds = new Set<string>([
+    ...(input.roleIds || []),
+    ...rawRoles.keys(),
+  ]);
+  for (const id of allRoleIds) {
+    roles[id] = rawRoles.get(id) || "role";
+  }
+
+  return { users, roles, channels };
+}
+
+async function loadAuthorNameCache(
+  userIds: string[]
+): Promise<AuthorNameCache> {
+  const map: AuthorNameCache = new Map();
+  if (userIds.length === 0) return map;
+
+  const rows = await prisma.$queryRaw<
+    {
+      authorId: string;
+      authorDisplayName: string | null;
+      authorUsername: string;
+    }[]
+  >`
+    SELECT DISTINCT ON ("authorId")
+      "authorId",
+      "authorDisplayName",
+      "authorUsername"
+    FROM "Message"
+    WHERE "authorId" IN (${Prisma.join(userIds)})
+    ORDER BY "authorId", "createdAt" DESC
+  `;
+
+  for (const r of rows) {
+    map.set(r.authorId, {
+      displayName: r.authorDisplayName,
+      username: r.authorUsername,
+    });
+  }
+  return map;
+}
+
+async function loadChannelNameCache(
+  channelIds: string[]
+): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  if (channelIds.length === 0) return map;
+  const rows = await prisma.channel.findMany({
+    where: { id: { in: channelIds } },
+    select: { id: true, name: true },
+  });
+  for (const r of rows) {
+    if (r.name) map.set(r.id, r.name);
+  }
+  return map;
+}
+
+export async function resolveEmojiUrls(contents: string[]): Promise<Record<string, string>> {
+  const ids = new Set<string>();
+  for (const c of contents) {
+    for (const id of collectEmojiIds(c)) ids.add(id);
+  }
+  if (ids.size === 0) return {};
+
+  const cached = await prisma.emojiCache.findMany({
+    where: { id: { in: [...ids] } },
+    select: { id: true, storageKey: true, animated: true },
+  });
+  const map: Record<string, string> = {};
+  for (const e of cached) {
+    const minio = getMinioUrl(e.storageKey, "attachments");
+    if (minio) map[e.id] = minio;
+  }
+  return map;
+}
+
+export async function loadReplyPreviews(
+  replyToIds: (string | null | undefined)[],
+  overrideMap: Map<string, { nickname: string | null; avatarKey: string | null }>
+): Promise<Map<string, ReplyPreviewDto>> {
+  const ids = [...new Set(replyToIds.filter(Boolean) as string[])];
+  if (ids.length === 0) return new Map();
+
+  const parents = await prisma.message.findMany({
+    where: { id: { in: ids } },
+    select: {
+      id: true,
+      content: true,
+      authorId: true,
+      authorUsername: true,
+      authorDisplayName: true,
+      authorAvatarUrl: true,
+    },
+  });
+
+  const map = new Map<string, ReplyPreviewDto>();
+  for (const p of parents) {
+    const ov = overrideMap.get(p.authorId);
+    map.set(p.id, {
+      id: p.id,
+      authorName: ov?.nickname || p.authorDisplayName || p.authorUsername,
+      authorAvatar:
+        getMinioUrl(ov?.avatarKey, "avatars") || p.authorAvatarUrl || null,
+      content: p.content || "",
+    });
+  }
+  return map;
+}
+
+export async function loadOverrideMap(
+  authorIds: string[],
+  sectionId: string
+): Promise<Map<string, { nickname: string | null; avatarKey: string | null }>> {
+  if (authorIds.length === 0) return new Map();
+  const overrides = await prisma.userOverride.findMany({
+    where: {
+      discordUserId: { in: authorIds },
+      OR: [{ sectionId }, { sectionId: null }],
+    },
+  });
+  const overrideMap = new Map<
+    string,
+    { nickname: string | null; avatarKey: string | null }
+  >();
+  for (const o of overrides) {
+    if (o.sectionId === sectionId || !overrideMap.has(o.discordUserId)) {
+      overrideMap.set(o.discordUserId, {
+        nickname: o.nickname,
+        avatarKey: o.avatarKey,
+      });
+    }
+  }
+  return overrideMap;
+}
+
+export async function mapMessagesToDto(
+  messages: DbMessage[],
+  sectionId: string
+): Promise<MessageDto[]> {
+  const authorIds = [...new Set(messages.map((m) => m.authorId))];
+  const parentIds = messages.map((m) => m.replyToId).filter(Boolean) as string[];
+
+  // Load reply parents early so we can collect mention ids + authors from them
+  type ParentRow = {
+    id: string;
+    content: string;
+    authorId: string;
+    authorUsername: string;
+    authorDisplayName: string | null;
+    authorAvatarUrl: string | null;
+  };
+  let parents: ParentRow[] = [];
+  if (parentIds.length) {
+    parents = await prisma.message.findMany({
+      where: { id: { in: [...new Set(parentIds)] } },
+      select: {
+        id: true,
+        content: true,
+        authorId: true,
+        authorUsername: true,
+        authorDisplayName: true,
+        authorAvatarUrl: true,
+      },
+    });
+  }
+  const replyAuthorIds = parents.map((p) => p.authorId);
+
+  // Collect mention snowflakes from content, embeds, reply parents, and raw.mentions
+  const userIdSet = new Set<string>();
+  const channelIdSet = new Set<string>();
+  const roleIdSet = new Set<string>();
+  const rawMentionsList: (RawMentions | null)[] = [];
+
+  const ingestText = (text: string) => {
+    const ids = collectMentionIdsFromText(text);
+    for (const id of ids.userIds) userIdSet.add(id);
+    for (const id of ids.channelIds) channelIdSet.add(id);
+    for (const id of ids.roleIds) roleIdSet.add(id);
+  };
+
+  for (const m of messages) {
+    ingestText(m.content);
+    for (const t of textsFromRaw(m.raw)) ingestText(t);
+    rawMentionsList.push(getRawMentions(m.raw));
+  }
+  for (const p of parents) {
+    ingestText(p.content || "");
+  }
+
+  // Overrides for authors, reply authors, and anyone mentioned in content
+  const fullOverrides = await loadOverrideMap(
+    [...new Set([...authorIds, ...replyAuthorIds, ...userIdSet])],
+    sectionId
+  );
+
+  // Author display-name cache from Message rows (stand-in for a users table)
+  const authorCache = await loadAuthorNameCache([...userIdSet]);
+  // Seed with authors on this page / reply parents (covers users with no prior row race)
+  for (const m of messages) {
+    if (!authorCache.has(m.authorId)) {
+      authorCache.set(m.authorId, {
+        displayName: m.authorDisplayName,
+        username: m.authorUsername,
+      });
+    }
+  }
+  for (const p of parents) {
+    if (!authorCache.has(p.authorId)) {
+      authorCache.set(p.authorId, {
+        displayName: p.authorDisplayName,
+        username: p.authorUsername,
+      });
+    }
+  }
+
+  const channelDbNames = await loadChannelNameCache([...channelIdSet]);
+
+  const mentionNames = buildMentionNameMaps({
+    userIds: userIdSet,
+    channelIds: channelIdSet,
+    roleIds: roleIdSet,
+    overrideMap: fullOverrides,
+    authorCache,
+    channelDbNames,
+    rawMentionsList,
+  });
+
+  // Reply previews with author overrides
+  const fullReplyMap = new Map<string, ReplyPreviewDto>();
+  for (const p of parents) {
+    const ov = fullOverrides.get(p.authorId);
+    fullReplyMap.set(p.id, {
+      id: p.id,
+      authorName: ov?.nickname || p.authorDisplayName || p.authorUsername,
+      authorAvatar:
+        getMinioUrl(ov?.avatarKey, "avatars") || p.authorAvatarUrl || null,
+      content: p.content || "",
+    });
+  }
+
+  const emojiUrls = await resolveEmojiUrls(messages.map((m) => m.content));
+
+  // Also collect emoji from embed descriptions in raw
+  const extraContents: string[] = [];
+  for (const m of messages) {
+    extraContents.push(...textsFromRaw(m.raw));
+  }
+  if (extraContents.length) {
+    Object.assign(emojiUrls, await resolveEmojiUrls(extraContents));
+  }
+
+  return messages.map((m) => {
+    const ov = fullOverrides.get(m.authorId);
+    const avatarUrl =
+      getMinioUrl(ov?.avatarKey, "avatars") ||
+      m.authorAvatarUrl ||
+      `https://cdn.discordapp.com/embed/avatars/${Number(BigInt(m.authorId) % BigInt(5))}.png`;
+
+    const attachments = dedupeAttachments(
+      m.attachments.map((a) => ({
+        id: a.id,
+        url: getMinioUrl(a.storageKey, "attachments") || a.discordUrl,
+        filename: a.filename,
+        contentType: a.contentType,
+        isImage: a.isImage,
+        isSpoiler: a.isSpoiler,
+        width: a.width,
+        height: a.height,
+        contentHash: a.contentHash ?? null,
+        size: a.size,
+        discordUrl: a.discordUrl,
+      }))
+    );
+
+    return {
+      id: m.id,
+      content: m.content,
+      createdAt: m.createdAt.toISOString(),
+      authorId: m.authorId,
+      authorName: ov?.nickname || m.authorDisplayName || m.authorUsername,
+      authorAvatar: avatarUrl,
+      authorBot: isBotFromRaw(m.raw),
+      type: m.type,
+      flags: m.flags,
+      hasEmbeds: m.hasEmbeds,
+      replyToId: m.replyToId,
+      replyTo: m.replyToId ? fullReplyMap.get(m.replyToId) ?? null : null,
+      attachments,
+      raw: m.raw,
+      emojiUrls,
+      mentionNames,
+    };
+  });
+}
+
+export const MESSAGE_PAGE_SIZE = 50;
