@@ -89,7 +89,7 @@ function serializeMessage(msg: DiscordMessage): Prisma.InputJsonValue {
     pinned: msg.pinned,
   };
 
-  return rawData as Prisma.InputJsonValue;
+  return rawData as unknown as Prisma.InputJsonValue;
 }
 
 async function ensureChannelAndGuild(channel: AnyTextChannel) {
