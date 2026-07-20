@@ -1,6 +1,5 @@
 import NextAuth from "next-auth";
 import Discord from "next-auth/providers/discord";
-import { prisma } from "./db";
 
 const adminUserIds = (process.env.ADMIN_USER_IDS || "")
   .split(",")
@@ -8,10 +7,12 @@ const adminUserIds = (process.env.ADMIN_USER_IDS || "")
   .filter(Boolean);
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
+  // Required when running behind Docker / any non-localhost proxy
+  trustHost: true,
   providers: [
     Discord({
-      clientId: process.env.DISCORD_CLIENT_ID!,
-      clientSecret: process.env.DISCORD_CLIENT_SECRET!,
+      clientId: process.env.DISCORD_CLIENT_ID,
+      clientSecret: process.env.DISCORD_CLIENT_SECRET,
       authorization: { params: { scope: "identify" } },
     }),
   ],
@@ -31,10 +32,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       return session;
     },
   },
+  // Sign-in UI lives on /admin itself — don't redirect to a missing page
   pages: {
-    signIn: "/admin/login",
+    signIn: "/admin",
+    error: "/admin",
   },
-  secret: process.env.NEXTAUTH_SECRET,
+  secret: process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET,
 });
 
 export async function requireAdmin() {

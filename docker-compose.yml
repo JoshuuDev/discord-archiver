@@ -113,8 +113,16 @@ services:
       MINIO_BUCKET_ATTACHMENTS: attachments
       MINIO_BUCKET_AVATARS: avatars
       MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-http://localhost:9000}
+      # NextAuth / Auth.js
       NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost:3000}
+      AUTH_URL: ${NEXTAUTH_URL:-http://localhost:3000}
       NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:-change-me-in-production}
+      AUTH_SECRET: ${NEXTAUTH_SECRET:-change-me-in-production}
+      AUTH_TRUST_HOST: "true"
+      # Discord OAuth (must match the values in your Discord Developer Portal)
+      DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID}
+      DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET}
+      ADMIN_USER_IDS: ${ADMIN_USER_IDS}
     ports:
       - "3000:3000"
     depends_on:

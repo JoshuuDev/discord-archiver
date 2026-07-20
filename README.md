@@ -51,7 +51,10 @@ One message belongs to exactly one section. Archive is static (manual re-extract
    - `ADMIN_USER_IDS` (your Discord user ID(s))
    - Strong passwords for Postgres & MinIO
    - `NEXTAUTH_SECRET` (random string)
-   - `NEXTAUTH_URL` (http://localhost:3000 for local)
+   - `NEXTAUTH_URL` — **must match the URL you open in the browser**
+     - Local only → `http://localhost:3000`
+     - Remote → `http://100.x.x.x:3000`
+     - Also add `http://YOUR_URL/api/auth/callback/discord` in the Discord Developer Portal → OAuth2 → Redirects
 
 2. Start everything:
    ```bash
