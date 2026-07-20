@@ -15,17 +15,21 @@ Public web reader for archived Discord messages + admin tools for extraction, TO
 ## Features
 
 ### Public Reader
-- Discord-like dark UI with sidebar of sections
-- Messages show author (with overrides), content, images, files, stickers
-- Basic Discord markdown + clickable links
+- Discord-like dark UI with **resizable** sidebar of sections (width + list scroll preserved)
+- Messages show author (with overrides), content, images, files, stickers, **embeds**, **replies**, **forwards**, **slash-command** labels
+- Discord markdown (`**bold**`, `_italic_`, spoilers, code blocks, quotes, mentions, custom emoji)
+- Infinite scroll (paginated API) for long sections
+- Image loading shimmer; in-message attachment dedupe
 
 ### Bot `/extract`
-- Slash command (admins / listed users only)
+- Slash command — **bot-side gate only**: Discord Server Administrators **or** users/roles in `ADMIN_USER_IDS` / `ADMIN_ROLE_IDS`. Not limited by Discord’s Administrator slash default (so allow-listed non–server-admins can run it). Everyone else is blocked.
 - Channel picker for the current server, or `channel_id` for any server the bot is in
+- Optional `force:true` — re-fetch and **update** messages already in the DB (refreshes `raw` for forwards/slash metadata, attachment hashes, emoji cache). **Preserves `sectionId`**. Default is insert-only (skips existing IDs).
+- Optional `after` — only messages after a message ID (works with force)
 - Fetches messages in batches of 100
 - Writes to DB every 100 messages (resume-friendly)
 - Downloads attachments to MinIO (logs warning if >50 MB, still keeps them)
-- Live progress embed on the reply message
+- Live progress embed on the reply message (created / updated counts)
 - Handles thousands of messages without loading everything into memory
 
 ### Admin Tools (Discord OAuth, restricted to `ADMIN_USER_IDS`)
@@ -74,17 +78,36 @@ Key points:
    docker compose up --build
    ```
 
-3. Run migrations (first time):
+3. Run migrations (first time / after schema changes):
    ```bash
-   docker compose exec web npx prisma migrate dev --schema=./shared/prisma/schema.prisma --name init
-   # or from host (inside web/ or bot/): npx prisma migrate dev --schema=../shared/prisma/schema.prisma --name init
+   # Preferred: run inside the web container (DATABASE_URL is already set there)
+   docker compose exec web npx prisma migrate deploy --schema=./shared/prisma/schema.prisma
+
+   # Or from the host — DATABASE_URL is NOT in .env by default (compose injects it).
+   # Use localhost because Postgres is published on 127.0.0.1:5432:
+   export DATABASE_URL="postgresql://discord:YOUR_POSTGRES_PASSWORD@127.0.0.1:5432/discord_archive"
+   npx prisma migrate deploy --schema=./shared/prisma/schema.prisma
+   ```
+
+   After schema changes that add Prisma fields (e.g. `Attachment.discordId`), also **rebuild** bot/web so `prisma generate` runs in the image:
+   ```bash
+   docker compose up -d --build bot web
+   ```
+   If extract still says “Unknown field `discordId`”, an old volume may be shadowing `node_modules`. Remove only those volumes (not Postgres data):
+   ```bash
+   docker compose stop bot web
+   docker volume rm discord-archiver_bot_node_modules discord-archiver_web_node_modules 2>/dev/null || true
+   # volume names may be prefixed with the compose project name — check: docker volume ls | grep node_modules
+   docker compose up -d --build bot web
+   docker compose exec web npx prisma migrate deploy --schema=./shared/prisma/schema.prisma
    ```
 
 4. Invite the bot to your test server with **Read Message History**, **View Channel**, **Send Messages**, **Embed Links**.
 
-5. In Discord: `/extract` in a channel (must be admin or listed in `ADMIN_USER_IDS`).
+5. In Discord: `/extract` in a channel (guild Server Admin **or** listed in `ADMIN_USER_IDS` / `ADMIN_ROLE_IDS`).
    - Same server: optional `channel` picker, or defaults to the current channel.
    - Another server the bot is in: pass `channel_id` (right‑click channel → Copy Channel ID; enable Developer Mode if needed). `channel_id` overrides `channel`.
+   - To backfill forwards / slash-command metadata on already-archived messages: `/extract force:true` (optionally with `after`).
 
 6. Open http://localhost:3000 – public reader.  
    http://localhost:3000/admin – sign in with Discord for tools.
@@ -126,14 +149,24 @@ Key points:
 - Docker Compose setup
 
 **Still nice-to-have**
-- Better Discord markdown / embed renderer
-- Infinite scroll / “load more” on the reader (currently loads first 50)
 - Bot command to read a TOC channel automatically
+- Reactions / components / polls UI
 - Production hardening (HTTPS, resource limits, etc.)
+- Use `/extract force:true` to backfill forwards, interaction metadata, emoji cache, and attachment content hashes without losing section assignments
+
+### Maintenance
+- Deduplicate legacy double image attachments (dry-run by default):
+  ```bash
+  cd web && npm run dedupe:attachments
+  # apply: npm run dedupe:attachments -- --apply
+  # one section: npm run dedupe:attachments -- --section <sectionId> --apply
+  ```
+- Markdown unit tests: `cd web && npm run test:markdown`
 
 ## Security Notes
 
 - Reader is public by design.
-- Only users listed in `ADMIN_USER_IDS` can access `/admin` and run `/extract`.
+- Only users listed in `ADMIN_USER_IDS` can access web `/admin`.
+- `/extract` is allowed for guild Server Administrators **or** `ADMIN_USER_IDS` / `ADMIN_ROLE_IDS` (enforced by the bot, not Discord defaults).
 - Bot should only be invited to the specific servers you control.
 - Keep `.env` out of git.

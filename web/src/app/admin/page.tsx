@@ -93,7 +93,9 @@ export default async function AdminPage() {
           <p className="font-medium text-white mb-1">How to extract</p>
           <p>
             In Discord, run <code className="bg-black/30 px-1 rounded">/extract</code> in the
-            target channel (admins only). Progress updates live on the reply message. Attachments
+            target channel (guild Server Admin or bot allow-list). Use{" "}
+            <code className="bg-black/30 px-1 rounded">force:true</code> to refresh existing
+            messages. Progress updates live on the reply message. Attachments
             are stored in MinIO automatically.
           </p>
         </div>
