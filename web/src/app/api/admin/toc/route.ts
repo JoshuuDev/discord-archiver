@@ -1,23 +1,16 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { snowflakeCompare } from "@/lib/toc";
 
 interface IncomingSection {
   name: string;
   messageId: string | null;
   channelId: string | null;
   guildId: string | null;
+  /** Display order from TOC parse sequence. Future rename/reorder only touch name/order. */
+  order?: number;
   warning?: string;
-}
-
-/**
- * Discord snowflakes are time-ordered. We treat them as strings for comparison
- * (they are fixed-width enough that lexicographic order matches numeric order
- * for IDs generated around the same era).
- */
-function snowflakeCompare(a: string, b: string): number {
-  if (a.length !== b.length) return a.length - b.length;
-  return a < b ? -1 : a > b ? 1 : 0;
 }
 
 export async function POST(req: NextRequest) {
@@ -33,7 +26,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "No sections provided" }, { status: 400 });
   }
 
-  // Keep only sections that have a usable link
+  // Keep only sections that have a usable link; preserve relative parse order
   const valid = incoming.filter((s) => s.messageId && s.channelId);
   const skipped = incoming.filter((s) => !s.messageId || !s.channelId);
 
@@ -47,20 +40,36 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  // Group by channel (TOC can theoretically span channels, but usually one)
-  const byChannel = new Map<string, IncomingSection[]>();
-  for (const s of valid) {
-    const list = byChannel.get(s.channelId!) || [];
-    list.push(s);
-    byChannel.set(s.channelId!, list);
-  }
+  // Global display order base so multi-channel TOCs still match paste order in the sidebar.
+  // order is independent of message chronology (future reorder only rewrites this field).
+  const maxOrder = await prisma.section.aggregate({ _max: { order: true } });
+  let orderCursor = (maxOrder._max.order ?? -1) + 1;
 
-  const createdSections: { id: string; name: string; assigned: number }[] = [];
-  let totalAssigned = 0;
+  // Rank by client-provided order (parse sequence) so future pre-submit reorder works;
+  // then assign dense sequential values from the global base to avoid colliding with existing rows.
+  const ranked = valid
+    .map((s, index) => ({
+      s,
+      rank:
+        typeof s.order === "number" && Number.isFinite(s.order) ? s.order : index,
+    }))
+    .sort((a, b) => a.rank - b.rank);
 
-  for (const [channelId, channelSections] of byChannel) {
-    // Ensure guild + channel exist
-    const guildId = channelSections[0].guildId || "unknown";
+  // Create sections in TOC/display order first — before message assignment.
+  // Snowflake sort is used only later for chronological message ranges.
+  type DbSection = {
+    id: string;
+    name: string;
+    startMessageId: string;
+    channelId: string;
+    guildId: string;
+  };
+  const dbSections: DbSection[] = [];
+
+  for (const { s } of ranked) {
+    const channelId = s.channelId!;
+    const guildId = s.guildId || "unknown";
+
     await prisma.guild.upsert({
       where: { id: guildId },
       create: { id: guildId, name: "Imported" },
@@ -76,41 +85,47 @@ export async function POST(req: NextRequest) {
       update: {},
     });
 
-    // Sort by start message ID (oldest first)
-    const sorted = [...channelSections].sort((a, b) =>
-      snowflakeCompare(a.messageId!, b.messageId!)
-    );
-
-    // Create section rows first
-    const dbSections: { id: string; name: string; startMessageId: string }[] = [];
-    let orderBase = await prisma.section.count({
-      where: { originChannelId: channelId },
+    const section = await prisma.section.create({
+      data: {
+        name: s.name,
+        originChannelId: channelId,
+        startMessageId: s.messageId!,
+        // Display order = TOC paste order (not snowflake chronology).
+        order: orderCursor++,
+      },
     });
 
-    for (const s of sorted) {
-      const section = await prisma.section.create({
-        data: {
-          name: s.name,
-          originChannelId: channelId,
-          startMessageId: s.messageId!,
-          order: orderBase++,
-        },
-      });
-      dbSections.push({
-        id: section.id,
-        name: section.name,
-        startMessageId: s.messageId!,
-      });
-    }
+    dbSections.push({
+      id: section.id,
+      name: section.name,
+      startMessageId: s.messageId!,
+      channelId,
+      guildId,
+    });
+  }
 
-    // Assign messages to ranges: [start_i, start_{i+1})
-    for (let i = 0; i < dbSections.length; i++) {
-      const current = dbSections[i];
-      const next = dbSections[i + 1];
+  // Message assignment: group by channel, sort by snowflake for chronological ranges only.
+  // Do not use this sort for Section.order.
+  const byChannel = new Map<string, DbSection[]>();
+  for (const s of dbSections) {
+    const list = byChannel.get(s.channelId) || [];
+    list.push(s);
+    byChannel.set(s.channelId, list);
+  }
 
-      // Build the where clause for the range
-      // We use createdAt when possible for robustness, but fall back to id ordering.
-      // First look up the actual timestamps of the boundary messages if they exist.
+  const createdSections: { id: string; name: string; assigned: number }[] = [];
+  let totalAssigned = 0;
+
+  for (const [channelId, channelSections] of byChannel) {
+    const sorted = [...channelSections].sort((a, b) =>
+      snowflakeCompare(a.startMessageId, b.startMessageId)
+    );
+
+    // Assign messages to ranges: [start_i, start_{i+1}) in chronological order
+    for (let i = 0; i < sorted.length; i++) {
+      const current = sorted[i];
+      const next = sorted[i + 1];
+
       const startMsg = await prisma.message.findUnique({
         where: { id: current.startMessageId },
         select: { createdAt: true },
@@ -139,8 +154,6 @@ export async function POST(req: NextRequest) {
         });
       } else {
         // Fallback: pure snowflake range on id
-        // Prisma doesn't support string range comparison easily for snowflakes,
-        // so we fetch candidate IDs and update in batches.
         const candidates = await prisma.message.findMany({
           where: { channelId, sectionId: null },
           select: { id: true },
@@ -167,7 +180,6 @@ export async function POST(req: NextRequest) {
         }
       }
 
-      // Also set endMessageId on the section for reference
       if (next) {
         await prisma.section.update({
           where: { id: current.id },
@@ -184,15 +196,19 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  // Report created sections in parse/display order (not snowflake order)
+  const byId = new Map(createdSections.map((c) => [c.id, c]));
+  const orderedReport = dbSections.map((s) => byId.get(s.id)!).filter(Boolean);
+
   return NextResponse.json({
     ok: true,
-    created: createdSections.length,
+    created: orderedReport.length,
     totalAssigned,
-    sections: createdSections,
+    sections: orderedReport,
     skipped: skipped.map((s) => ({ name: s.name, reason: s.warning || "missing link" })),
     message:
       totalAssigned === 0
         ? "Sections created but no messages were assigned. Make sure you ran /extract on the channel first."
-        : `Created ${createdSections.length} sections and assigned ${totalAssigned} messages.`,
+        : `Created ${orderedReport.length} sections and assigned ${totalAssigned} messages.`,
   });
 }

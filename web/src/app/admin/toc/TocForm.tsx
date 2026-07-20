@@ -1,89 +1,7 @@
 "use client";
 
 import { useState } from "react";
-
-interface ParsedSection {
-  name: string;
-  messageId: string | null;
-  channelId: string | null;
-  guildId: string | null;
-  rawLink: string | null;
-  warning?: string;
-}
-
-function parseToc(text: string): ParsedSection[] {
-  const lines = text
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-
-  const linkRegex =
-    /https:\/\/(?:ptb\.|canary\.)?discord\.com\/channels\/(\d+)\/(\d+)\/(\d+)/i;
-  const titleRegex = /^(Session\s+\d+|Chapter\s+\d+|Part\s+\d+)[^\n(]*(\([^)]+\))?/i;
-
-  const sections: ParsedSection[] = [];
-  let pendingTitle: string | null = null;
-
-  for (const line of lines) {
-    const linkMatch = line.match(linkRegex);
-    const titleMatch = line.match(titleRegex);
-
-    if (titleMatch && linkMatch) {
-      // "Session 1 (Title): https://..."
-      const name = titleMatch[0].replace(/:\s*$/, "").trim();
-      sections.push({
-        name,
-        guildId: linkMatch[1],
-        channelId: linkMatch[2],
-        messageId: linkMatch[3],
-        rawLink: linkMatch[0],
-      });
-      pendingTitle = null;
-    } else if (titleMatch && !linkMatch) {
-      pendingTitle = titleMatch[0].trim();
-    } else if (linkMatch && pendingTitle) {
-      sections.push({
-        name: pendingTitle,
-        guildId: linkMatch[1],
-        channelId: linkMatch[2],
-        messageId: linkMatch[3],
-        rawLink: linkMatch[0],
-      });
-      pendingTitle = null;
-    } else if (linkMatch) {
-      sections.push({
-        name: `Untitled (${linkMatch[3].slice(-6)})`,
-        guildId: linkMatch[1],
-        channelId: linkMatch[2],
-        messageId: linkMatch[3],
-        rawLink: linkMatch[0],
-        warning: "No title found before this link",
-      });
-    } else if (titleMatch) {
-      sections.push({
-        name: titleMatch[0].trim(),
-        guildId: null,
-        channelId: null,
-        messageId: null,
-        rawLink: null,
-        warning: "No Discord message link provided",
-      });
-    }
-  }
-
-  if (pendingTitle) {
-    sections.push({
-      name: pendingTitle,
-      guildId: null,
-      channelId: null,
-      messageId: null,
-      rawLink: null,
-      warning: "No Discord message link provided",
-    });
-  }
-
-  return sections;
-}
+import { parseToc, type ParsedSection } from "@/lib/toc";
 
 export function TocForm() {
   const [text, setText] = useState("");
@@ -123,10 +41,16 @@ export function TocForm() {
         value={text}
         onChange={(e) => setText(e.target.value)}
         rows={12}
-        placeholder={`Session 87 (Arrival)
+        placeholder={`Session 1 (Introduction)
 https://discord.com/channels/<server-id>/<channel-id>/<message-id>
 
-Session 88 (88 - The Thirteen Great Families)
+Private Session 1 (Side Story)
+https://discord.com/channels/<server-id>/<channel-id>/<message-id>
+
+INTERMISSION #1
+https://discord.com/channels/<server-id>/<channel-id>/<message-id>
+
+Session 118.5 (Halfway)
 https://discord.com/channels/<server-id>/<channel-id>/<message-id>`}
         className="w-full bg-[var(--discord-channel)] border border-[#1e1f22] rounded-lg p-3 text-sm font-mono text-[var(--discord-text)] focus:outline-none focus:border-[var(--discord-accent)]"
       />
@@ -157,14 +81,18 @@ https://discord.com/channels/<server-id>/<channel-id>/<message-id>`}
           <table className="w-full text-sm">
             <thead className="bg-black/20 text-[var(--discord-muted)]">
               <tr>
+                <th className="text-left p-3 w-12">#</th>
                 <th className="text-left p-3">Section name</th>
                 <th className="text-left p-3">Message ID</th>
                 <th className="text-left p-3">Notes</th>
               </tr>
             </thead>
             <tbody>
-              {parsed.map((s, i) => (
-                <tr key={i} className="border-t border-black/20">
+              {parsed.map((s) => (
+                <tr key={s.order} className="border-t border-black/20">
+                  <td className="p-3 text-[var(--discord-muted)] tabular-nums">
+                    {s.order + 1}
+                  </td>
                   <td className="p-3 font-medium">{s.name}</td>
                   <td className="p-3 font-mono text-xs">
                     {s.messageId || "—"}

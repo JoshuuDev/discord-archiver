@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Discord Archive",
-  description: "Read archived Discord conversations",
+  title: "Discord Archiver Viewer",
+  description: "Read the archived Discord Archiver campaign",
 };
 
 export default function RootLayout({

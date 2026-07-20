@@ -17,7 +17,7 @@ export default async function HomePage() {
       {/* Sidebar */}
       <aside className="w-60 flex-shrink-0 bg-[var(--discord-sidebar)] flex flex-col">
         <div className="h-12 px-4 flex items-center shadow-md font-semibold text-white border-b border-black/20">
-          Discord Archive
+          Discord Archiver
         </div>
         <div className="flex-1 overflow-y-auto py-2">
           <div className="px-2 mb-1">
