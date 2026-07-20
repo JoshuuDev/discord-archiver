@@ -16,4 +16,6 @@ RUN npx prisma generate --schema=./prisma/schema.prisma
 
 COPY bot .
 
-CMD ["npm", "run", "dev"]
+RUN npm run build
+
+CMD ["npm", "start"]

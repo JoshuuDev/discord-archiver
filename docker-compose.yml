@@ -9,7 +9,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     ports:
-      - "5432:5432"
+      - "127.0.0.1:5432:5432"  # Only accessible from localhost on server
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U discord -d discord_archive"]
       interval: 5s
@@ -22,7 +22,7 @@ services:
     volumes:
       - redis_data:/data
     ports:
-      - "6379:6379"
+      - "127.0.0.1:6379:6379"  # Only accessible from localhost on server
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
@@ -124,7 +124,7 @@ services:
       DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET}
       ADMIN_USER_IDS: ${ADMIN_USER_IDS}
     ports:
-      - "3000:3000"
+      - "80:3000"  # Production: web app on standard HTTP port
     depends_on:
       postgres:
         condition: service_healthy

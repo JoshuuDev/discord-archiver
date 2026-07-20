@@ -15,5 +15,7 @@ RUN npx prisma generate --schema=./prisma/schema.prisma
 
 COPY web .
 
+RUN npm run build
+
 EXPOSE 3000
-CMD ["npm", "run", "dev"]
+CMD ["npm", "start"]

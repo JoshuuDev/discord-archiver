@@ -39,6 +39,14 @@ One message belongs to exactly one section. Archive is static (manual re-extract
 
 200k messages + ~20 concurrent users is very light. A single small VM (2 vCPU / 4–8 GB) is more than enough. Postgres + Next.js + MinIO will sit almost idle. No expected performance problems.
 
+## Production Deployment (port 80)
+
+See the instructions in your latest response or the updated Dockerfiles/compose for hosting on a public server. Key points:
+- Web runs on host port 80.
+- Internal services (Postgres, Redis) bound to localhost.
+- MinIO on port 9000 for file serving.
+- Dockerfiles now build production bundles (`npm run build` + `start`).
+
 ## Quick Start
 
 1. Copy env:
