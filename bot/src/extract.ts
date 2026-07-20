@@ -233,6 +233,9 @@ export async function extractChannel(options: ExtractOptions): Promise<{
   };
 
   try {
+    // Direction: true = walk forward (after), false = walk backward (before)
+    const isForward = Boolean(afterMessageId && !beforeMessageId);
+
     while (true) {
       const fetchOptions: {
         limit: number;
@@ -240,15 +243,11 @@ export async function extractChannel(options: ExtractOptions): Promise<{
         before?: string;
       } = { limit: BATCH_SIZE };
 
-      // We always walk from newest → oldest when doing full history,
-      // or after → newer when doing incremental.
-      // For simplicity and resume support we use "before" for full dumps
-      // and "after" when the caller supplies a starting point.
-      if (afterMessageId && !beforeMessageId) {
-        // incremental / forward
+      // Full history walks newest → oldest using "before".
+      // Incremental (after=...) walks oldest → newest using "after".
+      if (isForward) {
         if (lastId) fetchOptions.after = lastId;
       } else {
-        // full history or bounded: walk backwards
         if (lastId) fetchOptions.before = lastId;
         if (beforeMessageId && !lastId) fetchOptions.before = beforeMessageId;
       }
@@ -256,10 +255,15 @@ export async function extractChannel(options: ExtractOptions): Promise<{
       const batch = await channel.messages.fetch(fetchOptions);
       if (batch.size === 0) break;
 
-      // Discord returns newest first
+      // Discord returns newest-first. Sort oldest → newest so we process chronologically.
       const sorted = [...batch.values()].sort(
         (a, b) => a.createdTimestamp - b.createdTimestamp
       );
+
+      // Track the extreme IDs of THIS batch so the next cursor advances correctly.
+      // Backward mode needs the oldest ID; forward mode needs the newest ID.
+      const batchOldestId = sorted[0]?.id;
+      const batchNewestId = sorted[sorted.length - 1]?.id;
 
       for (const msg of sorted) {
         // Skip if we already have it (idempotent)
@@ -268,7 +272,6 @@ export async function extractChannel(options: ExtractOptions): Promise<{
           select: { id: true },
         });
         if (existing) {
-          lastId = msg.id;
           continue;
         }
 
@@ -304,7 +307,6 @@ export async function extractChannel(options: ExtractOptions): Promise<{
         // Stickers are treated like images in the UI later; we keep them in raw.
         // Optionally we could also download sticker assets here.
 
-        lastId = msg.id;
         processed++;
 
         if (messagesBuffer.length >= DB_FLUSH_EVERY) {
@@ -315,7 +317,15 @@ export async function extractChannel(options: ExtractOptions): Promise<{
         }
       }
 
-      // Safety: if we got fewer than BATCH_SIZE we are done
+      // Advance the cursor PAST this batch so we never re-fetch the same range.
+      // This is the critical fix that lets long extracts (and resumes) terminate.
+      if (isForward) {
+        lastId = batchNewestId;
+      } else {
+        lastId = batchOldestId;
+      }
+
+      // Safety: if we got fewer than BATCH_SIZE we reached the end of history
       if (batch.size < BATCH_SIZE) break;
     }
 
