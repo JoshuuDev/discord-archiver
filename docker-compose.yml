@@ -92,11 +92,13 @@ services:
         condition: service_completed_successfully
     volumes:
       # Source mount removed so the production build (dist/) from the image is used.
-      # Uncomment the next line if you want live code reload during development.
+      # Do NOT mount a named volume over /app/node_modules — it freezes an old
+      # Prisma client and breaks new schema fields (e.g. Attachment.discordId).
+      # Uncomment for live reload in development only:
       # - ./bot:/app
+      # - bot_node_modules:/app/node_modules
       - ./shared:/shared
       - ./shared:/app/shared          # so Prisma sees schema under the project root
-      - bot_node_modules:/app/node_modules
 
   web:
     build:
@@ -136,15 +138,14 @@ services:
         condition: service_healthy
     volumes:
       # Source mount removed so the production build (.next/) from the image is used.
-      # Uncomment the next line if you want live code reload during development.
+      # Do NOT mount a named volume over /app/node_modules (stale Prisma client).
+      # Uncomment for live reload in development only:
       # - ./web:/app
+      # - web_node_modules:/app/node_modules
       - ./shared:/shared
       - ./shared:/app/shared          # so Prisma sees schema under the project root
-      - web_node_modules:/app/node_modules
 
 volumes:
   postgres_data:
   redis_data:
   minio_data:
-  bot_node_modules:
-  web_node_modules:
