@@ -13,7 +13,14 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     Discord({
       clientId: process.env.DISCORD_CLIENT_ID,
       clientSecret: process.env.DISCORD_CLIENT_SECRET,
-      authorization: { params: { scope: "identify" } },
+      // Must include the full authorize URL when overriding params.
+      // Auth.js deep-merge replaces a string default endpoint with `{}` if only
+      // `{ params }` is provided, which yields host "authjs.dev" and then
+      // `new URL(undefined issuer)` → TypeError: Invalid URL on sign-in.
+      authorization: {
+        url: "https://discord.com/api/oauth2/authorize",
+        params: { scope: "identify" },
+      },
     }),
   ],
   callbacks: {

@@ -41,11 +41,14 @@ One message belongs to exactly one section. Archive is static (manual re-extract
 
 ## Production Deployment (port 80)
 
-See the instructions in your latest response or the updated Dockerfiles/compose for hosting on a public server. Key points:
-- Web runs on host port 80.
-- Internal services (Postgres, Redis) bound to localhost.
-- MinIO on port 9000 for file serving.
-- Dockerfiles now build production bundles (`npm run build` + `start`).
+Key points:
+- Web is published on host port 80 (`80:3000` in compose); the app still listens on 3000 inside the container.
+- Set `NEXTAUTH_URL=http://YOUR_PUBLIC_IP` (or your domain) **without** `:80`.
+- Register `http://YOUR_PUBLIC_IP/api/auth/callback/discord` in the Discord Developer Portal → OAuth2 → Redirects.
+- Internal services (Postgres, Redis) are bound to localhost only.
+- MinIO is on port 9000 for file serving (`MINIO_PUBLIC_URL` must be browser-reachable).
+- Dockerfiles build production bundles (`npm run build` + `start`).
+- After changing `.env`, recreate the web container so env vars reload: `docker compose up -d --force-recreate web`
 
 ## Quick Start
 
@@ -62,6 +65,7 @@ See the instructions in your latest response or the updated Dockerfiles/compose 
    - `NEXTAUTH_URL` — **must match the URL you open in the browser**
      - Local only → `http://localhost:3000`
      - Remote → `http://100.x.x.x:3000`
+     - Production on port 80 → `http://YOUR_PUBLIC_IP` (omit `:80`; default HTTP port)
      - Also add `http://YOUR_URL/api/auth/callback/discord` in the Discord Developer Portal → OAuth2 → Redirects
 
 2. Start everything:
