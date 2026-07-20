@@ -91,7 +91,9 @@ services:
       createbuckets:
         condition: service_completed_successfully
     volumes:
-      - ./bot:/app
+      # Source mount removed so the production build (dist/) from the image is used.
+      # Uncomment the next line if you want live code reload during development.
+      # - ./bot:/app
       - ./shared:/shared
       - ./shared:/app/shared          # so Prisma sees schema under the project root
       - bot_node_modules:/app/node_modules
@@ -133,7 +135,9 @@ services:
       minio:
         condition: service_healthy
     volumes:
-      - ./web:/app
+      # Source mount removed so the production build (.next/) from the image is used.
+      # Uncomment the next line if you want live code reload during development.
+      # - ./web:/app
       - ./shared:/shared
       - ./shared:/app/shared          # so Prisma sees schema under the project root
       - web_node_modules:/app/node_modules
