@@ -93,6 +93,7 @@ services:
     volumes:
       - ./bot:/app
       - ./shared:/shared
+      - ./shared:/app/shared          # so Prisma sees schema under the project root
       - bot_node_modules:/app/node_modules
 
   web:
@@ -126,6 +127,7 @@ services:
     volumes:
       - ./web:/app
       - ./shared:/shared
+      - ./shared:/app/shared          # so Prisma sees schema under the project root
       - web_node_modules:/app/node_modules
 
 volumes:

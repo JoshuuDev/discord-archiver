@@ -35,6 +35,10 @@ Public web reader for archived Discord messages + admin tools for extraction, TO
 
 One message belongs to exactly one section. Archive is static (manual re-extract when needed).
 
+## Hosting Notes
+
+200k messages + ~20 concurrent users is very light. A single small VM (2 vCPU / 4–8 GB) is more than enough. Postgres + Next.js + MinIO will sit almost idle. No expected performance problems.
+
 ## Quick Start
 
 1. Copy env:
@@ -56,8 +60,8 @@ One message belongs to exactly one section. Archive is static (manual re-extract
 
 3. Run migrations (first time):
    ```bash
-   docker compose exec web npx prisma migrate dev --schema=/shared/prisma/schema.prisma --name init
-   # or from host if you have prisma installed
+   docker compose exec web npx prisma migrate dev --schema=./shared/prisma/schema.prisma --name init
+   # or from host (inside web/ or bot/): npx prisma migrate dev --schema=../shared/prisma/schema.prisma --name init
    ```
 
 4. Invite the bot to your test server with **Read Message History**, **View Channel**, **Send Messages**, **Embed Links**.
@@ -113,4 +117,5 @@ One message belongs to exactly one section. Archive is static (manual re-extract
 
 - Reader is public by design.
 - Only users listed in `ADMIN_USER_IDS` can access `/admin` and run `/extract`.
+- Bot should only be invited to the specific servers you control.
 - Keep `.env` out of git.
