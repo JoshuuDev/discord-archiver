@@ -1,0 +1,154 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Guild {
+  id        String   @id // Discord snowflake
+  name      String
+  iconUrl   String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  channels Channel[]
+}
+
+model Channel {
+  id          String   @id // Discord snowflake
+  guildId     String
+  name        String
+  type        Int      @default(0) // 0 = text
+  topic       String?
+  position    Int      @default(0)
+  isVirtual   Boolean  @default(false) // true for combined sections
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  guild       Guild    @relation(fields: [guildId], references: [id], onDelete: Cascade)
+  sections    Section[]
+  messages    Message[]
+
+  @@index([guildId])
+}
+
+model Section {
+  id              String    @id @default(cuid())
+  name            String
+  description     String?
+  originChannelId String
+  startMessageId  String?   // Discord message snowflake that starts this section
+  endMessageId    String?   // exclusive end, or null
+  order           Int       @default(0)
+  isCombined      Boolean   @default(false)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  originChannel   Channel   @relation(fields: [originChannelId], references: [id], onDelete: Cascade)
+  messages        Message[]
+  userOverrides   UserOverride[]
+
+  @@index([originChannelId])
+  @@index([order])
+}
+
+model Message {
+  id            String   @id // Discord snowflake
+  channelId     String
+  sectionId     String?
+  authorId      String
+  authorUsername String
+  authorDisplayName String?
+  authorAvatarUrl String?
+  content       String   @db.Text
+  createdAt     DateTime
+  editedAt      DateTime?
+  type          Int      @default(0)
+  flags         Int      @default(0)
+  pinned        Boolean  @default(false)
+  mentionEveryone Boolean @default(false)
+  // Full original Discord payload for fidelity (embeds, components, stickers, reactions, etc.)
+  raw           Json
+  // Quick access fields
+  hasAttachments Boolean @default(false)
+  hasEmbeds     Boolean  @default(false)
+  replyToId     String?
+
+  channel       Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
+  section       Section? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
+  attachments   Attachment[]
+
+  @@index([channelId, createdAt])
+  @@index([sectionId, createdAt])
+  @@index([authorId])
+  @@index([createdAt])
+}
+
+model Attachment {
+  id            String   @id @default(cuid())
+  messageId     String
+  discordUrl    String   // original CDN URL
+  filename      String
+  contentType   String?
+  size          Int      // bytes
+  width         Int?
+  height        Int?
+  // MinIO object key (null if download failed or too large and skipped)
+  storageKey    String?
+  isImage       Boolean  @default(false)
+  isSpoiler     Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  message       Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@index([messageId])
+}
+
+model UserOverride {
+  id            String   @id @default(cuid())
+  discordUserId String
+  // null sectionId = global override
+  sectionId     String?
+  nickname      String?
+  // MinIO key for custom avatar, or null to use Discord avatar
+  avatarKey     String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  section       Section? @relation(fields: [sectionId], references: [id], onDelete: Cascade)
+
+  @@unique([discordUserId, sectionId])
+  @@index([discordUserId])
+}
+
+model ExtractionJob {
+  id              String   @id @default(cuid())
+  channelId       String
+  status          String   @default("pending") // pending, running, completed, failed
+  totalEstimate   Int?
+  processedCount  Int      @default(0)
+  lastMessageId   String?
+  progressMessageId String? // Discord message the bot is editing for progress
+  error           String?
+  startedAt       DateTime?
+  finishedAt      DateTime?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  @@index([status])
+  @@index([channelId])
+}
+
+model AdminUser {
+  id            String   @id // Discord user snowflake
+  username      String
+  displayName   String?
+  avatarUrl     String?
+  // roles that grant access: "admin", "developer"
+  roles         String[] @default([])
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}

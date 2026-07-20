@@ -1,0 +1,79 @@
+import {
+  S3Client,
+  PutObjectCommand,
+  HeadObjectCommand,
+} from "@aws-sdk/client-s3";
+import { config } from "./config.js";
+import { createWriteStream } from "fs";
+import { pipeline } from "stream/promises";
+import { Readable } from "stream";
+import path from "path";
+import { randomUUID } from "crypto";
+
+export const s3 = new S3Client({
+  endpoint: `http${config.MINIO_USE_SSL ? "s" : ""}://${config.MINIO_ENDPOINT}:${config.MINIO_PORT}`,
+  region: "us-east-1",
+  credentials: {
+    accessKeyId: config.MINIO_ACCESS_KEY,
+    secretAccessKey: config.MINIO_SECRET_KEY,
+  },
+  forcePathStyle: true,
+});
+
+export async function uploadAttachment(
+  buffer: Buffer,
+  filename: string,
+  contentType: string | null,
+  messageId: string
+): Promise<string> {
+  const ext = path.extname(filename) || "";
+  const key = `messages/${messageId}/${randomUUID()}${ext}`;
+
+  await s3.send(
+    new PutObjectCommand({
+      Bucket: config.MINIO_BUCKET_ATTACHMENTS,
+      Key: key,
+      Body: buffer,
+      ContentType: contentType || "application/octet-stream",
+    })
+  );
+
+  return key;
+}
+
+export async function uploadAvatar(
+  buffer: Buffer,
+  userId: string,
+  contentType: string
+): Promise<string> {
+  const ext = contentType.includes("png")
+    ? ".png"
+    : contentType.includes("gif")
+      ? ".gif"
+      : ".jpg";
+  const key = `users/${userId}/${randomUUID()}${ext}`;
+
+  await s3.send(
+    new PutObjectCommand({
+      Bucket: config.MINIO_BUCKET_AVATARS,
+      Key: key,
+      Body: buffer,
+      ContentType: contentType,
+    })
+  );
+
+  return key;
+}
+
+export async function downloadDiscordFile(
+  url: string
+): Promise<{ buffer: Buffer; contentType: string | null; size: number }> {
+  const res = await fetch(url);
+  if (!res.ok) {
+    throw new Error(`Failed to download ${url}: ${res.status} ${res.statusText}`);
+  }
+  const contentType = res.headers.get("content-type");
+  const arrayBuffer = await res.arrayBuffer();
+  const buffer = Buffer.from(arrayBuffer);
+  return { buffer, contentType, size: buffer.length };
+}

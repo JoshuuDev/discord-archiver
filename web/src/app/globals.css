@@ -1,0 +1,62 @@
+@import "tailwindcss";
+
+:root {
+  --discord-bg: #313338;
+  --discord-sidebar: #2b2d31;
+  --discord-channel: #1e1f22;
+  --discord-hover: #35373c;
+  --discord-text: #dbdee1;
+  --discord-muted: #949ba4;
+  --discord-accent: #5865f2;
+  --discord-message-hover: #2e3035;
+}
+
+body {
+  background: var(--discord-bg);
+  color: var(--discord-text);
+  font-family: "gg sans", "Noto Sans", "Helvetica Neue", Helvetica, Arial, sans-serif;
+  margin: 0;
+}
+
+/* Simple Discord-like scrollbar */
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: #1a1b1e;
+  border-radius: 4px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: #0e0f11;
+}
+
+/* Markdown-ish helpers */
+.discord-content a {
+  color: #00a8fc;
+  text-decoration: none;
+}
+.discord-content a:hover {
+  text-decoration: underline;
+}
+.discord-content code {
+  background: #1e1f22;
+  padding: 0.1em 0.3em;
+  border-radius: 3px;
+  font-size: 0.85em;
+}
+.discord-content pre {
+  background: #1e1f22;
+  padding: 0.5em;
+  border-radius: 4px;
+  overflow-x: auto;
+}
+.discord-content blockquote {
+  border-left: 4px solid #4e5058;
+  padding-left: 0.75em;
+  margin: 0.25em 0;
+  color: var(--discord-muted);
+}
