@@ -59,9 +59,27 @@ async function registerCommands() {
   }
 
   try {
-    console.log("[bot] Registering slash commands…");
-    await rest.put(Routes.applicationCommands(clientId), { body: commands });
-    console.log("[bot] Slash commands registered");
+    const guildIds = config.ALLOWED_GUILD_IDS;
+
+    if (guildIds.length > 0) {
+      // Guild commands update instantly (recommended for this bot)
+      console.log(
+        `[bot] Registering slash commands to ${guildIds.length} guild(s)…`
+      );
+      for (const guildId of guildIds) {
+        await rest.put(Routes.applicationGuildCommands(clientId, guildId), {
+          body: commands,
+        });
+        console.log(`[bot] Commands registered for guild ${guildId}`);
+      }
+    } else {
+      // Global commands can take up to ~1 hour to propagate
+      console.log(
+        "[bot] No ALLOWED_GUILD_IDS set – registering global slash commands (may take up to 1h)…"
+      );
+      await rest.put(Routes.applicationCommands(clientId), { body: commands });
+      console.log("[bot] Global slash commands registered");
+    }
   } catch (err) {
     console.error("[bot] Failed to register commands:", err);
   }
