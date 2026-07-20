@@ -26,8 +26,10 @@ interface ExtractOptions {
 }
 
 function serializeMessage(msg: DiscordMessage): Prisma.InputJsonValue {
+  // Type assertion needed because discord.js types (APIEmbed etc.) don't perfectly match Prisma's JsonValue
+  // Prisma Json accepts plain objects/arrays with primitives.
   // Keep a rich but safe snapshot of the original message
-  return {
+  const rawData = {
     id: msg.id,
     type: msg.type,
     content: msg.content,
@@ -86,6 +88,8 @@ function serializeMessage(msg: DiscordMessage): Prisma.InputJsonValue {
     flags: msg.flags.bitfield,
     pinned: msg.pinned,
   };
+
+  return rawData as Prisma.InputJsonValue;
 }
 
 async function ensureChannelAndGuild(channel: AnyTextChannel) {
