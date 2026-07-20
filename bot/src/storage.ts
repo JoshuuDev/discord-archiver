@@ -4,11 +4,8 @@ import {
   HeadObjectCommand,
 } from "@aws-sdk/client-s3";
 import { config } from "./config.js";
-import { createWriteStream } from "fs";
-import { pipeline } from "stream/promises";
-import { Readable } from "stream";
 import path from "path";
-import { randomUUID } from "crypto";
+import { createHash, randomUUID } from "crypto";
 
 export const s3 = new S3Client({
   endpoint: `http${config.MINIO_USE_SSL ? "s" : ""}://${config.MINIO_ENDPOINT}:${config.MINIO_PORT}`,
@@ -19,6 +16,24 @@ export const s3 = new S3Client({
   },
   forcePathStyle: true,
 });
+
+export function sha256(buffer: Buffer): string {
+  return createHash("sha256").update(buffer).digest("hex");
+}
+
+export async function objectExists(bucket: string, key: string): Promise<boolean> {
+  try {
+    await s3.send(
+      new HeadObjectCommand({
+        Bucket: bucket,
+        Key: key,
+      })
+    );
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 export async function uploadAttachment(
   buffer: Buffer,
@@ -37,6 +52,30 @@ export async function uploadAttachment(
       ContentType: contentType || "application/octet-stream",
     })
   );
+
+  return key;
+}
+
+export async function uploadEmoji(
+  buffer: Buffer,
+  emojiId: string,
+  animated: boolean,
+  contentType: string | null
+): Promise<string> {
+  const ext = animated ? ".gif" : contentType?.includes("webp") ? ".webp" : ".png";
+  const key = `emojis/${emojiId}${ext}`;
+
+  const exists = await objectExists(config.MINIO_BUCKET_ATTACHMENTS, key);
+  if (!exists) {
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: config.MINIO_BUCKET_ATTACHMENTS,
+        Key: key,
+        Body: buffer,
+        ContentType: contentType || (animated ? "image/gif" : "image/png"),
+      })
+    );
+  }
 
   return key;
 }

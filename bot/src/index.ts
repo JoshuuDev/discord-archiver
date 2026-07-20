@@ -15,7 +15,7 @@ import {
   TextChannel,
   NewsChannel,
 } from "discord.js";
-import { config, isAdmin } from "./config.js";
+import { config, canRunExtract } from "./config.js";
 import { extractChannel } from "./extract.js";
 import { prisma } from "./db.js";
 
@@ -32,10 +32,13 @@ const client = new Client({
 });
 
 // ---------- Slash command definitions ----------
+// No defaultMemberPermissions: Discord must not hide this from non–server-admins.
+// Access is enforced in checkAccess (server admin OR bot allow-list).
 const commands = [
   new SlashCommandBuilder()
     .setName("extract")
     .setDescription("Extract messages from a channel into the archive database")
+    .setDMPermission(false)
     .addChannelOption((opt) =>
       opt
         .setName("channel")
@@ -57,7 +60,14 @@ const commands = [
         .setDescription("Only messages after this message ID (incremental)")
         .setRequired(false)
     )
-    .setDefaultMemberPermissions(PermissionFlagsBits.Administrator),
+    .addBooleanOption((opt) =>
+      opt
+        .setName("force")
+        .setDescription(
+          "Re-fetch and update messages already in the database (keeps section assignments)"
+        )
+        .setRequired(false)
+    ),
 ].map((c) => c.toJSON());
 
 // ---------- Helpers ----------
@@ -96,16 +106,30 @@ async function registerCommands() {
   }
 }
 
-function checkAccess(interaction: ChatInputCommandInteraction): boolean {
+function memberRoleIds(interaction: ChatInputCommandInteraction): string[] {
   const member = interaction.member;
-  const roleIds =
-    member && "roles" in member
-      ? Array.isArray(member.roles)
-        ? member.roles
-        : [...member.roles.cache.keys()]
-      : [];
+  if (!member || !("roles" in member)) return [];
+  return Array.isArray(member.roles)
+    ? member.roles
+    : [...member.roles.cache.keys()];
+}
 
-  if (!isAdmin(interaction.user.id, roleIds)) {
+/**
+ * Bot-side gate only. Discord does not require Server Administrator to see the command.
+ * Allowed: guild Administrator OR ADMIN_USER_IDS OR ADMIN_ROLE_IDS.
+ */
+function checkAccess(interaction: ChatInputCommandInteraction): boolean {
+  const isGuildAdministrator =
+    interaction.memberPermissions?.has(PermissionFlagsBits.Administrator) ??
+    false;
+
+  if (
+    !canRunExtract({
+      userId: interaction.user.id,
+      memberRoleIds: memberRoleIds(interaction),
+      isGuildAdministrator,
+    })
+  ) {
     return false;
   }
 
@@ -217,6 +241,7 @@ async function handleExtract(interaction: ChatInputCommandInteraction) {
   }
 
   const after = interaction.options.getString("after") ?? undefined;
+  const force = interaction.options.getBoolean("force") ?? false;
   const resolved = await resolveExtractChannel(interaction);
 
   if (!resolved.ok) {
@@ -239,7 +264,10 @@ async function handleExtract(interaction: ChatInputCommandInteraction) {
   const progressEmbed = new EmbedBuilder()
     .setTitle("Starting extraction…")
     .setColor(Colors.Blurple)
-    .setDescription(`Channel: **#${targetChannel.name}**${guildLabel}`)
+    .setDescription(
+      `Channel: **#${targetChannel.name}**${guildLabel}\n` +
+        `Mode: **${force ? "force update" : "insert only"}**`
+    )
     .setTimestamp();
 
   const progressMsg = await interaction.editReply({ embeds: [progressEmbed] });
@@ -248,12 +276,12 @@ async function handleExtract(interaction: ChatInputCommandInteraction) {
     const result = await extractChannel({
       channel: targetChannel,
       afterMessageId: after,
+      force,
       progressMessage: progressMsg as any,
     });
 
-    // Final edit is already done inside extractChannel, but just in case:
     console.log(
-      `[bot] Extract finished for #${targetChannel.name}: ${result.processed} messages`
+      `[bot] Extract finished for #${targetChannel.name}: created=${result.created} updated=${result.updated} (force=${force})`
     );
   } catch (err) {
     console.error("[bot] Extract command failed:", err);

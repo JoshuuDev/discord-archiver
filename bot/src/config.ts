@@ -48,7 +48,26 @@ const envSchema = z.object({
 
 export const config = envSchema.parse(process.env);
 
+/**
+ * Bot allow-list: user IDs and role IDs from env.
+ * Does not include Discord Server Administrator — use canRunExtract for that.
+ */
 export function isAdmin(userId: string, memberRoleIds: string[] = []): boolean {
   if (config.ADMIN_USER_IDS.includes(userId)) return true;
   return memberRoleIds.some((r) => config.ADMIN_ROLE_IDS.includes(r));
+}
+
+/**
+ * Who may run /extract (and similar bot tools):
+ * - Discord Server Administrator in the invocation guild, OR
+ * - user id in ADMIN_USER_IDS, OR
+ * - role id in ADMIN_ROLE_IDS
+ */
+export function canRunExtract(opts: {
+  userId: string;
+  memberRoleIds?: string[];
+  isGuildAdministrator?: boolean;
+}): boolean {
+  if (opts.isGuildAdministrator) return true;
+  return isAdmin(opts.userId, opts.memberRoleIds ?? []);
 }
