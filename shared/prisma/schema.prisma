@@ -90,6 +90,8 @@ model Message {
 model Attachment {
   id            String   @id @default(cuid())
   messageId     String
+  // Discord attachment snowflake (null for legacy rows)
+  discordId     String?
   discordUrl    String   // original CDN URL
   filename      String
   contentType   String?
@@ -98,13 +100,27 @@ model Attachment {
   height        Int?
   // MinIO object key (null if download failed or too large and skipped)
   storageKey    String?
+  // sha256 of downloaded bytes (null if download failed / legacy)
+  contentHash   String?
   isImage       Boolean  @default(false)
   isSpoiler     Boolean  @default(false)
   createdAt     DateTime @default(now())
 
   message       Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
 
+  // discordId is null on legacy rows; PG allows multiple NULLs in a unique pair
+  @@unique([messageId, discordId])
   @@index([messageId])
+  @@index([contentHash])
+}
+
+model EmojiCache {
+  id          String   @id // Discord emoji snowflake
+  name        String
+  animated    Boolean  @default(false)
+  storageKey  String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
 }
 
 model UserOverride {
