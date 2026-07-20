@@ -21,6 +21,7 @@ Public web reader for archived Discord messages + admin tools for extraction, TO
 
 ### Bot `/extract`
 - Slash command (admins / listed users only)
+- Channel picker for the current server, or `channel_id` for any server the bot is in
 - Fetches messages in batches of 100
 - Writes to DB every 100 messages (resume-friendly)
 - Downloads attachments to MinIO (logs warning if >50 MB, still keeps them)
@@ -82,6 +83,8 @@ Key points:
 4. Invite the bot to your test server with **Read Message History**, **View Channel**, **Send Messages**, **Embed Links**.
 
 5. In Discord: `/extract` in a channel (must be admin or listed in `ADMIN_USER_IDS`).
+   - Same server: optional `channel` picker, or defaults to the current channel.
+   - Another server the bot is in: pass `channel_id` (right‑click channel → Copy Channel ID; enable Developer Mode if needed). `channel_id` overrides `channel`.
 
 6. Open http://localhost:3000 – public reader.  
    http://localhost:3000/admin – sign in with Discord for tools.

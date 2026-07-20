@@ -2,7 +2,6 @@ import {
   Client,
   GatewayIntentBits,
   Partials,
-  Collection,
   Events,
   REST,
   Routes,
@@ -13,10 +12,14 @@ import {
   EmbedBuilder,
   Colors,
   MessageFlags,
+  TextChannel,
+  NewsChannel,
 } from "discord.js";
 import { config, isAdmin } from "./config.js";
 import { extractChannel } from "./extract.js";
 import { prisma } from "./db.js";
+
+type ExtractableChannel = TextChannel | NewsChannel;
 
 const client = new Client({
   intents: [
@@ -36,8 +39,16 @@ const commands = [
     .addChannelOption((opt) =>
       opt
         .setName("channel")
-        .setDescription("Channel to extract (defaults to current)")
+        .setDescription("Channel in this server (defaults to current)")
         .addChannelTypes(ChannelType.GuildText, ChannelType.GuildAnnouncement)
+        .setRequired(false)
+    )
+    .addStringOption((opt) =>
+      opt
+        .setName("channel_id")
+        .setDescription(
+          "Channel ID from any server the bot is in (overrides channel option)"
+        )
         .setRequired(false)
     )
     .addStringOption((opt) =>
@@ -110,6 +121,92 @@ function checkAccess(interaction: ChatInputCommandInteraction): boolean {
 }
 
 // ---------- Command handlers ----------
+const SNOWFLAKE_RE = /^\d{17,20}$/;
+
+function isExtractableChannel(ch: unknown): ch is ExtractableChannel {
+  return (
+    !!ch &&
+    typeof ch === "object" &&
+    "type" in ch &&
+    ((ch as { type: ChannelType }).type === ChannelType.GuildText ||
+      (ch as { type: ChannelType }).type === ChannelType.GuildAnnouncement) &&
+    "messages" in ch &&
+    "guild" in ch
+  );
+}
+
+async function resolveExtractChannel(
+  interaction: ChatInputCommandInteraction
+): Promise<{ ok: true; channel: ExtractableChannel } | { ok: false; error: string }> {
+  const channelIdOpt = interaction.options.getString("channel_id")?.trim();
+  const channelOption = interaction.options.getChannel("channel");
+
+  // channel_id wins so admins can target any guild the bot is in
+  if (channelIdOpt) {
+    if (!SNOWFLAKE_RE.test(channelIdOpt)) {
+      return {
+        ok: false,
+        error:
+          "Invalid `channel_id`. Paste a Discord channel snowflake (17–20 digits).",
+      };
+    }
+
+    let fetched;
+    try {
+      fetched = await client.channels.fetch(channelIdOpt);
+    } catch {
+      return {
+        ok: false,
+        error:
+          "Could not access that channel. Check the ID and that the bot is in that server with View Channel + Read Message History.",
+      };
+    }
+
+    if (!fetched) {
+      return {
+        ok: false,
+        error: "Channel not found. Is the bot still in that server?",
+      };
+    }
+
+    if (!isExtractableChannel(fetched)) {
+      return {
+        ok: false,
+        error: "That ID is not a text or announcement channel.",
+      };
+    }
+
+    // Target may be in any guild the bot is in; ALLOWED_GUILD_IDS only
+    // gates where the slash command may be *invoked* (see checkAccess).
+    return { ok: true, channel: fetched };
+  }
+
+  // Prefer explicit channel option, else the channel where the command was run
+  let candidate: unknown =
+    channelOption && "messages" in channelOption
+      ? channelOption
+      : interaction.channel;
+
+  // Interaction-resolved channels can lack the messages manager; re-fetch fully
+  if (!isExtractableChannel(candidate) && channelOption?.id) {
+    try {
+      candidate = await client.channels.fetch(channelOption.id);
+    } catch {
+      /* fall through to error below */
+    }
+  }
+
+  if (!isExtractableChannel(candidate)) {
+    return {
+      ok: false,
+      error:
+        "Please choose a text or announcement channel, or pass `channel_id` for a channel in another server.",
+    };
+  }
+
+  return { ok: true, channel: candidate };
+}
+
 async function handleExtract(interaction: ChatInputCommandInteraction) {
   if (!checkAccess(interaction)) {
     await interaction.reply({
@@ -119,40 +216,37 @@ async function handleExtract(interaction: ChatInputCommandInteraction) {
     return;
   }
 
-  const channelOption = interaction.options.getChannel("channel");
   const after = interaction.options.getString("after") ?? undefined;
+  const resolved = await resolveExtractChannel(interaction);
 
-  const targetChannel =
-    channelOption && "messages" in channelOption
-      ? channelOption
-      : interaction.channel;
-
-  if (
-    !targetChannel ||
-    (targetChannel.type !== ChannelType.GuildText &&
-      targetChannel.type !== ChannelType.GuildAnnouncement)
-  ) {
+  if (!resolved.ok) {
     await interaction.reply({
-      content: "Please choose a text or announcement channel.",
+      content: resolved.error,
       flags: MessageFlags.Ephemeral,
     });
     return;
   }
 
+  const targetChannel = resolved.channel;
+
   // Defer + create progress message
   await interaction.deferReply();
+
+  const guildLabel = targetChannel.guild
+    ? ` (${targetChannel.guild.name})`
+    : "";
 
   const progressEmbed = new EmbedBuilder()
     .setTitle("Starting extraction…")
     .setColor(Colors.Blurple)
-    .setDescription(`Channel: **#${targetChannel.name}**`)
+    .setDescription(`Channel: **#${targetChannel.name}**${guildLabel}`)
     .setTimestamp();
 
   const progressMsg = await interaction.editReply({ embeds: [progressEmbed] });
 
   try {
     const result = await extractChannel({
-      channel: targetChannel as any,
+      channel: targetChannel,
       afterMessageId: after,
       progressMessage: progressMsg as any,
     });
