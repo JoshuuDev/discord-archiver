@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { MessageList } from "@/components/MessageList";
 import { mapMessagesToDto, MESSAGE_PAGE_SIZE } from "@/lib/messages";
 import { ActiveSectionSetter } from "@/components/ActiveSectionSetter";
+import { UserChrome } from "@/components/UserChrome";
 
 export const dynamic = "force-dynamic";
 
@@ -37,14 +38,19 @@ export default async function SectionPage({ params }: Props) {
   return (
     <>
       <ActiveSectionSetter sectionId={id} />
-      <header className="h-12 px-4 flex items-center shadow-md border-b border-black/20 flex-shrink-0">
-        <span className="text-lg opacity-60 mr-2">#</span>
-        <h1 className="font-semibold text-white truncate">{section.name}</h1>
+      <header className="h-12 px-4 flex items-center gap-3 shadow-md border-b border-black/20 flex-shrink-0">
+        <span className="text-lg opacity-60 flex-shrink-0">#</span>
+        <h1 className="font-semibold text-white truncate min-w-0">
+          {section.name}
+        </h1>
         {section.description && (
-          <span className="ml-3 text-sm text-[var(--discord-muted)] truncate">
+          <span className="hidden sm:inline text-sm text-[var(--discord-muted)] truncate min-w-0">
             {section.description}
           </span>
         )}
+        <div className="ml-auto flex-shrink-0">
+          <UserChrome sectionId={id} />
+        </div>
       </header>
 
       <MessageList
@@ -52,6 +58,7 @@ export default async function SectionPage({ params }: Props) {
         sectionId={id}
         initialHasMore={hasMore}
         initialNextCursor={nextCursor}
+        mode="read"
       />
     </>
   );

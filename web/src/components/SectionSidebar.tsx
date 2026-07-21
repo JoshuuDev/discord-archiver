@@ -20,7 +20,7 @@ const SCROLL_KEY = "archiver.sidebarScroll";
 export function SectionSidebar({
   sections,
   activeId,
-  showAdminLink = true,
+  showAdminLink = false,
 }: Props) {
   const listRef = useRef<HTMLDivElement | null>(null);
 

@@ -13,9 +13,15 @@ interface Props {
   sections: SectionListItem[];
   activeSectionId?: string | null;
   children: React.ReactNode;
+  showAdminLink?: boolean;
 }
 
-export function ReaderShell({ sections, activeSectionId: initialActive, children }: Props) {
+export function ReaderShell({
+  sections,
+  activeSectionId: initialActive,
+  children,
+  showAdminLink = false,
+}: Props) {
   const [width, setWidth] = useState(DEFAULT_W);
   const [activeSectionId, setActiveSectionId] = useState<string | null>(
     initialActive ?? null
@@ -100,7 +106,11 @@ export function ReaderShell({ sections, activeSectionId: initialActive, children
         className="flex-shrink-0 bg-[var(--discord-sidebar)] flex flex-col"
         style={{ width }}
       >
-        <SectionSidebar sections={sections} activeId={activeSectionId} />
+        <SectionSidebar
+          sections={sections}
+          activeId={activeSectionId}
+          showAdminLink={showAdminLink}
+        />
       </aside>
       <div
         className="sidebar-resize-handle"

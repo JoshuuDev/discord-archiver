@@ -1,5 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { Providers } from "@/components/Providers";
+import { ToastProvider } from "@/components/Toast";
 
 export const metadata: Metadata = {
   title: "Discord Archiver Viewer",
@@ -13,7 +15,11 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="antialiased min-h-screen">{children}</body>
+      <body className="antialiased min-h-screen">
+        <Providers>
+          <ToastProvider>{children}</ToastProvider>
+        </Providers>
+      </body>
     </html>
   );
 }
