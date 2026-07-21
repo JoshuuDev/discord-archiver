@@ -1,0 +1,205 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import {
+  APP_ROLES,
+  isEnvAdmin,
+  parseAppRole,
+  ROLE_LABELS,
+  ROLE_TOOLTIPS,
+} from "@/lib/roles";
+import type { AppRole } from "@prisma/client";
+
+/** GET — list signed-in users + presets */
+export async function GET(req: NextRequest) {
+  const admin = await requireAdmin();
+  if (!admin) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const q = (req.nextUrl.searchParams.get("q") || "").trim().toLowerCase();
+
+  const users = await prisma.appUser.findMany({
+    orderBy: { lastSignInAt: "desc" },
+  });
+
+  const presets = await prisma.rolePreset.findMany({
+    orderBy: { createdAt: "desc" },
+  });
+
+  const filteredUsers = q
+    ? users.filter(
+        (u) =>
+          u.id.includes(q) ||
+          u.username.toLowerCase().includes(q) ||
+          (u.displayName || "").toLowerCase().includes(q)
+      )
+    : users;
+
+  const filteredPresets = q
+    ? presets.filter((p) => p.discordUserId.includes(q))
+    : presets;
+
+  return NextResponse.json({
+    roles: APP_ROLES.map((r) => ({
+      id: r,
+      label: ROLE_LABELS[r],
+      tooltip: ROLE_TOOLTIPS[r],
+    })),
+    users: filteredUsers.map((u) => ({
+      id: u.id,
+      username: u.username,
+      displayName: u.displayName,
+      avatarUrl: u.avatarUrl,
+      bannerUrl: u.bannerUrl,
+      role: u.role,
+      isEnvAdmin: isEnvAdmin(u.id),
+      firstSignInAt: u.firstSignInAt.toISOString(),
+      lastSignInAt: u.lastSignInAt.toISOString(),
+    })),
+    presets: filteredPresets.map((p) => ({
+      id: p.id,
+      discordUserId: p.discordUserId,
+      role: p.role,
+      note: p.note,
+      createdById: p.createdById,
+      createdAt: p.createdAt.toISOString(),
+      revokedAt: p.revokedAt?.toISOString() ?? null,
+      consumedAt: p.consumedAt?.toISOString() ?? null,
+    })),
+  });
+}
+
+/** POST — change user role or create preset */
+export async function POST(req: NextRequest) {
+  const admin = await requireAdmin();
+  if (!admin) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const body = await req.json();
+  const action = body.action as string;
+
+  if (action === "setRole") {
+    const targetId = body.targetId as string;
+    const role = parseAppRole(body.role);
+    if (!targetId || !role) {
+      return NextResponse.json({ error: "targetId and role required" }, { status: 400 });
+    }
+
+    if (isEnvAdmin(targetId) && role !== "ADMINISTRATOR") {
+      return NextResponse.json(
+        {
+          error:
+            "This user is listed in ADMIN_USER_IDS and cannot be demoted while in that list.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const existing = await prisma.appUser.findUnique({ where: { id: targetId } });
+    if (!existing) {
+      return NextResponse.json({ error: "User not found" }, { status: 404 });
+    }
+
+    if (
+      existing.role === "ADMINISTRATOR" &&
+      role !== "ADMINISTRATOR" &&
+      !body.confirmDemote
+    ) {
+      return NextResponse.json(
+        { error: "confirmDemote required to demote an Administrator", needsConfirm: true },
+        { status: 400 }
+      );
+    }
+
+    const updated = await prisma.appUser.update({
+      where: { id: targetId },
+      data: { role: role as AppRole },
+    });
+
+    await prisma.roleChangeLog.create({
+      data: {
+        targetId,
+        fromRole: existing.role,
+        toRole: role,
+        actorId: admin.discordId,
+        reason: body.reason || null,
+      },
+    });
+
+    return NextResponse.json({ ok: true, user: updated });
+  }
+
+  if (action === "createPreset") {
+    const discordUserId = String(body.discordUserId || "").trim();
+    const role = parseAppRole(body.role);
+    const note = body.note ? String(body.note) : null;
+    if (!discordUserId || !role) {
+      return NextResponse.json(
+        { error: "discordUserId and role required" },
+        { status: 400 }
+      );
+    }
+
+    const existingUser = await prisma.appUser.findUnique({
+      where: { id: discordUserId },
+    });
+    if (existingUser) {
+      return NextResponse.json(
+        {
+          error:
+            "This user has already signed in. Change their role in the Signed-in users tab.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const existing = await prisma.rolePreset.findUnique({
+      where: { discordUserId },
+    });
+
+    if (existing && !existing.revokedAt && !existing.consumedAt) {
+      const updated = await prisma.rolePreset.update({
+        where: { id: existing.id },
+        data: { role, note, createdById: admin.discordId },
+      });
+      return NextResponse.json({ ok: true, preset: updated });
+    }
+
+    const preset = await prisma.rolePreset.create({
+      data: {
+        discordUserId,
+        role,
+        note,
+        createdById: admin.discordId,
+      },
+    });
+
+    await prisma.roleChangeLog.create({
+      data: {
+        targetId: discordUserId,
+        fromRole: null,
+        toRole: role,
+        actorId: admin.discordId,
+        reason: note || "Role preset created",
+      },
+    });
+
+    return NextResponse.json({ ok: true, preset });
+  }
+
+  if (action === "revokePreset") {
+    const id = body.id as string;
+    if (!id) {
+      return NextResponse.json({ error: "id required" }, { status: 400 });
+    }
+    const preset = await prisma.rolePreset.update({
+      where: { id },
+      data: { revokedAt: new Date() },
+    });
+    return NextResponse.json({ ok: true, preset });
+  }
+
+  return NextResponse.json({ error: "Unknown action" }, { status: 400 });
+}

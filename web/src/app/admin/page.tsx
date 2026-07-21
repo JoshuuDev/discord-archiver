@@ -1,6 +1,7 @@
 import { auth, signIn } from "@/lib/auth";
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { canAccessAdmin } from "@/lib/roles";
+import type { AppRole } from "@prisma/client";
 
 export default async function AdminPage() {
   const session = await auth();
@@ -11,12 +12,13 @@ export default async function AdminPage() {
         <div className="bg-[var(--discord-sidebar)] p-8 rounded-lg shadow-xl max-w-md w-full text-center">
           <h1 className="text-xl font-bold text-white mb-4">Admin Tools</h1>
           <p className="text-[var(--discord-muted)] mb-6">
-            Sign in with Discord to access extraction, TOC, combine, and user override tools.
+            Sign in with Discord to access extraction, TOC, combine, and role
+            tools. You can also sign in from the archive top bar.
           </p>
           <form
             action={async () => {
               "use server";
-              await signIn("discord");
+              await signIn("discord", { redirectTo: "/admin" });
             }}
           >
             <button
@@ -26,7 +28,10 @@ export default async function AdminPage() {
               Sign in with Discord
             </button>
           </form>
-          <Link href="/" className="block mt-4 text-sm text-[var(--discord-muted)] hover:underline">
+          <Link
+            href="/"
+            className="block mt-4 text-sm text-[var(--discord-muted)] hover:underline"
+          >
             ← Back to archive
           </Link>
         </div>
@@ -34,16 +39,20 @@ export default async function AdminPage() {
     );
   }
 
-  const isAdmin = (session.user as any).isAdmin;
-  if (!isAdmin) {
+  const role = (session.user.role as AppRole | null) ?? null;
+  if (!canAccessAdmin(role)) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--discord-bg)]">
         <div className="bg-[var(--discord-sidebar)] p-8 rounded-lg max-w-md text-center">
           <h1 className="text-xl font-bold text-white mb-2">Access denied</h1>
           <p className="text-[var(--discord-muted)] mb-4">
-            Your Discord account is not in the admin list.
+            Your role ({role || "none"}) cannot access the Admin Panel.
+            Dungeon Master or Administrator is required.
           </p>
-          <Link href="/" className="text-[var(--discord-accent)] hover:underline">
+          <Link
+            href="/"
+            className="text-[var(--discord-accent)] hover:underline"
+          >
             ← Back to archive
           </Link>
         </div>
@@ -59,7 +68,10 @@ export default async function AdminPage() {
           <span className="text-sm text-[var(--discord-muted)]">
             {session.user.name}
           </span>
-          <Link href="/" className="text-sm text-[var(--discord-accent)] hover:underline">
+          <Link
+            href="/"
+            className="text-sm text-[var(--discord-accent)] hover:underline"
+          >
             View archive
           </Link>
         </div>
@@ -68,8 +80,13 @@ export default async function AdminPage() {
       <main className="max-w-4xl mx-auto p-6 space-y-6">
         <div className="grid md:grid-cols-2 gap-4">
           <ToolCard
+            title="Members & roles"
+            description="Signed-in users, role assignment, and presets for Discord IDs that have not signed in yet."
+            href="/admin/members"
+          />
+          <ToolCard
             title="TOC → Sections"
-            description="Paste a table of contents (or point the bot at a TOC channel) to split messages into named sections."
+            description="Paste a table of contents to split messages into named sections."
             href="/admin/toc"
           />
           <ToolCard
@@ -78,8 +95,8 @@ export default async function AdminPage() {
             href="/admin/combine"
           />
           <ToolCard
-            title="User Overrides"
-            description="Change nickname and profile picture for any Discord user (global or per-section)."
+            title="User Overrides (legacy)"
+            description="Legacy nickname/avatar tool. Prefer Editor Mode → Edit Speaker for new overrides."
             href="/admin/users"
           />
           <ToolCard
@@ -92,11 +109,12 @@ export default async function AdminPage() {
         <div className="bg-[var(--discord-sidebar)] rounded-lg p-4 text-sm text-[var(--discord-muted)]">
           <p className="font-medium text-white mb-1">How to extract</p>
           <p>
-            In Discord, run <code className="bg-black/30 px-1 rounded">/extract</code> in the
+            In Discord, run{" "}
+            <code className="bg-black/30 px-1 rounded">/extract</code> in the
             target channel (guild Server Admin or bot allow-list). Use{" "}
-            <code className="bg-black/30 px-1 rounded">force:true</code> to refresh existing
-            messages. Progress updates live on the reply message. Attachments
-            are stored in MinIO automatically.
+            <code className="bg-black/30 px-1 rounded">force:true</code> to
+            refresh existing messages. Speaker display edits live in{" "}
+            <strong className="text-white">Editor Mode</strong> (Trusted+).
           </p>
         </div>
       </main>
