@@ -1,22 +1,160 @@
 import NextAuth from "next-auth";
 import Discord from "next-auth/providers/discord";
+import type { AppRole } from "@prisma/client";
+import { prisma } from "@/lib/db";
+import {
+  canAccessAdmin,
+  hasMinRole,
+  isEnvAdmin,
+  type SessionRole,
+} from "@/lib/roles";
 
-const adminUserIds = (process.env.ADMIN_USER_IDS || "")
-  .split(",")
-  .map((s) => s.trim())
-  .filter(Boolean);
+export type { SessionRole };
+
+declare module "next-auth" {
+  interface Session {
+    user: {
+      name?: string | null;
+      email?: string | null;
+      image?: string | null;
+      discordId?: string;
+      role?: SessionRole;
+      username?: string | null;
+    };
+  }
+}
+
+function bannerUrlFromProfile(profile: {
+  id?: string;
+  banner?: string | null;
+}): string | null {
+  const id = profile.id;
+  const banner = profile.banner;
+  if (!id || !banner) return null;
+  const ext = banner.startsWith("a_") ? "gif" : "png";
+  return `https://cdn.discordapp.com/banners/${id}/${banner}.${ext}?size=512`;
+}
+
+function avatarUrlFromProfile(profile: {
+  id?: string;
+  avatar?: string | null;
+  image_url?: string;
+}): string | null {
+  if (profile.image_url) return profile.image_url;
+  if (!profile.id) return null;
+  if (profile.avatar) {
+    const ext = profile.avatar.startsWith("a_") ? "gif" : "png";
+    return `https://cdn.discordapp.com/avatars/${profile.id}/${profile.avatar}.${ext}?size=128`;
+  }
+  try {
+    const idx = Number(BigInt(profile.id) % BigInt(6));
+    return `https://cdn.discordapp.com/embed/avatars/${idx}.png`;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Upsert AppUser on Discord sign-in.
+ * - ADMIN_USER_IDS → force ADMINISTRATOR
+ * - First sign-in + active RolePreset → apply preset
+ * - Else keep existing role / default USER
+ */
+export async function upsertAppUserFromDiscord(profile: {
+  id: string;
+  username?: string | null;
+  global_name?: string | null;
+  displayName?: string | null;
+  avatar?: string | null;
+  banner?: string | null;
+  image_url?: string;
+}): Promise<{ role: AppRole; settings: unknown }> {
+  const discordId = String(profile.id);
+  const username = profile.username || "unknown";
+  const displayName =
+    profile.global_name || profile.displayName || profile.username || null;
+  const avatarUrl = avatarUrlFromProfile(profile);
+  const bannerUrl = bannerUrlFromProfile(profile);
+
+  const existing = await prisma.appUser.findUnique({ where: { id: discordId } });
+  let role: AppRole = existing?.role ?? "USER";
+
+  if (isEnvAdmin(discordId)) {
+    role = "ADMINISTRATOR";
+  } else if (!existing) {
+    const preset = await prisma.rolePreset.findFirst({
+      where: {
+        discordUserId: discordId,
+        revokedAt: null,
+        consumedAt: null,
+      },
+    });
+    if (preset) {
+      role = preset.role;
+      await prisma.rolePreset.update({
+        where: { id: preset.id },
+        data: { consumedAt: new Date() },
+      });
+      await prisma.roleChangeLog.create({
+        data: {
+          targetId: discordId,
+          fromRole: null,
+          toRole: role,
+          actorId: "system:preset",
+          reason: `Applied preset ${preset.id}`,
+        },
+      });
+    }
+  }
+
+  const now = new Date();
+  if (existing) {
+    const updated = await prisma.appUser.update({
+      where: { id: discordId },
+      data: {
+        username,
+        displayName,
+        avatarUrl,
+        bannerUrl,
+        role,
+        lastSignInAt: now,
+      },
+    });
+    if (existing.role !== role) {
+      await prisma.roleChangeLog.create({
+        data: {
+          targetId: discordId,
+          fromRole: existing.role,
+          toRole: role,
+          actorId: "system:env-admin",
+          reason: "Role forced by ADMIN_USER_IDS or system",
+        },
+      });
+    }
+    return { role: updated.role, settings: updated.settings };
+  }
+
+  const created = await prisma.appUser.create({
+    data: {
+      id: discordId,
+      username,
+      displayName,
+      avatarUrl,
+      bannerUrl,
+      role,
+      firstSignInAt: now,
+      lastSignInAt: now,
+    },
+  });
+  return { role: created.role, settings: created.settings };
+}
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
-  // Required when running behind Docker / any non-localhost proxy
   trustHost: true,
   providers: [
     Discord({
       clientId: process.env.DISCORD_CLIENT_ID,
       clientSecret: process.env.DISCORD_CLIENT_SECRET,
-      // Must include the full authorize URL when overriding params.
-      // Auth.js deep-merge replaces a string default endpoint with `{}` if only
-      // `{ params }` is provided, which yields host "authjs.dev" and then
-      // `new URL(undefined issuer)` → TypeError: Invalid URL on sign-in.
       authorization: {
         url: "https://discord.com/api/oauth2/authorize",
         params: { scope: "identify" },
@@ -24,33 +162,113 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     }),
   ],
   callbacks: {
-    async jwt({ token, profile }) {
-      if (profile) {
-        token.discordId = profile.id;
-        token.isAdmin = adminUserIds.includes(String(profile.id));
+    async jwt({ token, profile, trigger }) {
+      if (profile && profile.id) {
+        const p = profile as {
+          id: string;
+          username?: string;
+          global_name?: string | null;
+          avatar?: string | null;
+          banner?: string | null;
+          image_url?: string;
+        };
+        try {
+          const { role } = await upsertAppUserFromDiscord(p);
+          token.discordId = String(p.id);
+          token.role = role;
+          token.username = p.username ?? null;
+          token.isAdmin = canAccessAdmin(role);
+        } catch (err) {
+          console.error("[auth] upsertAppUser failed", err);
+          token.discordId = String(p.id);
+          token.role = isEnvAdmin(String(p.id)) ? "ADMINISTRATOR" : "USER";
+          token.isAdmin = canAccessAdmin(token.role as AppRole);
+        }
+      } else if (trigger === "update" && token.discordId) {
+        try {
+          const user = await prisma.appUser.findUnique({
+            where: { id: String(token.discordId) },
+            select: { role: true },
+          });
+          if (user) {
+            token.role = user.role;
+            token.isAdmin = canAccessAdmin(user.role);
+          }
+        } catch {
+          // keep existing token
+        }
       }
       return token;
     },
     async session({ session, token }) {
       if (session.user) {
-        (session.user as any).discordId = token.discordId;
-        (session.user as any).isAdmin = token.isAdmin ?? false;
+        session.user.discordId = token.discordId as string | undefined;
+        let role = (token.role as SessionRole) ?? null;
+        // Backward-compat: older tokens only had isAdmin
+        if (!role && token.isAdmin) role = "ADMINISTRATOR";
+        if (!role && token.discordId && isEnvAdmin(String(token.discordId))) {
+          role = "ADMINISTRATOR";
+        }
+        session.user.role = role;
+        session.user.username = (token.username as string | null) ?? null;
+        (session.user as { isAdmin?: boolean }).isAdmin = canAccessAdmin(role);
       }
       return session;
     },
   },
-  // Sign-in UI lives on /admin itself — don't redirect to a missing page
   pages: {
-    signIn: "/admin",
-    error: "/admin",
+    signIn: "/",
+    error: "/",
   },
   secret: process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET,
 });
 
-export async function requireAdmin() {
+export async function getSessionUser() {
   const session = await auth();
-  if (!session?.user || !(session.user as any).isAdmin) {
-    return null;
+  if (!session?.user?.discordId) return null;
+  return {
+    session,
+    discordId: session.user.discordId as string,
+    role: (session.user.role as SessionRole) ?? null,
+    name: session.user.name ?? session.user.username ?? null,
+    image: session.user.image ?? null,
+  };
+}
+
+/** Live role from DB (env admin forced). */
+export async function resolveLiveRole(
+  discordId: string,
+  fallback: SessionRole
+): Promise<AppRole | null> {
+  if (isEnvAdmin(discordId)) return "ADMINISTRATOR";
+  try {
+    const row = await prisma.appUser.findUnique({
+      where: { id: discordId },
+      select: { role: true },
+    });
+    return row?.role ?? fallback;
+  } catch {
+    return fallback;
   }
-  return session;
+}
+
+/** Require signed-in user with role >= minRole. Re-reads DB role. */
+export async function requireRole(minRole: AppRole) {
+  const user = await getSessionUser();
+  if (!user) return null;
+
+  const role = await resolveLiveRole(user.discordId, user.role);
+  if (!role || !hasMinRole(role, minRole)) return null;
+
+  return { ...user, role };
+}
+
+/** Admin panel: Dungeon Master or higher. */
+export async function requireAdmin() {
+  return requireRole("DUNGEON_MASTER");
+}
+
+/** Editor Mode: Trusted or higher. */
+export async function requireEditor() {
+  return requireRole("TRUSTED");
 }
