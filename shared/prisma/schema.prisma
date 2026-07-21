@@ -7,6 +7,8 @@ datasource db {
   url      = env("DATABASE_URL")
 }
 
+// ─── Archive (immutable source of truth for messages) ───────────────────────
+
 model Guild {
   id        String   @id // Discord snowflake
   name      String
@@ -123,6 +125,7 @@ model EmojiCache {
   updatedAt   DateTime @updatedAt
 }
 
+/// Legacy nickname/avatar overrides (read fallback only; new edits go to SpeakerOverride).
 model UserOverride {
   id            String   @id @default(cuid())
   discordUserId String
@@ -158,13 +161,133 @@ model ExtractionJob {
   @@index([channelId])
 }
 
-model AdminUser {
-  id            String   @id // Discord user snowflake
+// ─── Auth & roles ───────────────────────────────────────────────────────────
+
+enum AppRole {
+  USER
+  TRUSTED
+  DUNGEON_MASTER
+  ADMINISTRATOR
+}
+
+/// Signed-in Discord users (Guest = no session, not stored).
+model AppUser {
+  id            String   @id // Discord snowflake
   username      String
   displayName   String?
   avatarUrl     String?
-  // roles that grant access: "admin", "developer"
-  roles         String[] @default([])
+  bannerUrl     String?
+  role          AppRole  @default(USER)
+  /// User preferences; also mirrored in localStorage for instant UX.
+  settings      Json     @default("{}")
+  firstSignInAt DateTime @default(now())
+  lastSignInAt  DateTime @default(now())
   createdAt     DateTime @default(now())
   updatedAt     DateTime @updatedAt
+
+  @@index([role])
+  @@index([username])
+}
+
+/// Pre-assign a role to a Discord ID before they sign in.
+model RolePreset {
+  id            String   @id @default(cuid())
+  discordUserId String   @unique
+  role          AppRole
+  note          String?
+  createdById   String
+  createdAt     DateTime @default(now())
+  revokedAt     DateTime?
+  consumedAt    DateTime?
+
+  @@index([revokedAt])
+}
+
+model RoleChangeLog {
+  id          String   @id @default(cuid())
+  targetId    String
+  fromRole    String?
+  toRole      String
+  actorId     String
+  reason      String?
+  createdAt   DateTime @default(now())
+
+  @@index([targetId, createdAt])
+  @@index([createdAt])
+}
+
+// ─── Overlay (Editor Mode; archive tables never written) ────────────────────
+
+/// Global or per-section speaker display override (nick + avatar).
+model SpeakerOverride {
+  id              String    @id @default(cuid())
+  discordUserId   String
+  /// null = global
+  sectionId       String?
+  nickname        String?
+  avatarKey       String?
+  version         Int       @default(1)
+  createdById     String
+  updatedById     String
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  @@unique([discordUserId, sectionId])
+  @@index([sectionId])
+  @@index([discordUserId])
+  @@index([deletedAt])
+}
+
+/// Non-overlapping character split for a range of same-author messages in a section.
+model CharacterSplit {
+  id              String    @id @default(cuid())
+  sectionId       String
+  discordUserId   String
+  startMessageId  String
+  endMessageId    String
+  nickname        String
+  avatarKey       String?
+  version         Int       @default(1)
+  createdById     String
+  updatedById     String
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+  deletedAt       DateTime?
+
+  @@index([sectionId, discordUserId])
+  @@index([sectionId, startMessageId, endMessageId])
+  @@index([deletedAt])
+}
+
+/// Audit trail for overlay edits (Recent Edits panel + rollback).
+model EditEvent {
+  id            String   @id @default(cuid())
+  sectionId     String?
+  type          String
+  entityType    String
+  entityId      String
+  authorId      String
+  summary       String
+  payloadBefore Json?
+  payloadAfter  Json?
+  createdAt     DateTime @default(now())
+
+  @@index([createdAt])
+  @@index([sectionId, createdAt])
+  @@index([entityId])
+}
+
+/// Optimistic concurrency watermark per section.
+model SectionOverlayMeta {
+  sectionId String   @id
+  version   Int      @default(0)
+  updatedAt DateTime @updatedAt
+}
+
+/// Optimistic concurrency for global speaker overrides.
+model GlobalOverlayMeta {
+  id        String   @id @default("global")
+  version   Int      @default(0)
+  updatedAt DateTime @updatedAt
 }
