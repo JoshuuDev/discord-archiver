@@ -9,7 +9,7 @@ Public web reader for archived Discord messages + admin tools for extraction, TO
 - **DB**: PostgreSQL + Prisma
 - **Queue**: Redis + BullMQ (ready for jobs)
 - **Files**: MinIO (S3-compatible)
-- **Auth**: Discord OAuth (admin tools only). Reader is public.
+- **Auth**: Discord OAuth for all visitors (roles + Editor Mode). Reader remains public for guests.
 - **Deploy**: Docker Compose
 
 ## Features
@@ -32,11 +32,18 @@ Public web reader for archived Discord messages + admin tools for extraction, TO
 - Live progress embed on the reply message (created / updated counts)
 - Handles thousands of messages without loading everything into memory
 
-### Admin Tools (Discord OAuth, restricted to `ADMIN_USER_IDS`)
-1. **TOC → Sections** – paste TOC text (supports all formats you listed). Parser extracts session titles + message links. Missing links are reported but processing continues. Backend then assigns messages from each start ID until the next section.
-2. **Combine Channels** – origin + source channels; merges by the origin’s first/last message timestamps.
-3. **User Overrides** – global or per-section nickname + custom avatar upload.
-4. **Jobs** – view extraction progress.
+### Roles & Editor Mode
+- **Guest** – public archive; Settings (localStorage only); Sign in with Discord.
+- **User** – signed-in; Settings sync to DB + localStorage.
+- **Trusted** – Editor Mode: Edit Speaker, Separate Character, Recent Edits (overlay DB; archive tables untouched).
+- **Dungeon Master / Administrator** – Admin Panel (TOC, combine, jobs, members/roles). `ADMIN_USER_IDS` bootstraps Administrator on sign-in.
+
+### Admin Tools (role ≥ Dungeon Master)
+1. **Members & roles** – signed-in users, role assignment, presets for never-signed-in Discord IDs.
+2. **TOC → Sections** – paste TOC text. Parser extracts session titles + message links.
+3. **Combine Channels** – origin + source channels; merges by the origin’s first/last message timestamps.
+4. **User Overrides (legacy)** – prefer Editor Mode → Edit Speaker.
+5. **Jobs** – view extraction progress.
 
 One message belongs to exactly one section. Archive is static (manual re-extract when needed).
 
@@ -166,7 +173,8 @@ Key points:
 ## Security Notes
 
 - Reader is public by design.
-- Only users listed in `ADMIN_USER_IDS` can access web `/admin`.
+- Web `/admin` requires Dungeon Master or Administrator (env `ADMIN_USER_IDS` forces Administrator on sign-in).
+- Editor Mode requires Trusted or higher. Overlay edits never mutate archive message rows.
 - `/extract` is allowed for guild Server Administrators **or** `ADMIN_USER_IDS` / `ADMIN_ROLE_IDS` (enforced by the bot, not Discord defaults).
 - Bot should only be invited to the specific servers you control.
 - Keep `.env` out of git.

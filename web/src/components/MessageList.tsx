@@ -1,6 +1,8 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
+import { MoreHorizontal, Pencil } from "lucide-react";
 import {
   formatDiscordTimestamp,
   MESSAGE_FLAG_HAS_SNAPSHOT,
@@ -13,15 +15,31 @@ import {
   type DiscordMarkdownOptions,
 } from "@/lib/discordMarkdown";
 import type { MessageDto } from "@/lib/messages";
+import { COPY } from "@/lib/copy";
 import { EmbedCard, type DiscordEmbed } from "./EmbedCard";
 import { LazyImage } from "./LazyImage";
 import { getGifMediaFromEmbed, isGifProviderEmbed } from "@/lib/gifEmbeds";
+import {
+  MessageContextMenu,
+  type ContextMenuItem,
+} from "./MessageContextMenu";
+import { EditSpeakerModal } from "./EditSpeakerModal";
+import {
+  SeparateCharacterFlow,
+  rangeSelectMessages,
+  toggleSelectMessage,
+  type SelectMode,
+} from "./SeparateCharacterFlow";
+import { useToast } from "./Toast";
 
 interface Props {
   initialMessages: MessageDto[];
   sectionId: string;
   initialHasMore: boolean;
   initialNextCursor: string | null;
+  mode?: "read" | "edit";
+  sectionVersion?: number;
+  globalVersion?: number;
 }
 
 function Content({
@@ -160,7 +178,12 @@ export function MessageList({
   sectionId,
   initialHasMore,
   initialNextCursor,
+  mode = "read",
+  sectionVersion = 0,
+  globalVersion = 0,
 }: Props) {
+  const router = useRouter();
+  const { toast } = useToast();
   const [messages, setMessages] = useState(initialMessages);
   const [hasMore, setHasMore] = useState(initialHasMore);
   const [nextCursor, setNextCursor] = useState(initialNextCursor);
@@ -168,14 +191,46 @@ export function MessageList({
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const loadingRef = useRef(false);
+  const longPressTimer = useRef<number | null>(null);
+
+  // Editor state
+  const [menu, setMenu] = useState<{
+    x: number;
+    y: number;
+    message: MessageDto;
+  } | null>(null);
+  const [editSpeakerMsg, setEditSpeakerMsg] = useState<MessageDto | null>(null);
+  const [splitOrigin, setSplitOrigin] = useState<MessageDto | null>(null);
+  const [splitActive, setSplitActive] = useState(false);
+  const [editSplitId, setEditSplitId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [selectMode, setSelectMode] = useState<SelectMode>("select");
+  const [rangeAnchorId, setRangeAnchorId] = useState<string | null>(null);
+  const [sv, setSv] = useState(sectionVersion);
+  const [gv, setGv] = useState(globalVersion);
+
+  const isEdit = mode === "edit";
 
   // Reset when section changes
   useEffect(() => {
     setMessages(initialMessages);
     setHasMore(initialHasMore);
     setNextCursor(initialNextCursor);
+    setSv(sectionVersion);
+    setGv(globalVersion);
     if (listRef.current) listRef.current.scrollTop = 0;
-  }, [sectionId, initialMessages, initialHasMore, initialNextCursor]);
+  }, [
+    sectionId,
+    initialMessages,
+    initialHasMore,
+    initialNextCursor,
+    sectionVersion,
+    globalVersion,
+  ]);
+
+  const reload = useCallback(() => {
+    router.refresh();
+  }, [router]);
 
   const loadMore = useCallback(async () => {
     if (!hasMore || !nextCursor || loadingRef.current) return;
@@ -230,6 +285,117 @@ export function MessageList({
     }
   }, []);
 
+  const openMenu = useCallback((e: { clientX: number; clientY: number }, msg: MessageDto) => {
+    setMenu({ x: e.clientX, y: e.clientY, message: msg });
+  }, []);
+
+  const menuItemsFor = useCallback(
+    (msg: MessageDto): ContextMenuItem[] => {
+      const items: ContextMenuItem[] = [
+        {
+          id: "edit-speaker",
+          label: "Edit Speaker",
+          onSelect: () => setEditSpeakerMsg(msg),
+        },
+        {
+          id: "separate",
+          label: "Separate Character",
+          onSelect: () => {
+            setSplitOrigin(msg);
+            setEditSplitId(null);
+            setSplitActive(true);
+          },
+        },
+      ];
+      if (msg.splitId) {
+        items.push(
+          {
+            id: "edit-char",
+            label: "Edit Character",
+            onSelect: () => {
+              setSplitOrigin(msg);
+              setEditSplitId(msg.splitId!);
+              setSplitActive(true);
+            },
+          },
+          {
+            id: "delete-char",
+            label: "Delete Character",
+            danger: true,
+            onSelect: async () => {
+              if (!confirm("Delete this character split and restore original speaker?"))
+                return;
+              try {
+                const res = await fetch(`/api/editor/splits/${msg.splitId}`, {
+                  method: "DELETE",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({ baseSectionVersion: sv }),
+                });
+                const data = await res.json();
+                if (res.status === 409) {
+                  toast(COPY.conflict, "error");
+                  reload();
+                  return;
+                }
+                if (!res.ok) throw new Error(data.error || "Delete failed");
+                toast("Character deleted", "success");
+                reload();
+              } catch (err) {
+                toast(err instanceof Error ? err.message : String(err), "error");
+              }
+            },
+          }
+        );
+      }
+      return items;
+    },
+    [sv, toast, reload]
+  );
+
+  const handleMessageClick = useCallback(
+    (msg: MessageDto) => {
+      if (!splitActive || !splitOrigin) return;
+      if (selectMode === "select") {
+        setSelectedIds((prev) =>
+          toggleSelectMessage(prev, msg, splitOrigin.authorId, (m) =>
+            toast(m, "error")
+          )
+        );
+      } else {
+        // hover mode: first click sets anchor, second finalizes
+        if (!rangeAnchorId) {
+          if (msg.authorId !== splitOrigin.authorId) {
+            toast(COPY.sameUserOnly, "error");
+            return;
+          }
+          setRangeAnchorId(msg.id);
+          setSelectedIds(new Set([msg.id]));
+        } else {
+          if (msg.authorId !== splitOrigin.authorId) {
+            toast(COPY.sameUserOnly, "error");
+            return;
+          }
+          setSelectedIds(
+            rangeSelectMessages(messages, rangeAnchorId, msg.id, splitOrigin.authorId)
+          );
+          setRangeAnchorId(null);
+        }
+      }
+    },
+    [splitActive, splitOrigin, selectMode, rangeAnchorId, messages, toast]
+  );
+
+  const handleMessageHover = useCallback(
+    (msg: MessageDto) => {
+      if (!splitActive || selectMode !== "hover" || !rangeAnchorId || !splitOrigin)
+        return;
+      setSelectedIds(
+        rangeSelectMessages(messages, rangeAnchorId, msg.id, splitOrigin.authorId)
+      );
+    },
+    [splitActive, selectMode, rangeAnchorId, splitOrigin, messages]
+  );
+
   if (messages.length === 0) {
     return (
       <div className="flex-1 flex items-center justify-center text-[var(--discord-muted)]">
@@ -239,12 +405,15 @@ export function MessageList({
   }
 
   return (
+    <>
     <div ref={listRef} className="flex-1 overflow-y-auto px-4 py-4">
       {messages.map((msg, idx) => {
         const prev = messages[idx - 1];
+        const prevKey = prev?.effectiveAuthorKey ?? (prev ? `user:${prev.authorId}` : null);
+        const msgKey = msg.effectiveAuthorKey ?? `user:${msg.authorId}`;
         const showHeader =
           !prev ||
-          prev.authorId !== msg.authorId ||
+          prevKey !== msgKey ||
           new Date(msg.createdAt).getTime() - new Date(prev.createdAt).getTime() >
             7 * 60 * 1000 ||
           Boolean(msg.replyToId) ||
@@ -278,14 +447,63 @@ export function MessageList({
         const imageAtts = msg.attachments.filter((a) => a.isImage);
         const fileAtts = msg.attachments.filter((a) => !a.isImage);
 
+        const isSelected = selectedIds.has(msg.id);
+
         return (
           <div
             key={msg.id}
             id={`msg-${msg.id}`}
             className={cn(
               "group relative flex gap-4 py-0.5 px-2 -mx-2 rounded hover:bg-[var(--discord-message-hover)] transition-shadow",
-              showHeader ? "mt-4" : ""
+              showHeader ? "mt-4" : "",
+              isSelected &&
+                "bg-[rgba(88,101,242,0.25)] ring-1 ring-[var(--discord-accent)]"
             )}
+            onContextMenu={
+              isEdit
+                ? (e) => {
+                    e.preventDefault();
+                    openMenu(e, msg);
+                  }
+                : undefined
+            }
+            onClick={
+              splitActive
+                ? () => handleMessageClick(msg)
+                : undefined
+            }
+            onMouseEnter={
+              splitActive && selectMode === "hover"
+                ? () => handleMessageHover(msg)
+                : undefined
+            }
+            onTouchStart={
+              isEdit
+                ? (e) => {
+                    const t = e.touches[0];
+                    if (!t) return;
+                    longPressTimer.current = window.setTimeout(() => {
+                      openMenu({ clientX: t.clientX, clientY: t.clientY }, msg);
+                    }, 500);
+                  }
+                : undefined
+            }
+            onTouchEnd={
+              isEdit
+                ? () => {
+                    if (longPressTimer.current)
+                      window.clearTimeout(longPressTimer.current);
+                  }
+                : undefined
+            }
+            onTouchMove={
+              isEdit
+                ? () => {
+                    if (longPressTimer.current)
+                      window.clearTimeout(longPressTimer.current);
+                  }
+                : undefined
+            }
           >
             {showHeader ? (
               // eslint-disable-next-line @next/next/no-img-element
@@ -338,6 +556,14 @@ export function MessageList({
                       </span>
                     )}
                   </span>
+                  {msg.isEdited && (
+                    <span
+                      title={COPY.editedIndicator}
+                      className="text-[var(--discord-muted)] flex-shrink-0"
+                    >
+                      <Pencil className="w-3 h-3 inline" />
+                    </span>
+                  )}
                   <span className="text-xs text-[var(--discord-muted)] whitespace-nowrap flex-shrink-0">
                     {formatDiscordTimestamp(msg.createdAt)}
                   </span>
@@ -517,6 +743,21 @@ export function MessageList({
                 </div>
               )}
             </div>
+
+            {isEdit && !splitActive && (
+              <button
+                type="button"
+                aria-label="Message actions"
+                className="absolute right-1 top-0.5 p-1 rounded opacity-0 group-hover:opacity-100 focus:opacity-100 bg-[var(--discord-sidebar)] border border-black/30 text-[var(--discord-muted)] hover:text-white"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                  openMenu({ clientX: rect.left, clientY: rect.bottom }, msg);
+                }}
+              >
+                <MoreHorizontal className="w-4 h-4" />
+              </button>
+            )}
           </div>
         );
       })}
@@ -535,5 +776,59 @@ export function MessageList({
         )}
       </div>
     </div>
+
+    {menu && isEdit && (
+      <MessageContextMenu
+        x={menu.x}
+        y={menu.y}
+        items={menuItemsFor(menu.message)}
+        onClose={() => setMenu(null)}
+      />
+    )}
+
+    {isEdit && (
+      <EditSpeakerModal
+        open={!!editSpeakerMsg}
+        message={editSpeakerMsg}
+        sectionId={sectionId}
+        sectionVersion={sv}
+        globalVersion={gv}
+        onClose={() => setEditSpeakerMsg(null)}
+        onSaved={reload}
+      />
+    )}
+
+    {isEdit && (
+      <SeparateCharacterFlow
+        active={splitActive}
+        originMessage={splitOrigin}
+        messages={messages}
+        sectionId={sectionId}
+        sectionVersion={sv}
+        editSplitId={editSplitId}
+        onCancel={() => {
+          setSplitActive(false);
+          setSplitOrigin(null);
+          setEditSplitId(null);
+          setSelectedIds(new Set());
+          setRangeAnchorId(null);
+        }}
+        onSaved={() => {
+          setSplitActive(false);
+          setSplitOrigin(null);
+          setEditSplitId(null);
+          setSelectedIds(new Set());
+          setRangeAnchorId(null);
+          reload();
+        }}
+        selectedIds={selectedIds}
+        onSelectedIdsChange={setSelectedIds}
+        selectMode={selectMode}
+        onSelectModeChange={setSelectMode}
+        rangeAnchorId={rangeAnchorId}
+        onRangeAnchorChange={setRangeAnchorId}
+      />
+    )}
+    </>
   );
 }
