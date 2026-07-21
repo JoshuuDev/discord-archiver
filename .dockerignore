@@ -1,0 +1,11 @@
+# Keep build context small and prevent host node_modules from overwriting
+# the Prisma client generated inside the image.
+**/node_modules
+**/dist
+**/.next
+**/tsconfig.tsbuildinfo
+.git
+.env
+.env.*
+*.md
+**/.DS_Store

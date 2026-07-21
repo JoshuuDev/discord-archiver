@@ -2,9 +2,11 @@ import {
   TextChannel,
   NewsChannel,
   Message as DiscordMessage,
+  MessageReaction as DiscordMessageReaction,
   Collection,
   EmbedBuilder,
   Colors,
+  User,
 } from "discord.js";
 import { prisma } from "./db.js";
 import { config } from "./config.js";
@@ -21,8 +23,42 @@ type AnyTextChannel = TextChannel | NewsChannel;
 const BATCH_SIZE = 100;
 const PROGRESS_EVERY = 200; // update Discord message every N messages
 const DB_FLUSH_EVERY = 100;
+/** Discord allows max 100 users per reaction-users fetch. */
+const REACTION_USERS_PAGE = 100;
 
 const CUSTOM_EMOJI_RE = /<(a)?:([a-zA-Z0-9_]+):(\d+)>/g;
+
+type ReactionUserSnapshot = {
+  id: string;
+  username: string;
+  globalName: string | null;
+  avatar: string | null;
+  bot: boolean;
+};
+
+type ReactionSnapshot = {
+  emoji: string;
+  emojiKey: string;
+  emojiName: string;
+  emojiId: string | null;
+  animated: boolean;
+  count: number;
+  me: boolean;
+  users: ReactionUserSnapshot[];
+};
+
+type ReactionRowPayload = {
+  messageId: string;
+  emojiKey: string;
+  emojiName: string;
+  emojiId: string | null;
+  emojiAnimated: boolean;
+  userId: string;
+  username: string | null;
+  globalName: string | null;
+  avatarUrl: string | null;
+  bot: boolean;
+};
 
 interface ExtractOptions {
   channel: AnyTextChannel;
@@ -84,7 +120,147 @@ function messageFieldsFromDiscord(
   };
 }
 
-function serializeMessage(msg: DiscordMessage): Prisma.InputJsonValue {
+/**
+ * Paginate Discord reaction users (API max 100 per request).
+ * Falls back to the in-memory cache if the fetch fails (`complete: false`).
+ */
+async function fetchAllReactionUsers(
+  reaction: DiscordMessageReaction
+): Promise<{ users: Collection<string, User>; complete: boolean }> {
+  const all = new Collection<string, User>();
+  let after: string | undefined;
+
+  try {
+    while (true) {
+      const page = await reaction.users.fetch({
+        limit: REACTION_USERS_PAGE,
+        after,
+      });
+      if (page.size === 0) break;
+
+      for (const [id, user] of page) {
+        all.set(id, user);
+      }
+
+      if (page.size < REACTION_USERS_PAGE) break;
+
+      // "after" must be the highest snowflake in this page
+      let maxId = "";
+      for (const id of page.keys()) {
+        if (!maxId || BigInt(id) > BigInt(maxId)) maxId = id;
+      }
+      if (!maxId || maxId === after) break;
+      after = maxId;
+    }
+    return { users: all, complete: true };
+  } catch (err) {
+    console.warn(
+      `[extract] Failed to fetch reaction users for message ${reaction.message.id} emoji ${reaction.emoji.identifier}:`,
+      err
+    );
+    for (const [id, user] of reaction.users.cache) {
+      all.set(id, user);
+    }
+    return { users: all, complete: false };
+  }
+}
+
+function userToReactionSnapshot(user: User): ReactionUserSnapshot {
+  return {
+    id: user.id,
+    username: user.username,
+    globalName: user.globalName,
+    avatar: user.avatar,
+    bot: user.bot,
+  };
+}
+
+/**
+ * Resolve emoji identity for storage.
+ * Custom emoji → snowflake key; unicode → the emoji character/name.
+ */
+function reactionEmojiIdentity(reaction: DiscordMessageReaction): {
+  emojiKey: string;
+  emojiName: string;
+  emojiId: string | null;
+  animated: boolean;
+  emoji: string;
+} {
+  const { emoji } = reaction;
+  const emojiId = emoji.id ?? null;
+  const emojiName = emoji.name ?? emoji.toString();
+  const emojiKey = emojiId ?? emojiName;
+  return {
+    emojiKey,
+    emojiName,
+    emojiId,
+    animated: Boolean(emoji.animated),
+    emoji: emoji.toString(),
+  };
+}
+
+async function collectReactions(
+  msg: DiscordMessage
+): Promise<{
+  raw: ReactionSnapshot[];
+  rows: ReactionRowPayload[];
+  /** False if any reaction-user fetch failed (do not wipe existing rows). */
+  complete: boolean;
+}> {
+  const raw: ReactionSnapshot[] = [];
+  const rows: ReactionRowPayload[] = [];
+  let complete = true;
+
+  for (const reaction of msg.reactions.cache.values()) {
+    const identity = reactionEmojiIdentity(reaction);
+    const { users, complete: fetchOk } = await fetchAllReactionUsers(reaction);
+    if (!fetchOk) complete = false;
+    const userSnapshots = [...users.values()].map(userToReactionSnapshot);
+
+    raw.push({
+      emoji: identity.emoji,
+      emojiKey: identity.emojiKey,
+      emojiName: identity.emojiName,
+      emojiId: identity.emojiId,
+      animated: identity.animated,
+      count: reaction.count,
+      me: reaction.me,
+      users: userSnapshots,
+    });
+
+    for (const user of users.values()) {
+      rows.push({
+        messageId: msg.id,
+        emojiKey: identity.emojiKey,
+        emojiName: identity.emojiName,
+        emojiId: identity.emojiId,
+        emojiAnimated: identity.animated,
+        userId: user.id,
+        username: user.username,
+        globalName: user.globalName,
+        avatarUrl: user.displayAvatarURL({ size: 64 }),
+        bot: user.bot,
+      });
+    }
+
+    // Cache custom reaction emojis for the reader
+    if (identity.emojiId && identity.emojiName) {
+      await cacheSingleEmoji({
+        id: identity.emojiId,
+        name: identity.emojiName,
+        animated: identity.animated,
+      });
+    }
+  }
+
+  return { raw, rows, complete };
+}
+
+async function serializeMessage(msg: DiscordMessage): Promise<{
+  raw: Prisma.InputJsonValue;
+  reactionRows: ReactionRowPayload[];
+  reactionsComplete: boolean;
+}> {
   // Type assertion needed because discord.js types (APIEmbed etc.) don't perfectly match Prisma's JsonValue
   // Prisma Json accepts plain objects/arrays with primitives.
   // Keep a rich but safe snapshot of the original message
@@ -171,6 +347,12 @@ function serializeMessage(msg: DiscordMessage): Prisma.InputJsonValue {
     };
   });
 
+  const {
+    raw: reactionSnapshots,
+    rows: reactionRows,
+    complete: reactionsComplete,
+  } = await collectReactions(msg);
+
   const rawData = {
     id: msg.id,
     type: msg.type,
@@ -210,10 +392,7 @@ function serializeMessage(msg: DiscordMessage): Prisma.InputJsonValue {
       format: s.format,
       url: s.url,
     })),
-    reactions: msg.reactions.cache.map((r) => ({
-      emoji: r.emoji.toString(),
-      count: r.count,
-    })),
+    reactions: reactionSnapshots,
     mentions: {
       users: msg.mentions.users.map((u) => {
         const member = msg.guild?.members.cache.get(u.id);
@@ -259,7 +438,11 @@ function serializeMessage(msg: DiscordMessage): Prisma.InputJsonValue {
     pinned: msg.pinned,
   };
 
-  return rawData as unknown as Prisma.InputJsonValue;
+  return {
+    raw: rawData as unknown as Prisma.InputJsonValue,
+    reactionRows,
+    reactionsComplete,
+  };
 }
 
 function collectCustomEmojis(text: string): { id: string; name: string; animated: boolean }[] {
@@ -276,54 +459,67 @@ function collectCustomEmojis(text: string): { id: string; name: string; animated
   return found;
 }
 
-async function cacheEmojisFromContent(content: string) {
-  const emojis = collectCustomEmojis(content);
-  for (const emoji of emojis) {
-    try {
-      const existing = await prisma.emojiCache.findUnique({
-        where: { id: emoji.id },
-        select: { id: true, storageKey: true },
-      });
-      if (existing?.storageKey) continue;
+async function cacheSingleEmoji(emoji: {
+  id: string;
+  name: string;
+  animated: boolean;
+}) {
+  try {
+    const existing = await prisma.emojiCache.findUnique({
+      where: { id: emoji.id },
+      select: { id: true, storageKey: true },
+    });
+    if (existing?.storageKey) return;
 
-      const ext = emoji.animated ? "gif" : "png";
-      const url = `https://cdn.discordapp.com/emojis/${emoji.id}.${ext}?size=128&quality=lossless`;
-      const { buffer, contentType } = await downloadDiscordFile(url);
-      const storageKey = await uploadEmoji(buffer, emoji.id, emoji.animated, contentType);
+    const ext = emoji.animated ? "gif" : "png";
+    const url = `https://cdn.discordapp.com/emojis/${emoji.id}.${ext}?size=128&quality=lossless`;
+    const { buffer, contentType } = await downloadDiscordFile(url);
+    const storageKey = await uploadEmoji(
+      buffer,
+      emoji.id,
+      emoji.animated,
+      contentType
+    );
 
-      await prisma.emojiCache.upsert({
+    await prisma.emojiCache.upsert({
+      where: { id: emoji.id },
+      create: {
+        id: emoji.id,
+        name: emoji.name,
+        animated: emoji.animated,
+        storageKey,
+      },
+      update: {
+        name: emoji.name,
+        animated: emoji.animated,
+        storageKey,
+      },
+    });
+  } catch (err) {
+    console.warn(`[extract] Failed to cache emoji ${emoji.id}:`, err);
+    // Still record without storage so we know it was seen
+    await prisma.emojiCache
+      .upsert({
         where: { id: emoji.id },
         create: {
           id: emoji.id,
           name: emoji.name,
           animated: emoji.animated,
-          storageKey,
+          storageKey: null,
         },
         update: {
           name: emoji.name,
           animated: emoji.animated,
-          storageKey,
         },
-      });
-    } catch (err) {
-      console.warn(`[extract] Failed to cache emoji ${emoji.id}:`, err);
-      // Still record without storage so we know it was seen
-      await prisma.emojiCache
-        .upsert({
-          where: { id: emoji.id },
-          create: {
-            id: emoji.id,
-            name: emoji.name,
-            animated: emoji.animated,
-            storageKey: null,
-          },
-          update: {
-            name: emoji.name,
-            animated: emoji.animated,
-          },
-        })
-        .catch(() => {});
-    }
+      })
+      .catch(() => {});
+  }
+}
+
+async function cacheEmojisFromContent(content: string) {
+  const emojis = collectCustomEmojis(content);
+  for (const emoji of emojis) {
+    await cacheSingleEmoji(emoji);
   }
 }
 
@@ -521,6 +717,12 @@ export async function extractChannel(options: ExtractOptions): Promise<{
     messageId: string;
     data: AttachmentPayload;
   }[] = [];
+  let reactionBuffer: ReactionRowPayload[] = [];
+  /**
+   * Message IDs whose MessageReaction rows should be fully replaced on flush
+   * (delete then insert). Incomplete fetches only upsert into reactionBuffer.
+   */
+  const reactionResyncIds = new Set<string>();
   /** Force path: messageId → Discord attachment ids to keep (delete the rest) */
   const attachmentKeepMap = new Map<string, Set<string>>();
 
@@ -557,10 +759,19 @@ export async function extractChannel(options: ExtractOptions): Promise<{
   };
 
   const flushAll = async () => {
-    await flushBuffers(createBuffer, updateBuffer, attachmentBuffer, attachmentKeepMap);
+    await flushBuffers(
+      createBuffer,
+      updateBuffer,
+      attachmentBuffer,
+      attachmentKeepMap,
+      reactionBuffer,
+      reactionResyncIds
+    );
     createBuffer = [];
     updateBuffer = [];
     attachmentBuffer = [];
+    reactionBuffer = [];
+    reactionResyncIds.clear();
     attachmentKeepMap.clear();
   };
 
@@ -606,7 +817,8 @@ export async function extractChannel(options: ExtractOptions): Promise<{
           continue;
         }
 
-        const raw = serializeMessage(msg);
+        const { raw, reactionRows, reactionsComplete } =
+          await serializeMessage(msg);
         const fields = messageFieldsFromDiscord(msg, channel.id, raw);
 
         if (existing && force) {
@@ -619,6 +831,13 @@ export async function extractChannel(options: ExtractOptions): Promise<{
           });
           created++;
         }
+
+        // Full replace only when all reaction-user fetches succeeded.
+        // On partial failure, still upsert known users without wiping rows.
+        if (reactionsComplete) {
+          reactionResyncIds.add(msg.id);
+        }
+        reactionBuffer.push(...reactionRows);
 
         // Store mentioned channels so <#id> can resolve from DB later
         await upsertMentionedChannels(msg, channel.guild.id);
@@ -661,7 +880,13 @@ export async function extractChannel(options: ExtractOptions): Promise<{
       if (batch.size < BATCH_SIZE) break;
     }
 
-    if (createBuffer.length > 0 || updateBuffer.length > 0 || attachmentBuffer.length > 0) {
+    if (
+      createBuffer.length > 0 ||
+      updateBuffer.length > 0 ||
+      attachmentBuffer.length > 0 ||
+      reactionBuffer.length > 0 ||
+      reactionResyncIds.size > 0
+    ) {
       await flushAll();
     }
 
@@ -838,6 +1063,39 @@ async function resyncAttachmentsForMessages(
   }
 }
 
+async function writeMessageReactions(
+  reactionRows: ReactionRowPayload[],
+  replaceMessageIds: Set<string>
+) {
+  // Deduplicate within the buffer (message + emoji + user)
+  const seen = new Set<string>();
+  const unique = reactionRows.filter((r) => {
+    const key = `${r.messageId}:${r.emojiKey}:${r.userId}`;
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  });
+
+  if (replaceMessageIds.size > 0) {
+    // Drop previous snapshot so force/re-extract reflects current reactors
+    await prisma.messageReaction.deleteMany({
+      where: { messageId: { in: [...replaceMessageIds] } },
+    });
+  }
+
+  if (unique.length === 0) return;
+
+  // createMany in chunks to avoid huge payloads
+  const CHUNK = 500;
+  for (let i = 0; i < unique.length; i += CHUNK) {
+    const chunk = unique.slice(i, i + CHUNK);
+    await prisma.messageReaction.createMany({
+      data: chunk,
+      skipDuplicates: true,
+    });
+  }
+}
+
 async function flushBuffers(
   creates: Prisma.MessageCreateManyInput[],
   updates: MessageUpdatePayload[],
@@ -845,7 +1103,9 @@ async function flushBuffers(
     messageId: string;
     data: AttachmentPayload;
   }[],
-  attachmentKeepMap: Map<string, Set<string>>
+  attachmentKeepMap: Map<string, Set<string>>,
+  reactionRows: ReactionRowPayload[],
+  reactionResyncIds: Set<string>
 ) {
   if (creates.length > 0) {
     await prisma.message.createMany({
@@ -886,4 +1146,7 @@ async function flushBuffers(
   if (attachmentKeepMap.size > 0) {
     await resyncAttachmentsForMessages(attachmentKeepMap);
   }
+
+  // Messages must exist first (create/update above) before reaction FK writes
+  await writeMessageReactions(reactionRows, reactionResyncIds);
 }

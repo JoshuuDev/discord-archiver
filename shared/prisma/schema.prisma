@@ -82,11 +82,36 @@ model Message {
   channel       Channel  @relation(fields: [channelId], references: [id], onDelete: Cascade)
   section       Section? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
   attachments   Attachment[]
+  reactions     MessageReaction[]
 
   @@index([channelId, createdAt])
   @@index([sectionId, createdAt])
   @@index([authorId])
   @@index([createdAt])
+}
+
+/// One row per (message, emoji, user) reaction snapshot from extract.
+model MessageReaction {
+  id            String   @id @default(cuid())
+  messageId     String
+  /// Stable key: custom emoji snowflake, or unicode emoji string
+  emojiKey      String
+  emojiName     String
+  emojiId       String?
+  emojiAnimated Boolean  @default(false)
+  userId        String
+  username      String?
+  globalName    String?
+  avatarUrl     String?
+  bot           Boolean  @default(false)
+  createdAt     DateTime @default(now())
+
+  message       Message  @relation(fields: [messageId], references: [id], onDelete: Cascade)
+
+  @@unique([messageId, emojiKey, userId])
+  @@index([messageId])
+  @@index([userId])
+  @@index([messageId, emojiKey])
 }
 
 model Attachment {

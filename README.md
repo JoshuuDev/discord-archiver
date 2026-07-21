@@ -24,11 +24,12 @@ Public web reader for archived Discord messages + admin tools for extraction, TO
 ### Bot `/extract`
 - Slash command — **bot-side gate only**: Discord Server Administrators **or** users/roles in `ADMIN_USER_IDS` / `ADMIN_ROLE_IDS`. Not limited by Discord’s Administrator slash default (so allow-listed non–server-admins can run it). Everyone else is blocked.
 - Channel picker for the current server, or `channel_id` for any server the bot is in
-- Optional `force:true` — re-fetch and **update** messages already in the DB (refreshes `raw` for forwards/slash metadata, attachment hashes, emoji cache). **Preserves `sectionId`**. Default is insert-only (skips existing IDs).
+- Optional `force:true` — re-fetch and **update** messages already in the DB (refreshes `raw` for forwards/slash metadata, attachment hashes, emoji cache, **reaction users**). **Preserves `sectionId`**. Default is insert-only (skips existing IDs).
 - Optional `after` — only messages after a message ID (works with force)
 - Fetches messages in batches of 100
 - Writes to DB every 100 messages (resume-friendly)
 - Downloads attachments to MinIO (logs warning if >50 MB, still keeps them)
+- Saves reactions with **who reacted** (per emoji + user) in `MessageReaction` and in `raw.reactions[].users`
 - Live progress embed on the reply message (created / updated counts)
 - Handles thousands of messages without loading everything into memory
 
@@ -114,7 +115,7 @@ Key points:
 5. In Discord: `/extract` in a channel (guild Server Admin **or** listed in `ADMIN_USER_IDS` / `ADMIN_ROLE_IDS`).
    - Same server: optional `channel` picker, or defaults to the current channel.
    - Another server the bot is in: pass `channel_id` (right‑click channel → Copy Channel ID; enable Developer Mode if needed). `channel_id` overrides `channel`.
-   - To backfill forwards / slash-command metadata on already-archived messages: `/extract force:true` (optionally with `after`).
+   - To backfill forwards / slash-command metadata / reaction users on already-archived messages: `/extract force:true` (optionally with `after`).
 
 6. Open http://localhost:3000 – public reader.  
    http://localhost:3000/admin – sign in with Discord for tools.
@@ -159,7 +160,7 @@ Key points:
 - Bot command to read a TOC channel automatically
 - Reactions / components / polls UI
 - Production hardening (HTTPS, resource limits, etc.)
-- Use `/extract force:true` to backfill forwards, interaction metadata, emoji cache, and attachment content hashes without losing section assignments
+- Use `/extract force:true` to backfill forwards, interaction metadata, emoji cache, attachment content hashes, and reaction users without losing section assignments
 
 ### Maintenance
 - Deduplicate legacy double image attachments (dry-run by default):
