@@ -2,6 +2,11 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { getMinioUrl } from "@/lib/utils";
 import { collectEmojiIds } from "@/lib/discordMarkdown";
+import {
+  buildSpeakerMap,
+  findSplitForMessage,
+  loadOverlayForSection,
+} from "@/lib/overlay";
 
 export interface MessageAttachmentDto {
   id: string;
@@ -47,6 +52,12 @@ export interface MessageDto {
   raw: unknown;
   emojiUrls: Record<string, string>;
   mentionNames: MentionNames;
+  /** Grouping key after character splits (defaults to user:{authorId}). */
+  effectiveAuthorKey: string;
+  /** True when speaker override or character split applies. */
+  isEdited: boolean;
+  splitId?: string | null;
+  overlayVersion?: number;
 }
 
 type RawMentions = {
@@ -408,22 +419,28 @@ export async function loadReplyPreviews(
   return map;
 }
 
+/**
+ * Load display overrides: SpeakerOverride (overlay) wins, then legacy UserOverride.
+ */
 export async function loadOverrideMap(
   authorIds: string[],
   sectionId: string
-): Promise<Map<string, { nickname: string | null; avatarKey: string | null }>> {
+): Promise<Map<string, { nickname: string | null; avatarKey: string | null; version?: number }>> {
   if (authorIds.length === 0) return new Map();
-  const overrides = await prisma.userOverride.findMany({
+
+  const overrideMap = new Map<
+    string,
+    { nickname: string | null; avatarKey: string | null; version?: number }
+  >();
+
+  // Legacy UserOverride first (lowest priority)
+  const legacy = await prisma.userOverride.findMany({
     where: {
       discordUserId: { in: authorIds },
       OR: [{ sectionId }, { sectionId: null }],
     },
   });
-  const overrideMap = new Map<
-    string,
-    { nickname: string | null; avatarKey: string | null }
-  >();
-  for (const o of overrides) {
+  for (const o of legacy) {
     if (o.sectionId === sectionId || !overrideMap.has(o.discordUserId)) {
       overrideMap.set(o.discordUserId, {
         nickname: o.nickname,
@@ -431,6 +448,25 @@ export async function loadOverrideMap(
       });
     }
   }
+
+  // Overlay SpeakerOverride wins
+  try {
+    const overlay = await loadOverlayForSection(sectionId);
+    const speakers = buildSpeakerMap(overlay, sectionId);
+    for (const id of authorIds) {
+      const s = speakers.get(id);
+      if (s) {
+        overrideMap.set(id, {
+          nickname: s.nickname,
+          avatarKey: s.avatarKey,
+          version: s.version,
+        });
+      }
+    }
+  } catch {
+    // Overlay tables may not exist yet during migration; keep legacy only
+  }
+
   return overrideMap;
 }
 
@@ -550,12 +586,45 @@ export async function mapMessagesToDto(
     Object.assign(emojiUrls, await resolveEmojiUrls(extraContents));
   }
 
+  // Character splits for this section
+  let splits: Awaited<ReturnType<typeof loadOverlayForSection>>["characterSplits"] =
+    [];
+  let overlayVersion = 0;
+  try {
+    const overlay = await loadOverlayForSection(sectionId);
+    splits = overlay.characterSplits;
+    overlayVersion = overlay.sectionVersion;
+  } catch {
+    // ignore
+  }
+
   return messages.map((m) => {
     const ov = fullOverrides.get(m.authorId);
-    const avatarUrl =
+    const split = findSplitForMessage(splits, m.authorId, m.id);
+
+    let authorName = ov?.nickname || m.authorDisplayName || m.authorUsername;
+    let avatarUrl =
       getMinioUrl(ov?.avatarKey, "avatars") ||
       m.authorAvatarUrl ||
       `https://cdn.discordapp.com/embed/avatars/${Number(BigInt(m.authorId) % BigInt(5))}.png`;
+
+    let effectiveAuthorKey = `user:${m.authorId}`;
+    let isEdited = Boolean(ov?.nickname || ov?.avatarKey);
+    let splitId: string | null = null;
+
+    if (split) {
+      authorName = split.nickname;
+      avatarUrl =
+        split.avatarUrl ||
+        getMinioUrl(split.avatarKey, "avatars") ||
+        avatarUrl;
+      effectiveAuthorKey = `split:${split.id}`;
+      isEdited = true;
+      splitId = split.id;
+    }
+
+    // Interaction display names: prefer override nick for the interacting user
+    // (handled in MessageList via mentionNames / authorName)
 
     const attachments = dedupeAttachments(
       m.attachments.map((a) => ({
@@ -578,7 +647,7 @@ export async function mapMessagesToDto(
       content: m.content,
       createdAt: m.createdAt.toISOString(),
       authorId: m.authorId,
-      authorName: ov?.nickname || m.authorDisplayName || m.authorUsername,
+      authorName,
       authorAvatar: avatarUrl,
       authorBot: isBotFromRaw(m.raw),
       type: m.type,
@@ -590,6 +659,10 @@ export async function mapMessagesToDto(
       raw: m.raw,
       emojiUrls,
       mentionNames,
+      effectiveAuthorKey,
+      isEdited,
+      splitId,
+      overlayVersion,
     };
   });
 }
