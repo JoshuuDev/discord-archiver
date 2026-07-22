@@ -90,13 +90,28 @@ export default async function AdminPage() {
             href="/admin/toc"
           />
           <ToolCard
+            title="Section Editor"
+            description="Rename, reorder, or delete sections. Refresh message assignments after re-extract."
+            href="/admin/sections"
+          />
+          <ToolCard
+            title="Chapter Editor"
+            description="Add chapters for the reader dropdown and assign exclusive section sets (filter by guild)."
+            href="/admin/chapters"
+          />
+          <ToolCard
             title="Combine Channels"
             description="Merge messages from other channels into an origin channel based on the origin’s time range."
             href="/admin/combine"
           />
           <ToolCard
+            title="Character Presets"
+            description="Create reusable character names and profile pictures for Editor Mode (Edit Character / Separate Character)."
+            href="/admin/character-presets"
+          />
+          <ToolCard
             title="User Overrides (legacy)"
-            description="Legacy nickname/avatar tool. Prefer Editor Mode → Edit Speaker for new overrides."
+            description="Legacy nickname/avatar tool. Prefer Editor Mode → Edit Character for new overrides."
             href="/admin/users"
           />
           <ToolCard

@@ -11,6 +11,8 @@
   --discord-message-hover: #2e3035;
   --discord-embed-bg: #2b2d31;
   --discord-spoiler: #1e1f22;
+  /* Personal (user-owned) character presets — distinct from global accent */
+  --preset-user-accent: #3ba55d;
 }
 
 body {

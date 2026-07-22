@@ -1,28 +1,91 @@
 "use client";
 
 import Link from "next/link";
-import { useEffect, useRef } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { PanelLeftClose } from "lucide-react";
 
 export interface SectionListItem {
   id: string;
   name: string;
   messageCount?: number;
+  chapterId?: string | null;
+}
+
+export interface ChapterListItem {
+  id: string;
+  name: string;
 }
 
 interface Props {
   sections: SectionListItem[];
+  chapters?: ChapterListItem[];
   activeId?: string | null;
   showAdminLink?: boolean;
+  showMessageCounts?: boolean;
+  onHideSidebar?: () => void;
 }
 
 const SCROLL_KEY = "archiver.sidebarScroll";
+const CHAPTER_KEY = "archiver.activeChapterId";
 
 export function SectionSidebar({
   sections,
+  chapters = [],
   activeId,
   showAdminLink = false,
+  showMessageCounts = true,
+  onHideSidebar,
 }: Props) {
   const listRef = useRef<HTMLDivElement | null>(null);
+  const [chapterId, setChapterId] = useState<string | null>(null);
+  const [hydrated, setHydrated] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(CHAPTER_KEY);
+      if (saved && chapters.some((c) => c.id === saved)) {
+        setChapterId(saved);
+      } else if (chapters.length > 0) {
+        setChapterId(chapters[0].id);
+      } else {
+        setChapterId(null);
+      }
+    } catch {
+      setChapterId(chapters[0]?.id ?? null);
+    }
+    setHydrated(true);
+  }, [chapters]);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (chapterId && !chapters.some((c) => c.id === chapterId)) {
+      const next = chapters[0]?.id ?? null;
+      setChapterId(next);
+      try {
+        if (next) localStorage.setItem(CHAPTER_KEY, next);
+        else localStorage.removeItem(CHAPTER_KEY);
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [chapters, chapterId, hydrated]);
+
+  function onChapterChange(id: string) {
+    setChapterId(id);
+    try {
+      localStorage.setItem(CHAPTER_KEY, id);
+    } catch {
+      /* ignore */
+    }
+  }
+
+  const visibleSections = useMemo(() => {
+    if (chapters.length === 0) {
+      return sections;
+    }
+    if (!chapterId) return [];
+    return sections.filter((s) => s.chapterId === chapterId);
+  }, [sections, chapters, chapterId]);
 
   useEffect(() => {
     const el = listRef.current;
@@ -44,24 +107,67 @@ export function SectionSidebar({
     return () => el.removeEventListener("scroll", onScroll);
   }, []);
 
-  // Keep active section in view when navigating, without resetting full list scroll
   useEffect(() => {
     if (!activeId || !listRef.current) return;
-    const active = listRef.current.querySelector(`[data-section-id="${activeId}"]`);
+    const active = listRef.current.querySelector(
+      `[data-section-id="${activeId}"]`
+    );
     if (active instanceof HTMLElement) {
       const parent = listRef.current;
       const aTop = active.offsetTop;
       const aBottom = aTop + active.offsetHeight;
-      if (aTop < parent.scrollTop || aBottom > parent.scrollTop + parent.clientHeight) {
+      if (
+        aTop < parent.scrollTop ||
+        aBottom > parent.scrollTop + parent.clientHeight
+      ) {
         active.scrollIntoView({ block: "nearest" });
       }
     }
-  }, [activeId]);
+  }, [activeId, visibleSections]);
+
+  const selectedChapter = chapters.find((c) => c.id === chapterId);
 
   return (
     <>
-      <div className="h-12 px-4 flex items-center shadow-md font-semibold text-white border-b border-black/20">
-        Discord Archiver Viewer
+      <div className="h-12 px-2 flex items-center shadow-md border-b border-black/20 gap-1">
+        {chapters.length > 0 ? (
+          <label className="flex-1 min-w-0 relative">
+            <span className="sr-only">Chapter</span>
+            <select
+              value={chapterId ?? ""}
+              onChange={(e) => onChapterChange(e.target.value)}
+              className="w-full appearance-none bg-transparent font-semibold text-white text-sm pr-6 py-1 focus:outline-none cursor-pointer truncate"
+              title={selectedChapter?.name ?? "Select chapter"}
+            >
+              {chapters.map((c) => (
+                <option key={c.id} value={c.id} className="bg-[#2b2d31] text-white">
+                  {c.name}
+                </option>
+              ))}
+            </select>
+            <span
+              className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 text-[var(--discord-muted)] text-xs"
+              aria-hidden
+            >
+              ▾
+            </span>
+          </label>
+        ) : (
+          <span className="font-semibold text-white truncate px-1 flex-1 min-w-0">
+            Discord Archiver Viewer
+          </span>
+        )}
+        {onHideSidebar && (
+          <button
+            type="button"
+            onClick={onHideSidebar}
+            title="Hide section sidebar"
+            aria-label="Hide section sidebar"
+            className="flex-shrink-0 p-1.5 rounded text-[var(--discord-muted)] hover:text-white hover:bg-[var(--discord-hover)]"
+          >
+            <PanelLeftClose className="w-4 h-4" />
+          </button>
+        )}
       </div>
       <div ref={listRef} className="flex-1 overflow-y-auto py-2">
         <div className="px-2 mb-1">
@@ -69,30 +175,35 @@ export function SectionSidebar({
             Sections
           </span>
         </div>
-        {sections.length === 0 ? (
+        {chapters.length === 0 ? (
+          sections.length === 0 ? (
+            <p className="px-4 text-sm text-[var(--discord-muted)]">
+              No sections yet. Use the admin tools or bot to create some.
+            </p>
+          ) : (
+            sections.map((s) => (
+              <SectionLink
+                key={s.id}
+                s={s}
+                activeId={activeId}
+                showMessageCounts={showMessageCounts}
+              />
+            ))
+          )
+        ) : !hydrated || !chapterId ? (
+          <p className="px-4 text-sm text-[var(--discord-muted)]">Loading…</p>
+        ) : visibleSections.length === 0 ? (
           <p className="px-4 text-sm text-[var(--discord-muted)]">
-            No sections yet. Use the admin tools or bot to create some.
+            No sections in this chapter. Assign some in Admin → Chapter Editor.
           </p>
         ) : (
-          sections.map((s) => (
-            <Link
+          visibleSections.map((s) => (
+            <SectionLink
               key={s.id}
-              data-section-id={s.id}
-              href={`/section/${s.id}`}
-              className={`flex items-center gap-2 mx-2 px-2 py-1.5 rounded transition-colors ${
-                s.id === activeId
-                  ? "bg-[var(--discord-hover)] text-white"
-                  : "text-[var(--discord-muted)] hover:bg-[var(--discord-hover)] hover:text-[var(--discord-text)]"
-              }`}
-            >
-              <span className="text-lg opacity-60">#</span>
-              <span className="truncate text-sm flex-1 min-w-0">{s.name}</span>
-              {typeof s.messageCount === "number" && (
-                <span className="ml-auto text-xs opacity-50 flex-shrink-0">
-                  {s.messageCount.toLocaleString()}
-                </span>
-              )}
-            </Link>
+              s={s}
+              activeId={activeId}
+              showMessageCounts={showMessageCounts}
+            />
           ))
         )}
       </div>
@@ -104,5 +215,35 @@ export function SectionSidebar({
         </div>
       )}
     </>
+  );
+}
+
+function SectionLink({
+  s,
+  activeId,
+  showMessageCounts,
+}: {
+  s: SectionListItem;
+  activeId?: string | null;
+  showMessageCounts: boolean;
+}) {
+  return (
+    <Link
+      data-section-id={s.id}
+      href={`/section/${s.id}`}
+      className={`flex items-center gap-2 mx-2 px-2 py-1.5 rounded transition-colors ${
+        s.id === activeId
+          ? "bg-[var(--discord-hover)] text-white"
+          : "text-[var(--discord-muted)] hover:bg-[var(--discord-hover)] hover:text-[var(--discord-text)]"
+      }`}
+    >
+      <span className="text-lg opacity-60">#</span>
+      <span className="truncate text-sm flex-1 min-w-0">{s.name}</span>
+      {showMessageCounts && typeof s.messageCount === "number" && (
+        <span className="ml-auto text-xs opacity-50 flex-shrink-0">
+          {s.messageCount.toLocaleString()}
+        </span>
+      )}
+    </Link>
   );
 }

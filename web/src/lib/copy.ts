@@ -9,6 +9,8 @@ export const COPY = {
   conflict: "Someone else updated this item. Reloading the latest version…",
   settings: "Account and display settings",
   settingsPlaceholder: "More settings coming soon.",
+  userPresetsHelp:
+    "Personal presets only you can pick in Editor Mode. Archive edits made with them are still visible to everyone. Global presets are managed by admins.",
   editedIndicator: "This display was edited in Editor Mode",
   sameUserOnly:
     "Only messages from the same Discord user can be part of this character.",
@@ -16,7 +18,7 @@ export const COPY = {
     `You’re signed in as ${name}. Trusted users can open Editor Mode.`,
   coachmark: [
     "Hover any message → click the ⋯ button for actions.",
-    "Edit Speaker changes the display name for this section or everywhere.",
+    "Edit Character changes the display name for this section or everywhere. Pick a character preset to fill name and picture.",
     "Separate Character splits one person’s messages into different characters.",
   ],
 } as const;

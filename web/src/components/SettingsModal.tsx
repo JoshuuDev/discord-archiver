@@ -6,11 +6,15 @@ import { COPY } from "@/lib/copy";
 import {
   mergeSettings,
   parseSettings,
+  persistSettings,
   readLocalSettings,
-  writeLocalSettings,
   type UserSettings,
 } from "@/lib/settings";
+import { CharacterPresetsManager } from "./CharacterPresetsManager";
 import { useToast } from "./Toast";
+import { cn } from "@/lib/utils";
+
+type Category = "general" | "user-presets";
 
 interface Props {
   open: boolean;
@@ -23,8 +27,8 @@ export function SettingsModal({ open, onClose }: Props) {
   const { toast } = useToast();
   const [settings, setSettings] = useState<UserSettings>(readLocalSettings);
   const [saving, setSaving] = useState(false);
+  const [category, setCategory] = useState<Category>("general");
 
-  // Load DB settings when signed in
   useEffect(() => {
     if (!open) return;
     const local = readLocalSettings();
@@ -39,11 +43,10 @@ export function SettingsModal({ open, onClose }: Props) {
         if (!res.ok) return;
         const data = await res.json();
         const fromDb = parseSettings(data.settings);
-        // DB wins for known keys; merge into local
         const merged = mergeSettings(local, fromDb);
         if (!cancelled) {
           setSettings(merged);
-          writeLocalSettings(merged);
+          await persistSettings(merged, { syncRemote: false });
         }
       } catch {
         // keep local
@@ -65,20 +68,19 @@ export function SettingsModal({ open, onClose }: Props) {
 
   async function save(next: UserSettings) {
     setSettings(next);
-    writeLocalSettings(next);
     if (!signedIn) {
+      await persistSettings(next, { syncRemote: false });
       toast("Settings saved on this device", "success");
       return;
     }
     setSaving(true);
     try {
-      const res = await fetch("/api/settings", {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ settings: next }),
-      });
-      if (!res.ok) throw new Error("Failed to save");
-      toast("Settings saved", "success");
+      const result = await persistSettings(next, { syncRemote: true });
+      if (!result.remoteOk) {
+        toast("Saved locally; cloud sync failed", "error");
+      } else {
+        toast("Settings saved", "success");
+      }
     } catch {
       toast("Saved locally; cloud sync failed", "error");
     } finally {
@@ -87,6 +89,11 @@ export function SettingsModal({ open, onClose }: Props) {
   }
 
   if (!open) return null;
+
+  const categories: { id: Category; label: string }[] = [
+    { id: "general", label: "General" },
+    { id: "user-presets", label: "User Character Presets" },
+  ];
 
   return (
     <div
@@ -98,8 +105,8 @@ export function SettingsModal({ open, onClose }: Props) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-md rounded-xl bg-[var(--discord-sidebar)] border border-black/30 shadow-2xl">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-black/20">
+      <div className="w-full max-w-3xl max-h-[90vh] rounded-xl bg-[var(--discord-sidebar)] border border-black/30 shadow-2xl flex flex-col overflow-hidden">
+        <div className="flex items-center justify-between px-5 py-4 border-b border-black/20 flex-shrink-0">
           <h2 id="settings-title" className="text-lg font-semibold text-white">
             Settings
           </h2>
@@ -112,36 +119,139 @@ export function SettingsModal({ open, onClose }: Props) {
           </button>
         </div>
 
-        <div className="p-5 space-y-4">
-          <p className="text-xs text-[var(--discord-muted)]">
-            {signedIn
-              ? "Saved on this device and to your account."
-              : "Saved on this device only. Sign in to sync across devices."}
-          </p>
+        <div className="flex flex-1 min-h-0">
+          {/* Category sidebar */}
+          <nav
+            className="w-44 sm:w-52 flex-shrink-0 border-r border-black/20 bg-[var(--discord-channel)]/40 p-2 space-y-0.5 overflow-y-auto"
+            aria-label="Settings categories"
+          >
+            {categories.map((c) => (
+              <button
+                key={c.id}
+                type="button"
+                onClick={() => setCategory(c.id)}
+                className={cn(
+                  "w-full text-left text-sm px-3 py-2 rounded-md transition-colors",
+                  category === c.id
+                    ? "bg-[var(--discord-accent)]/25 text-white font-medium"
+                    : "text-[var(--discord-muted)] hover:bg-[var(--discord-hover)] hover:text-white"
+                )}
+              >
+                {c.label}
+              </button>
+            ))}
+          </nav>
 
-          <label className="flex items-start gap-3 cursor-pointer">
-            <input
-              type="checkbox"
-              className="mt-1"
-              checked={Boolean(settings.compactTimestamps)}
-              disabled={saving}
-              onChange={(e) =>
-                void save({
-                  ...settings,
-                  compactTimestamps: e.target.checked,
-                })
-              }
-            />
-            <span>
-              <span className="text-sm text-white block">Compact timestamps</span>
-              <span className="text-xs text-[var(--discord-muted)]">
-                Prefer shorter time labels where supported.
-              </span>
-            </span>
-          </label>
+          {/* Content */}
+          <div className="flex-1 min-w-0 overflow-y-auto p-5">
+            {category === "general" && (
+              <div className="space-y-4 max-w-lg">
+                <p className="text-xs text-[var(--discord-muted)]">
+                  {signedIn
+                    ? "Saved on this device and to your account."
+                    : "Saved on this device only. Sign in to sync across devices."}
+                </p>
 
-          <div className="rounded-lg bg-black/20 px-3 py-3 text-sm text-[var(--discord-muted)]">
-            {COPY.settingsPlaceholder}
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={Boolean(settings.compactTimestamps)}
+                    disabled={saving}
+                    onChange={(e) =>
+                      void save({
+                        ...settings,
+                        compactTimestamps: e.target.checked,
+                      })
+                    }
+                  />
+                  <span>
+                    <span className="text-sm text-white block">
+                      Compact timestamps
+                    </span>
+                    <span className="text-xs text-[var(--discord-muted)]">
+                      Prefer shorter time labels where supported.
+                    </span>
+                  </span>
+                </label>
+
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={settings.showSectionMessageCounts !== false}
+                    disabled={saving}
+                    onChange={(e) =>
+                      void save({
+                        ...settings,
+                        showSectionMessageCounts: e.target.checked,
+                      })
+                    }
+                  />
+                  <span>
+                    <span className="text-sm text-white block">
+                      Show section message counts
+                    </span>
+                    <span className="text-xs text-[var(--discord-muted)]">
+                      Display how many messages each section has in the left
+                      sidebar.
+                    </span>
+                  </span>
+                </label>
+
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={Boolean(settings.sectionSidebarHidden)}
+                    disabled={saving}
+                    onChange={(e) =>
+                      void save({
+                        ...settings,
+                        sectionSidebarHidden: e.target.checked,
+                      })
+                    }
+                  />
+                  <span>
+                    <span className="text-sm text-white block">
+                      Hide section sidebar
+                    </span>
+                    <span className="text-xs text-[var(--discord-muted)]">
+                      Collapse the left section list. You can also use the hide
+                      button on the sidebar edge.
+                    </span>
+                  </span>
+                </label>
+              </div>
+            )}
+
+            {category === "user-presets" && (
+              <div className="space-y-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-white">
+                    Your character presets
+                  </h3>
+                  <p className="text-xs text-[var(--discord-muted)] mt-1">
+                    {COPY.userPresetsHelp}
+                  </p>
+                </div>
+
+                {!signedIn ? (
+                  <div className="rounded-lg bg-black/20 px-3 py-4 text-sm text-[var(--discord-muted)]">
+                    Sign in to create and manage personal character presets.
+                  </div>
+                ) : (
+                  <CharacterPresetsManager
+                    apiBase="/api/user/character-presets"
+                    avatarUploadUrl="/api/user/character-presets/avatar"
+                    notePlaceholder="Private note (only you see this)"
+                    emptyHint="No personal presets yet. Create one above — only you can use them in Editor Mode."
+                    catalogLabel="Your presets"
+                    variant="user"
+                  />
+                )}
+              </div>
+            )}
           </div>
         </div>
       </div>

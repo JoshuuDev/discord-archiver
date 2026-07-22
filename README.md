@@ -36,17 +36,26 @@ Public web reader for archived Discord messages + admin tools for extraction, TO
 ### Roles & Editor Mode
 - **Guest** – public archive; Settings (localStorage only); Sign in with Discord.
 - **User** – signed-in; Settings sync to DB + localStorage.
-- **Trusted** – Editor Mode: Edit Speaker, Separate Character, Recent Edits (overlay DB; archive tables untouched).
-- **Dungeon Master / Administrator** – Admin Panel (TOC, combine, jobs, members/roles). `ADMIN_USER_IDS` bootstraps Administrator on sign-in.
+- **Trusted** – Editor Mode: Edit Character, Separate Character, Recent Edits (overlay DB; archive tables untouched). Character presets (admin-curated) can fill name + profile picture.
+- **Dungeon Master / Administrator** – Admin Panel (TOC, combine, jobs, members/roles, character presets). `ADMIN_USER_IDS` bootstraps Administrator on sign-in.
 
 ### Admin Tools (role ≥ Dungeon Master)
 1. **Members & roles** – signed-in users, role assignment, presets for never-signed-in Discord IDs.
-2. **TOC → Sections** – paste TOC text. Parser extracts session titles + message links.
-3. **Combine Channels** – origin + source channels; merges by the origin’s first/last message timestamps.
-4. **User Overrides (legacy)** – prefer Editor Mode → Edit Speaker.
-5. **Jobs** – view extraction progress.
+2. **TOC → Sections** – paste TOC text. Parser extracts session titles + message links (supports multi-guild links).
+3. **Section Editor** – rename, reorder, delete sections; **Refresh assignments** after `/extract` so new messages fall into existing ranges without recreating sections.
+4. **Chapter Editor** – add / rename / delete / reorder chapters; assign exclusive section sets (filter picker by guild/server). A section belongs to at most one chapter.
+5. **Combine Channels** – origin + source channels; merges by the origin’s first/last message timestamps.
+6. **Character Presets** – create reusable character names and profile pictures for Editor Mode; edits cascade to linked archive overrides until the editor customizes them.
+7. **User Overrides (legacy)** – prefer Editor Mode → Edit Character.
+8. **Jobs** – view extraction progress.
 
-One message belongs to exactly one section. Archive is static (manual re-extract when needed).
+### Chapters (reader)
+- Sidebar header is a **chapter dropdown** (replaces the fixed title when chapters exist).
+- Each chapter lists only its sections; sections never appear in more than one chapter.
+- Unassigned sections are hidden from the reader until placed in a chapter.
+- If no chapters exist yet, the sidebar falls back to a flat list of all sections.
+
+One message belongs to exactly one section. Archive is static (manual re-extract when needed; then use Section Editor → Refresh).
 
 ## Hosting Notes
 
@@ -149,8 +158,10 @@ Key points:
 
 **Done**
 - Extraction bot with progress + attachment storage
-- Public Discord-style reader with sections
-- TOC paste → create sections + assign message ranges (by timestamp / snowflake)
+- Public Discord-style reader with sections and chapter dropdown
+- TOC paste → create sections + assign message ranges (by timestamp / snowflake; multi-guild)
+- Section Editor (rename / reorder / delete / refresh assignments after extract)
+- Chapter Editor (CRUD + exclusive section membership, guild-filtered picker)
 - Combine Channels (time-window merge into origin section)
 - User Overrides (global + per-section nickname, custom avatar upload to MinIO)
 - Extraction job list
