@@ -11,14 +11,19 @@ export default async function ReaderLayout({
 }: {
   children: React.ReactNode;
 }) {
-  const [sections, session] = await Promise.all([
+  const [sections, chapters, session] = await Promise.all([
     prisma.section.findMany({
       orderBy: { order: "asc" },
       select: {
         id: true,
         name: true,
+        chapterId: true,
         _count: { select: { messages: true } },
       },
+    }),
+    prisma.chapter.findMany({
+      orderBy: { order: "asc" },
+      select: { id: true, name: true },
     }),
     auth(),
   ]);
@@ -26,6 +31,7 @@ export default async function ReaderLayout({
   const items = sections.map((s) => ({
     id: s.id,
     name: s.name,
+    chapterId: s.chapterId,
     messageCount: s._count.messages,
   }));
 
@@ -35,6 +41,7 @@ export default async function ReaderLayout({
   return (
     <ReaderShell
       sections={items}
+      chapters={chapters}
       activeSectionId={null}
       showAdminLink={showAdminLink}
     >

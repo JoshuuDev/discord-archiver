@@ -19,18 +19,26 @@ export default async function EditorLayout({
     redirect("/?denied=editor");
   }
 
-  const sections = await prisma.section.findMany({
-    orderBy: { order: "asc" },
-    select: {
-      id: true,
-      name: true,
-      _count: { select: { messages: true } },
-    },
-  });
+  const [sections, chapters] = await Promise.all([
+    prisma.section.findMany({
+      orderBy: { order: "asc" },
+      select: {
+        id: true,
+        name: true,
+        chapterId: true,
+        _count: { select: { messages: true } },
+      },
+    }),
+    prisma.chapter.findMany({
+      orderBy: { order: "asc" },
+      select: { id: true, name: true },
+    }),
+  ]);
 
   const items = sections.map((s) => ({
     id: s.id,
     name: s.name,
+    chapterId: s.chapterId,
     messageCount: s._count.messages,
   }));
 
@@ -38,7 +46,11 @@ export default async function EditorLayout({
   const showAdminLink = canAccessAdmin(role);
 
   return (
-    <ReaderShell sections={items} showAdminLink={showAdminLink}>
+    <ReaderShell
+      sections={items}
+      chapters={chapters}
+      showAdminLink={showAdminLink}
+    >
       {children}
     </ReaderShell>
   );

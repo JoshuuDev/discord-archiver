@@ -1,14 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { snowflakeCompare } from "@/lib/toc";
+import { assignMessagesForChannelSections } from "@/lib/sectionAssign";
 
 interface IncomingSection {
   name: string;
   messageId: string | null;
   channelId: string | null;
   guildId: string | null;
-  /** Display order from TOC parse sequence. Future rename/reorder only touch name/order. */
+  /** Display order from TOC parse sequence. Rename/reorder only touch name/order. */
   order?: number;
   warning?: string;
 }
@@ -41,12 +41,11 @@ export async function POST(req: NextRequest) {
   }
 
   // Global display order base so multi-channel TOCs still match paste order in the sidebar.
-  // order is independent of message chronology (future reorder only rewrites this field).
+  // order is independent of message chronology (reorder only rewrites this field).
   const maxOrder = await prisma.section.aggregate({ _max: { order: true } });
   let orderCursor = (maxOrder._max.order ?? -1) + 1;
 
-  // Rank by client-provided order (parse sequence) so future pre-submit reorder works;
-  // then assign dense sequential values from the global base to avoid colliding with existing rows.
+  // Rank by client-provided order (parse sequence); assign dense sequential values.
   const ranked = valid
     .map((s, index) => ({
       s,
@@ -55,8 +54,6 @@ export async function POST(req: NextRequest) {
     }))
     .sort((a, b) => a.rank - b.rank);
 
-  // Create sections in TOC/display order first — before message assignment.
-  // Snowflake sort is used only later for chronological message ranges.
   type DbSection = {
     id: string;
     name: string;
@@ -65,25 +62,37 @@ export async function POST(req: NextRequest) {
     guildId: string;
   };
   const dbSections: DbSection[] = [];
+  const guildIds = new Set<string>();
 
   for (const { s } of ranked) {
     const channelId = s.channelId!;
     const guildId = s.guildId || "unknown";
+    guildIds.add(guildId);
 
-    await prisma.guild.upsert({
+    // Prefer existing guild name; only create stub if missing
+    const existingGuild = await prisma.guild.findUnique({
       where: { id: guildId },
-      create: { id: guildId, name: "Imported" },
-      update: {},
+      select: { id: true },
     });
-    await prisma.channel.upsert({
+    if (!existingGuild) {
+      await prisma.guild.create({
+        data: { id: guildId, name: "Imported" },
+      });
+    }
+
+    const existingChannel = await prisma.channel.findUnique({
       where: { id: channelId },
-      create: {
-        id: channelId,
-        guildId,
-        name: "imported",
-      },
-      update: {},
+      select: { id: true },
     });
+    if (!existingChannel) {
+      await prisma.channel.create({
+        data: {
+          id: channelId,
+          guildId,
+          name: "imported",
+        },
+      });
+    }
 
     const section = await prisma.section.create({
       data: {
@@ -104,8 +113,7 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  // Message assignment: group by channel, sort by snowflake for chronological ranges only.
-  // Do not use this sort for Section.order.
+  // Message assignment: group by channel. Snowflake sort is only for ranges.
   const byChannel = new Map<string, DbSection[]>();
   for (const s of dbSections) {
     const list = byChannel.get(s.channelId) || [];
@@ -113,86 +121,48 @@ export async function POST(req: NextRequest) {
     byChannel.set(s.channelId, list);
   }
 
+  // For correct range boundaries, include existing start-bearing sections on each channel
   const createdSections: { id: string; name: string; assigned: number }[] = [];
   let totalAssigned = 0;
 
-  for (const [channelId, channelSections] of byChannel) {
-    const sorted = [...channelSections].sort((a, b) =>
-      snowflakeCompare(a.startMessageId, b.startMessageId)
-    );
+  for (const [channelId, newOnChannel] of byChannel) {
+    const existing = await prisma.section.findMany({
+      where: {
+        originChannelId: channelId,
+        startMessageId: { not: null },
+      },
+      select: {
+        id: true,
+        name: true,
+        startMessageId: true,
+      },
+    });
 
-    // Assign messages to ranges: [start_i, start_{i+1}) in chronological order
-    for (let i = 0; i < sorted.length; i++) {
-      const current = sorted[i];
-      const next = sorted[i + 1];
+    const assignable = existing
+      .filter((s): s is typeof s & { startMessageId: string } => !!s.startMessageId)
+      .map((s) => ({
+        id: s.id,
+        name: s.name,
+        startMessageId: s.startMessageId,
+      }));
 
-      const startMsg = await prisma.message.findUnique({
-        where: { id: current.startMessageId },
-        select: { createdAt: true },
-      });
-
-      let endMsg: { createdAt: Date } | null = null;
-      if (next) {
-        endMsg = await prisma.message.findUnique({
-          where: { id: next.startMessageId },
-          select: { createdAt: true },
+    const results = await assignMessagesForChannelSections(channelId, assignable);
+    const newIds = new Set(newOnChannel.map((s) => s.id));
+    for (const r of results) {
+      if (newIds.has(r.sectionId)) {
+        createdSections.push({
+          id: r.sectionId,
+          name: r.name || newOnChannel.find((s) => s.id === r.sectionId)?.name || "",
+          assigned: r.assigned,
         });
+        totalAssigned += r.assigned;
       }
-
-      let result;
-      if (startMsg && (endMsg || !next)) {
-        // Prefer timestamp range – more reliable if messages were extracted out of order
-        result = await prisma.message.updateMany({
-          where: {
-            channelId,
-            createdAt: {
-              gte: startMsg.createdAt,
-              ...(endMsg ? { lt: endMsg.createdAt } : {}),
-            },
-          },
-          data: { sectionId: current.id },
-        });
-      } else {
-        // Fallback: pure snowflake range on id
-        const candidates = await prisma.message.findMany({
-          where: { channelId, sectionId: null },
-          select: { id: true },
-          orderBy: { id: "asc" },
-        });
-
-        const idsInRange = candidates
-          .filter((m) => {
-            const afterStart = snowflakeCompare(m.id, current.startMessageId) >= 0;
-            const beforeNext = next
-              ? snowflakeCompare(m.id, next.startMessageId) < 0
-              : true;
-            return afterStart && beforeNext;
-          })
-          .map((m) => m.id);
-
-        if (idsInRange.length > 0) {
-          result = await prisma.message.updateMany({
-            where: { id: { in: idsInRange } },
-            data: { sectionId: current.id },
-          });
-        } else {
-          result = { count: 0 };
-        }
+    }
+    // Ensure every newly created section appears in the report even if assign returned nothing
+    for (const s of newOnChannel) {
+      if (!createdSections.some((c) => c.id === s.id)) {
+        createdSections.push({ id: s.id, name: s.name, assigned: 0 });
       }
-
-      if (next) {
-        await prisma.section.update({
-          where: { id: current.id },
-          data: { endMessageId: next.startMessageId },
-        });
-      }
-
-      createdSections.push({
-        id: current.id,
-        name: current.name,
-        assigned: result.count,
-      });
-      totalAssigned += result.count;
     }
   }
 
@@ -204,11 +174,16 @@ export async function POST(req: NextRequest) {
     ok: true,
     created: orderedReport.length,
     totalAssigned,
+    guildCount: guildIds.size,
     sections: orderedReport,
-    skipped: skipped.map((s) => ({ name: s.name, reason: s.warning || "missing link" })),
+    skipped: skipped.map((s) => ({
+      name: s.name,
+      reason: s.warning || "missing link",
+    })),
     message:
       totalAssigned === 0
         ? "Sections created but no messages were assigned. Make sure you ran /extract on the channel first."
-        : `Created ${orderedReport.length} sections and assigned ${totalAssigned} messages.`,
+        : `Created ${orderedReport.length} sections and assigned ${totalAssigned} messages` +
+          (guildIds.size > 1 ? ` across ${guildIds.size} guilds.` : "."),
   });
 }

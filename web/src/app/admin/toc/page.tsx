@@ -1,11 +1,19 @@
 import { requireAdmin } from "@/lib/auth";
+import { prisma } from "@/lib/db";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { TocForm } from "./TocForm";
 
+export const dynamic = "force-dynamic";
+
 export default async function TocPage() {
   const session = await requireAdmin();
   if (!session) redirect("/admin");
+
+  const guilds = await prisma.guild.findMany({
+    select: { id: true, name: true },
+  });
+  const guildNames = Object.fromEntries(guilds.map((g) => [g.id, g.name]));
 
   return (
     <div className="min-h-screen bg-[var(--discord-bg)] text-[var(--discord-text)]">
@@ -16,10 +24,11 @@ export default async function TocPage() {
         <h1 className="text-lg font-semibold text-white">TOC → Sections</h1>
       </header>
 
-      <main className="max-w-3xl mx-auto p-6">
+      <main className="max-w-4xl mx-auto p-6">
         <p className="text-[var(--discord-muted)] mb-6 text-sm">
           Paste the table of contents exactly as it appears in Discord. The full heading
-          becomes the section name, and sections are listed in paste order.
+          becomes the section name, and sections are listed in paste order. Links from
+          multiple guilds/servers in one paste are supported.
         </p>
         <ul className="text-sm text-[var(--discord-muted)] list-disc pl-5 mb-6 space-y-1">
           <li>
@@ -37,14 +46,19 @@ export default async function TocPage() {
           </li>
           <li>Title on one message, link on the next</li>
           <li>Multiple sessions in one paste (order is preserved)</li>
+          <li>
+            Multi-guild: each Discord link carries{" "}
+            <code>guildId/channelId/messageId</code>
+          </li>
         </ul>
         <p className="text-sm text-[var(--discord-muted)] mb-6">
-          Missing links are reported but do not stop processing. The bot will then fetch
-          messages from each start ID until the next section (by message time). Sidebar
-          order follows this TOC, not message chronology.
+          Missing links are reported but do not stop processing. Message ranges are
+          assigned per channel by start snowflake/time. Sidebar order follows this TOC.
+          After create, use Chapter Editor to group sections for the reader dropdown,
+          and Section Editor → Refresh after re-extracting messages.
         </p>
 
-        <TocForm />
+        <TocForm guildNames={guildNames} />
       </main>
     </div>
   );

@@ -189,6 +189,25 @@ ${link("1284000000000000001")}
   );
 }
 
+console.log("multi-guild links");
+{
+  const text = `
+Session 1 (Server A)
+https://discord.com/channels/111111111111111111/222222222222222222/100
+
+Session 2 (Server B)
+https://discord.com/channels/999999999999999999/888888888888888888/200
+`.trim();
+  const sections = parseToc(text);
+  assertEqual(sections.length, 2, "parses multi-guild TOC");
+  assertEqual(sections[0].guildId, "111111111111111111", "first guild id");
+  assertEqual(sections[0].channelId, "222222222222222222", "first channel id");
+  assertEqual(sections[1].guildId, "999999999999999999", "second guild id");
+  assertEqual(sections[1].channelId, "888888888888888888", "second channel id");
+  assertEqual(sections[0].order, 0, "order preserved across guilds");
+  assertEqual(sections[1].order, 1, "order 1 for second guild entry");
+}
+
 console.log("\n" + "=".repeat(40));
 console.log(`Results: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

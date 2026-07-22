@@ -1,12 +1,25 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { parseToc, type ParsedSection } from "@/lib/toc";
 
-export function TocForm() {
+export function TocForm({
+  guildNames = {},
+}: {
+  /** Optional map of guildId → display name from DB */
+  guildNames?: Record<string, string>;
+}) {
   const [text, setText] = useState("");
   const [parsed, setParsed] = useState<ParsedSection[] | null>(null);
   const [status, setStatus] = useState<string | null>(null);
+
+  const guildSummary = useMemo(() => {
+    if (!parsed) return null;
+    const ids = [
+      ...new Set(parsed.map((s) => s.guildId).filter(Boolean) as string[]),
+    ];
+    return ids;
+  }, [parsed]);
 
   function handleParse() {
     const result = parseToc(text);
@@ -33,6 +46,12 @@ export function TocForm() {
     } catch (err) {
       setStatus(`Error: ${err instanceof Error ? err.message : String(err)}`);
     }
+  }
+
+  function guildLabel(guildId: string | null) {
+    if (!guildId) return "—";
+    const name = guildNames[guildId];
+    return name ? `${name}` : guildId;
   }
 
   return (
@@ -73,16 +92,28 @@ https://discord.com/channels/<server-id>/<channel-id>/<message-id>`}
       </div>
 
       {status && (
-        <p className="text-sm text-[var(--discord-muted)] bg-black/20 p-3 rounded">{status}</p>
+        <p className="text-sm text-[var(--discord-muted)] bg-black/20 p-3 rounded">
+          {status}
+        </p>
+      )}
+
+      {parsed && guildSummary && guildSummary.length > 1 && (
+        <p className="text-sm text-amber-400 bg-amber-950/30 p-3 rounded">
+          This TOC references {guildSummary.length} different guilds/servers.
+          Sections will be created for each; message assignment runs per
+          channel. Assign them to chapters in the Chapter Editor afterward.
+        </p>
       )}
 
       {parsed && (
-        <div className="bg-[var(--discord-sidebar)] rounded-lg overflow-hidden">
-          <table className="w-full text-sm">
+        <div className="bg-[var(--discord-sidebar)] rounded-lg overflow-hidden overflow-x-auto">
+          <table className="w-full text-sm min-w-[40rem]">
             <thead className="bg-black/20 text-[var(--discord-muted)]">
               <tr>
                 <th className="text-left p-3 w-12">#</th>
                 <th className="text-left p-3">Section name</th>
+                <th className="text-left p-3">Guild</th>
+                <th className="text-left p-3">Channel</th>
                 <th className="text-left p-3">Message ID</th>
                 <th className="text-left p-3">Notes</th>
               </tr>
@@ -94,6 +125,15 @@ https://discord.com/channels/<server-id>/<channel-id>/<message-id>`}
                     {s.order + 1}
                   </td>
                   <td className="p-3 font-medium">{s.name}</td>
+                  <td
+                    className="p-3 font-mono text-xs text-[var(--discord-muted)] max-w-[10rem] truncate"
+                    title={s.guildId || undefined}
+                  >
+                    {guildLabel(s.guildId)}
+                  </td>
+                  <td className="p-3 font-mono text-xs text-[var(--discord-muted)]">
+                    {s.channelId || "—"}
+                  </td>
                   <td className="p-3 font-mono text-xs">
                     {s.messageId || "—"}
                   </td>
