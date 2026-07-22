@@ -15,11 +15,17 @@ import {
   type ChapterListItem,
   type SectionListItem,
 } from "./SectionSidebar";
+import {
+  MOBILE_NAV_ID,
+  ReaderChromeProvider,
+} from "./ReaderChromeContext";
+import { cn } from "@/lib/utils";
 
 const WIDTH_KEY = "archiver.sidebarWidth";
 const MIN_W = 200;
 const MAX_W = 420;
 const DEFAULT_W = 240;
+const MD_QUERY = "(min-width: 768px)";
 
 interface Props {
   sections: SectionListItem[];
@@ -48,6 +54,11 @@ export function ReaderShell({
   const dragging = useRef(false);
   const startX = useRef(0);
   const startW = useRef(DEFAULT_W);
+  const drawerRef = useRef<HTMLElement | null>(null);
+  const previouslyFocused = useRef<HTMLElement | null>(null);
+
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [isDesktop, setIsDesktop] = useState(true);
 
   useEffect(() => {
     setSettings(readLocalSettings());
@@ -73,9 +84,9 @@ export function ReaderShell({
   }
 
   useEffect(() => {
-    const m = pathname?.match(/^\/section\/([^/]+)/);
+    const m = pathname?.match(/^\/(?:editor\/)?section\/([^/]+)/);
     if (m) setActiveSectionId(m[1]);
-    else if (pathname === "/") setActiveSectionId(null);
+    else if (pathname === "/" || pathname === "/editor") setActiveSectionId(null);
   }, [pathname]);
 
   useEffect(() => {
@@ -98,6 +109,97 @@ export function ReaderShell({
       // ignore
     }
   }, []);
+
+  // Track md breakpoint; auto-open drawer on home when mobile
+  useEffect(() => {
+    const mq = window.matchMedia(MD_QUERY);
+    const apply = () => {
+      const desktop = mq.matches;
+      setIsDesktop(desktop);
+      if (desktop) setMobileNavOpen(false);
+    };
+    apply();
+    if (!mq.matches && (pathname === "/" || pathname === "/editor")) {
+      setMobileNavOpen(true);
+    }
+    mq.addEventListener("change", apply);
+    return () => mq.removeEventListener("change", apply);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- initial open only on mount
+  }, []);
+
+  // Mobile: close drawer on section pages; re-open on home so sections are discoverable
+  useEffect(() => {
+    if (isDesktop) return;
+    if (pathname?.includes("/section/")) {
+      setMobileNavOpen(false);
+    } else if (pathname === "/" || pathname === "/editor") {
+      setMobileNavOpen(true);
+    }
+  }, [pathname, isDesktop]);
+
+  // Escape closes mobile drawer
+  useEffect(() => {
+    if (!mobileNavOpen || isDesktop) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setMobileNavOpen(false);
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [mobileNavOpen, isDesktop]);
+
+  // Body scroll lock + focus management when mobile drawer open
+  useEffect(() => {
+    if (isDesktop || !mobileNavOpen) {
+      document.body.style.overflow = "";
+      return;
+    }
+    document.body.style.overflow = "hidden";
+    previouslyFocused.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const t = window.setTimeout(() => {
+      const root = drawerRef.current;
+      if (!root) return;
+      const focusable = root.querySelector<HTMLElement>(
+        'button, [href], select, input, [tabindex]:not([tabindex="-1"])'
+      );
+      focusable?.focus();
+    }, 50);
+    return () => {
+      window.clearTimeout(t);
+      document.body.style.overflow = "";
+      previouslyFocused.current?.focus?.();
+    };
+  }, [mobileNavOpen, isDesktop]);
+
+  // Focus trap inside drawer
+  useEffect(() => {
+    if (!mobileNavOpen || isDesktop) return;
+    const root = drawerRef.current;
+    if (!root) return;
+    const onTab = (e: KeyboardEvent) => {
+      if (e.key !== "Tab") return;
+      const nodes = root.querySelectorAll<HTMLElement>(
+        'button, [href], select, input, [tabindex]:not([tabindex="-1"])'
+      );
+      const list = Array.from(nodes).filter(
+        (el) => !el.hasAttribute("disabled") && el.offsetParent !== null
+      );
+      if (list.length === 0) return;
+      const first = list[0];
+      const last = list[list.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    root.addEventListener("keydown", onTab);
+    return () => root.removeEventListener("keydown", onTab);
+  }, [mobileNavOpen, isDesktop]);
 
   const onPointerDown = useCallback(
     (e: React.PointerEvent) => {
@@ -140,46 +242,97 @@ export function ReaderShell({
     };
   }, []);
 
+  // Desktop: honor hide setting. Mobile: always render as off-canvas drawer.
+  const showDesktopSidebar = !sidebarHidden;
+
   return (
-    <div className="flex h-screen">
-      {!sidebarHidden && (
-        <>
-          <aside
-            className="flex-shrink-0 bg-[var(--discord-sidebar)] flex flex-col"
-            style={{ width }}
-          >
-            <SectionSidebar
-              sections={sections}
-              chapters={chapters}
-              activeId={activeSectionId}
-              showAdminLink={showAdminLink}
-              showMessageCounts={showMessageCounts}
-              onHideSidebar={() => toggleSidebarHidden(true)}
-            />
-          </aside>
+    <ReaderChromeProvider
+      mobileNavOpen={mobileNavOpen}
+      setMobileNavOpen={setMobileNavOpen}
+    >
+      <div className="flex h-screen h-dvh overflow-hidden">
+        {/* Mobile backdrop */}
+        <button
+          type="button"
+          tabIndex={mobileNavOpen && !isDesktop ? 0 : -1}
+          className={cn(
+            "mobile-nav-backdrop fixed inset-0 z-30 bg-black/50 md:hidden border-0 p-0 cursor-default",
+            mobileNavOpen
+              ? "opacity-100 pointer-events-auto"
+              : "opacity-0 pointer-events-none"
+          )}
+          aria-label="Close section list"
+          onClick={() => setMobileNavOpen(false)}
+        />
+
+        {/*
+          Sidebar:
+          - Mobile: fixed off-canvas drawer (always in DOM; toggled with translate)
+          - Desktop: permanent flex column with resizable width (hidden if settings)
+        */}
+        <aside
+          ref={drawerRef}
+          id={MOBILE_NAV_ID}
+          className={cn(
+            "mobile-nav-drawer bg-[var(--discord-sidebar)] flex flex-col safe-pt",
+            // Mobile drawer — width fixed via class; desktop width via --sidebar-w
+            "fixed inset-y-0 left-0 z-40 w-[min(85vw,20rem)] max-w-full shadow-2xl",
+            mobileNavOpen ? "translate-x-0" : "-translate-x-full",
+            // Desktop column
+            "md:static md:z-auto md:translate-x-0 md:shadow-none md:max-w-none",
+            "md:w-[var(--sidebar-w,240px)]",
+            showDesktopSidebar
+              ? "md:flex md:flex-shrink-0"
+              : "md:hidden md:w-0"
+          )}
+          style={
+            showDesktopSidebar
+              ? ({ ["--sidebar-w" as string]: `${width}px` } as React.CSSProperties)
+              : undefined
+          }
+          role={!isDesktop ? "dialog" : undefined}
+          aria-modal={!isDesktop && mobileNavOpen ? true : undefined}
+          aria-label="Section navigation"
+          aria-hidden={!isDesktop && !mobileNavOpen ? true : undefined}
+        >
+          <SectionSidebar
+            sections={sections}
+            chapters={chapters}
+            activeId={activeSectionId}
+            showAdminLink={showAdminLink}
+            showMessageCounts={showMessageCounts}
+            onHideSidebar={() => toggleSidebarHidden(true)}
+            onNavigate={() => {
+              if (!isDesktop) setMobileNavOpen(false);
+            }}
+          />
+        </aside>
+
+        {showDesktopSidebar && (
           <div
-            className="sidebar-resize-handle"
+            className="sidebar-resize-handle max-md:hidden"
             onPointerDown={onPointerDown}
             role="separator"
             aria-orientation="vertical"
             aria-label="Resize section list"
           />
-        </>
-      )}
-      <main className="flex-1 flex flex-col min-w-0 bg-[var(--discord-bg)] h-full overflow-hidden relative">
-        {sidebarHidden && (
-          <button
-            type="button"
-            onClick={() => toggleSidebarHidden(false)}
-            title="Show section sidebar"
-            aria-label="Show section sidebar"
-            className="absolute left-2 top-3 z-20 p-1.5 rounded-md bg-[var(--discord-sidebar)] border border-black/30 text-[var(--discord-muted)] hover:text-white hover:bg-[var(--discord-hover)] shadow-md"
-          >
-            <PanelLeft className="w-4 h-4" />
-          </button>
         )}
-        {children}
-      </main>
-    </div>
+
+        <main className="flex-1 flex flex-col min-w-0 bg-[var(--discord-bg)] h-full overflow-hidden relative">
+          {sidebarHidden && (
+            <button
+              type="button"
+              onClick={() => toggleSidebarHidden(false)}
+              title="Show section sidebar"
+              aria-label="Show section sidebar"
+              className="hidden md:inline-flex absolute left-2 top-3 z-20 p-1.5 rounded-md bg-[var(--discord-sidebar)] border border-black/30 text-[var(--discord-muted)] hover:text-white hover:bg-[var(--discord-hover)] shadow-md chrome-focus"
+            >
+              <PanelLeft className="w-4 h-4" />
+            </button>
+          )}
+          {children}
+        </main>
+      </div>
+    </ReaderChromeProvider>
   );
 }

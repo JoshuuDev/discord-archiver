@@ -5,6 +5,7 @@ import { MessageList } from "@/components/MessageList";
 import { mapMessagesToDto, MESSAGE_PAGE_SIZE } from "@/lib/messages";
 import { ActiveSectionSetter } from "@/components/ActiveSectionSetter";
 import { UserChrome } from "@/components/UserChrome";
+import { MobileNavToggle } from "@/components/MobileNavToggle";
 import { getOverlayVersions } from "@/lib/overlay";
 import { EditorSectionChrome } from "@/components/EditorSectionChrome";
 import { EditorCoachmark } from "@/components/EditorCoachmark";
@@ -40,19 +41,26 @@ export default async function EditorSectionPage({ params }: Props) {
   return (
     <>
       <ActiveSectionSetter sectionId={id} />
-      <header className="h-12 px-3 flex items-center gap-2 shadow-md border-b border-black/20 flex-shrink-0 flex-wrap">
-        <span className="text-xs font-semibold uppercase tracking-wide px-2 py-0.5 rounded bg-[var(--discord-accent)] text-white flex-shrink-0">
-          Editor Mode
+      <header className="min-h-12 px-1.5 sm:px-3 flex items-center gap-1 sm:gap-2 shadow-md border-b border-black/20 flex-shrink-0">
+        <MobileNavToggle />
+        <span className="text-[10px] sm:text-xs font-semibold uppercase tracking-wide px-1.5 sm:px-2 py-0.5 rounded bg-[var(--discord-accent)] text-white flex-shrink-0">
+          <span className="sm:hidden">Edit</span>
+          <span className="hidden sm:inline">Editor Mode</span>
         </span>
-        <span className="text-lg opacity-60 flex-shrink-0">#</span>
-        <h1 className="font-semibold text-white truncate min-w-0 text-sm sm:text-base">
+        <span className="text-lg opacity-60 flex-shrink-0 hidden sm:inline">#</span>
+        <h1 className="font-semibold text-white truncate min-w-0 flex-1 text-sm sm:text-base">
           {section.name}
         </h1>
-        <EditorSectionChrome sectionId={id} />
-        <div className="ml-auto flex items-center gap-2 flex-shrink-0">
+        <div className="hidden sm:block">
+          <EditorSectionChrome sectionId={id} />
+        </div>
+        <div className="ml-auto flex items-center gap-1 sm:gap-2 flex-shrink-0">
+          <div className="sm:hidden">
+            <EditorSectionChrome sectionId={id} />
+          </div>
           <Link
             href={`/section/${id}`}
-            className="text-xs text-[var(--discord-muted)] hover:text-white px-2 py-1 rounded hover:bg-[var(--discord-hover)]"
+            className="hidden md:inline text-xs text-[var(--discord-muted)] hover:text-white px-2 py-1 rounded hover:bg-[var(--discord-hover)]"
           >
             Exit
           </Link>

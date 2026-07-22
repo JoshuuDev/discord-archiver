@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { UserChrome } from "@/components/UserChrome";
+import { MobileNavToggle } from "@/components/MobileNavToggle";
 import { redirect } from "next/navigation";
 
 export const dynamic = "force-dynamic";
@@ -17,8 +18,9 @@ export default async function EditorHomePage() {
 
   return (
     <>
-      <header className="h-12 px-4 flex items-center justify-between shadow-md border-b border-black/20 flex-shrink-0">
-        <div className="flex items-center gap-2">
+      <header className="h-12 min-h-12 px-2 sm:px-4 flex items-center gap-2 shadow-md border-b border-black/20 flex-shrink-0">
+        <MobileNavToggle />
+        <div className="flex items-center gap-2 flex-1 min-w-0">
           <span className="text-xs font-semibold uppercase tracking-wide px-2 py-0.5 rounded bg-[var(--discord-accent)] text-white">
             Editor Mode
           </span>

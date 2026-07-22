@@ -23,6 +23,8 @@ interface Props {
   showAdminLink?: boolean;
   showMessageCounts?: boolean;
   onHideSidebar?: () => void;
+  /** Called when user picks a section (close mobile drawer) */
+  onNavigate?: () => void;
 }
 
 const SCROLL_KEY = "archiver.sidebarScroll";
@@ -35,6 +37,7 @@ export function SectionSidebar({
   showAdminLink = false,
   showMessageCounts = true,
   onHideSidebar,
+  onNavigate,
 }: Props) {
   const listRef = useRef<HTMLDivElement | null>(null);
   const [chapterId, setChapterId] = useState<string | null>(null);
@@ -129,14 +132,14 @@ export function SectionSidebar({
 
   return (
     <>
-      <div className="h-12 px-2 flex items-center shadow-md border-b border-black/20 gap-1">
+      <div className="h-12 min-h-12 px-2 flex items-center shadow-md border-b border-black/20 gap-1 flex-shrink-0">
         {chapters.length > 0 ? (
           <label className="flex-1 min-w-0 relative">
             <span className="sr-only">Chapter</span>
             <select
               value={chapterId ?? ""}
               onChange={(e) => onChapterChange(e.target.value)}
-              className="w-full appearance-none bg-transparent font-semibold text-white text-sm pr-6 py-1 focus:outline-none cursor-pointer truncate"
+              className="w-full appearance-none bg-transparent font-semibold text-white text-sm pr-6 py-2 focus:outline-none cursor-pointer truncate chrome-focus rounded"
               title={selectedChapter?.name ?? "Select chapter"}
             >
               {chapters.map((c) => (
@@ -163,13 +166,13 @@ export function SectionSidebar({
             onClick={onHideSidebar}
             title="Hide section sidebar"
             aria-label="Hide section sidebar"
-            className="flex-shrink-0 p-1.5 rounded text-[var(--discord-muted)] hover:text-white hover:bg-[var(--discord-hover)]"
+            className="hidden md:inline-flex flex-shrink-0 p-1.5 rounded text-[var(--discord-muted)] hover:text-white hover:bg-[var(--discord-hover)] chrome-focus"
           >
             <PanelLeftClose className="w-4 h-4" />
           </button>
         )}
       </div>
-      <div ref={listRef} className="flex-1 overflow-y-auto py-2">
+      <div ref={listRef} className="flex-1 overflow-y-auto py-2 min-h-0">
         <div className="px-2 mb-1">
           <span className="text-xs font-semibold uppercase tracking-wide text-[var(--discord-muted)] px-2">
             Sections
@@ -187,6 +190,7 @@ export function SectionSidebar({
                 s={s}
                 activeId={activeId}
                 showMessageCounts={showMessageCounts}
+                onNavigate={onNavigate}
               />
             ))
           )
@@ -203,13 +207,18 @@ export function SectionSidebar({
               s={s}
               activeId={activeId}
               showMessageCounts={showMessageCounts}
+              onNavigate={onNavigate}
             />
           ))
         )}
       </div>
       {showAdminLink && (
-        <div className="p-3 border-t border-black/20 text-xs text-[var(--discord-muted)]">
-          <Link href="/admin" className="hover:underline">
+        <div className="p-3 border-t border-black/20 text-xs text-[var(--discord-muted)] safe-pb flex-shrink-0">
+          <Link
+            href="/admin"
+            onClick={() => onNavigate?.()}
+            className="inline-flex items-center min-h-10 hover:underline chrome-focus rounded"
+          >
             Admin tools
           </Link>
         </div>
@@ -222,25 +231,28 @@ function SectionLink({
   s,
   activeId,
   showMessageCounts,
+  onNavigate,
 }: {
   s: SectionListItem;
   activeId?: string | null;
   showMessageCounts: boolean;
+  onNavigate?: () => void;
 }) {
   return (
     <Link
       data-section-id={s.id}
       href={`/section/${s.id}`}
-      className={`flex items-center gap-2 mx-2 px-2 py-1.5 rounded transition-colors ${
+      onClick={() => onNavigate?.()}
+      className={`flex items-center gap-2 mx-2 px-2 py-2.5 md:py-1.5 min-h-11 md:min-h-0 rounded transition-colors chrome-focus ${
         s.id === activeId
           ? "bg-[var(--discord-hover)] text-white"
           : "text-[var(--discord-muted)] hover:bg-[var(--discord-hover)] hover:text-[var(--discord-text)]"
       }`}
     >
-      <span className="text-lg opacity-60">#</span>
+      <span className="text-lg opacity-60 flex-shrink-0">#</span>
       <span className="truncate text-sm flex-1 min-w-0">{s.name}</span>
       {showMessageCounts && typeof s.messageCount === "number" && (
-        <span className="ml-auto text-xs opacity-50 flex-shrink-0">
+        <span className="ml-auto text-xs opacity-50 flex-shrink-0 tabular-nums">
           {s.messageCount.toLocaleString()}
         </span>
       )}

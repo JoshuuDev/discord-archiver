@@ -4,6 +4,7 @@ import { MessageList } from "@/components/MessageList";
 import { mapMessagesToDto, MESSAGE_PAGE_SIZE } from "@/lib/messages";
 import { ActiveSectionSetter } from "@/components/ActiveSectionSetter";
 import { UserChrome } from "@/components/UserChrome";
+import { MobileNavToggle } from "@/components/MobileNavToggle";
 
 export const dynamic = "force-dynamic";
 
@@ -38,13 +39,16 @@ export default async function SectionPage({ params }: Props) {
   return (
     <>
       <ActiveSectionSetter sectionId={id} />
-      <header className="h-12 px-4 flex items-center gap-3 shadow-md border-b border-black/20 flex-shrink-0">
-        <span className="text-lg opacity-60 flex-shrink-0">#</span>
-        <h1 className="font-semibold text-white truncate min-w-0">
+      <header className="h-12 min-h-12 px-1.5 sm:px-4 flex items-center gap-1.5 sm:gap-3 shadow-md border-b border-black/20 flex-shrink-0">
+        <MobileNavToggle />
+        <span className="text-lg opacity-60 flex-shrink-0 hidden xs:inline sm:inline">
+          #
+        </span>
+        <h1 className="font-semibold text-white truncate min-w-0 flex-1 text-sm sm:text-base">
           {section.name}
         </h1>
         {section.description && (
-          <span className="hidden sm:inline text-sm text-[var(--discord-muted)] truncate min-w-0">
+          <span className="hidden lg:inline text-sm text-[var(--discord-muted)] truncate min-w-0 max-w-[40%]">
             {section.description}
           </span>
         )}

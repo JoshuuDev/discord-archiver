@@ -1,4 +1,4 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
 import { ToastProvider } from "@/components/Toast";
@@ -8,6 +8,12 @@ export const metadata: Metadata = {
   description: "Read the archived Discord Archiver campaign",
 };
 
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+};
+
 export default function RootLayout({
   children,
 }: Readonly<{
@@ -15,7 +21,7 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="antialiased min-h-screen">
+      <body className="antialiased min-h-screen min-h-dvh">
         <Providers>
           <ToastProvider>{children}</ToastProvider>
         </Providers>
