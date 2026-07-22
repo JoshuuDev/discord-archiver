@@ -38,8 +38,8 @@ export function EditorCoachmark() {
   const last = step >= COPY.coachmark.length - 1;
 
   return (
-    <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-black/50 p-4">
-      <div className="w-full max-w-md rounded-xl bg-[var(--discord-sidebar)] border border-[var(--discord-accent)]/40 shadow-2xl p-5">
+    <div className="fixed inset-0 z-[90] flex items-end sm:items-center justify-center bg-black/50 p-3 sm:p-4 safe-pb">
+      <div className="w-full max-w-md rounded-xl bg-[var(--discord-sidebar)] border border-[var(--discord-accent)]/40 shadow-2xl p-4 sm:p-5">
         <div className="text-xs font-semibold uppercase tracking-wide text-[var(--discord-accent)] mb-2">
           Editor Mode · Step {step + 1} of {COPY.coachmark.length}
         </div>

@@ -190,7 +190,7 @@ export function MembersForm() {
       )}
 
       {tab === "users" && (
-        <div className="bg-[var(--discord-sidebar)] rounded-lg overflow-hidden">
+        <div className="bg-[var(--discord-sidebar)] rounded-lg overflow-hidden overflow-x-auto">
           <table className="w-full text-sm">
             <thead>
               <tr className="text-left text-xs uppercase tracking-wide text-[var(--discord-muted)] bg-black/20">

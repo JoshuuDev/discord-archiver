@@ -97,7 +97,7 @@ export function SettingsModal({ open, onClose }: Props) {
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="settings-title"
@@ -105,24 +105,24 @@ export function SettingsModal({ open, onClose }: Props) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-3xl max-h-[90vh] rounded-xl bg-[var(--discord-sidebar)] border border-black/30 shadow-2xl flex flex-col overflow-hidden">
-        <div className="flex items-center justify-between px-5 py-4 border-b border-black/20 flex-shrink-0">
+      <div className="w-full max-w-3xl h-[min(100dvh,100%)] sm:h-auto max-h-[100dvh] sm:max-h-[min(90dvh,90vh)] rounded-t-xl sm:rounded-xl bg-[var(--discord-sidebar)] border border-black/30 shadow-2xl flex flex-col overflow-hidden safe-pb">
+        <div className="flex items-center justify-between px-4 sm:px-5 py-3 sm:py-4 border-b border-black/20 flex-shrink-0 safe-pt">
           <h2 id="settings-title" className="text-lg font-semibold text-white">
             Settings
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="text-[var(--discord-muted)] hover:text-white text-sm"
+            className="text-[var(--discord-muted)] hover:text-white text-sm min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center chrome-focus rounded-md"
           >
             Close
           </button>
         </div>
 
-        <div className="flex flex-1 min-h-0">
-          {/* Category sidebar */}
+        <div className="flex flex-col md:flex-row flex-1 min-h-0">
+          {/* Categories: horizontal tabs on mobile, side nav on desktop */}
           <nav
-            className="w-44 sm:w-52 flex-shrink-0 border-r border-black/20 bg-[var(--discord-channel)]/40 p-2 space-y-0.5 overflow-y-auto"
+            className="flex-shrink-0 border-b md:border-b-0 md:border-r border-black/20 bg-[var(--discord-channel)]/40 p-2 md:w-52 md:space-y-0.5 overflow-x-auto md:overflow-y-auto flex md:flex-col gap-1"
             aria-label="Settings categories"
           >
             {categories.map((c) => (
@@ -131,7 +131,7 @@ export function SettingsModal({ open, onClose }: Props) {
                 type="button"
                 onClick={() => setCategory(c.id)}
                 className={cn(
-                  "w-full text-left text-sm px-3 py-2 rounded-md transition-colors",
+                  "text-left text-sm px-3 py-2.5 md:py-2 rounded-md transition-colors whitespace-nowrap flex-shrink-0 min-h-11 md:min-h-0 chrome-focus",
                   category === c.id
                     ? "bg-[var(--discord-accent)]/25 text-white font-medium"
                     : "text-[var(--discord-muted)] hover:bg-[var(--discord-hover)] hover:text-white"
@@ -143,7 +143,7 @@ export function SettingsModal({ open, onClose }: Props) {
           </nav>
 
           {/* Content */}
-          <div className="flex-1 min-w-0 overflow-y-auto p-5">
+          <div className="flex-1 min-w-0 overflow-y-auto p-4 sm:p-5">
             {category === "general" && (
               <div className="space-y-4 max-w-lg">
                 <p className="text-xs text-[var(--discord-muted)]">
@@ -217,8 +217,9 @@ export function SettingsModal({ open, onClose }: Props) {
                       Hide section sidebar
                     </span>
                     <span className="text-xs text-[var(--discord-muted)]">
-                      Collapse the left section list. You can also use the hide
-                      button on the sidebar edge.
+                      On larger screens, collapse the left section list. You can
+                      also use the hide button on the sidebar. On phones, use
+                      the menu button to open the section list.
                     </span>
                   </span>
                 </label>

@@ -247,7 +247,7 @@ export function SectionsForm({
         </p>
       )}
 
-      <div className="bg-[var(--discord-sidebar)] rounded-lg overflow-hidden">
+      <div className="bg-[var(--discord-sidebar)] rounded-lg overflow-hidden overflow-x-auto">
         <table className="w-full text-sm">
           <thead className="bg-black/20 text-[var(--discord-muted)]">
             <tr>

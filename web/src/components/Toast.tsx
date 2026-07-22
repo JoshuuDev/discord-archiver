@@ -40,7 +40,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     <Ctx.Provider value={value}>
       {children}
       <div
-        className="fixed bottom-4 right-4 z-[100] flex flex-col gap-2 max-w-sm pointer-events-none"
+        className="fixed z-[100] flex flex-col gap-2 pointer-events-none left-3 right-3 bottom-[max(1rem,env(safe-area-inset-bottom,0px))] sm:left-auto sm:right-4 sm:bottom-4 sm:max-w-sm"
         aria-live="polite"
       >
         {items.map((t) => (

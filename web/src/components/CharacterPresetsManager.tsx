@@ -422,14 +422,14 @@ export function CharacterPresetsManager({
 
       {deleteTarget && (
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4"
+          className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4"
           role="dialog"
           aria-modal="true"
           onClick={(e) => {
             if (e.target === e.currentTarget) setDeleteTarget(null);
           }}
         >
-          <div className="w-full max-w-md rounded-xl bg-[var(--discord-sidebar)] border border-black/30 shadow-2xl p-5 space-y-4">
+          <div className="w-full max-w-md rounded-t-xl sm:rounded-xl bg-[var(--discord-sidebar)] border border-black/30 shadow-2xl p-5 space-y-4 safe-pb">
             <h3 className="text-lg font-semibold text-white">
               Delete “{deleteTarget.name}”?
             </h3>

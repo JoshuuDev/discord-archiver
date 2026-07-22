@@ -249,9 +249,9 @@ export function SeparateCharacterFlow({
   }
 
   return (
-    <div className="fixed bottom-0 inset-x-0 z-40 pointer-events-none">
-      <div className="max-w-2xl mx-auto mb-4 px-4 pointer-events-auto">
-        <div className="rounded-xl bg-[#111214] border border-[var(--discord-accent)]/50 shadow-2xl p-4">
+    <div className="fixed bottom-0 inset-x-0 z-40 pointer-events-none safe-pb">
+      <div className="max-w-2xl mx-auto mb-3 sm:mb-4 px-3 sm:px-4 pointer-events-auto">
+        <div className="rounded-xl bg-[#111214] border border-[var(--discord-accent)]/50 shadow-2xl p-3 sm:p-4">
           {step === "mode" && (
             <div className="space-y-3">
               <div className="text-sm font-semibold text-white">

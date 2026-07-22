@@ -238,7 +238,7 @@ export function EditSpeakerModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
+      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4"
       role="dialog"
       aria-modal="true"
       aria-labelledby="edit-character-title"
@@ -246,7 +246,7 @@ export function EditSpeakerModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-md rounded-xl bg-[var(--discord-sidebar)] border border-black/30 shadow-2xl max-h-[90vh] overflow-y-auto">
+      <div className="w-full max-w-md rounded-t-xl sm:rounded-xl bg-[var(--discord-sidebar)] border border-black/30 shadow-2xl max-h-[min(92dvh,90vh)] overflow-y-auto safe-pb">
         <div className="px-5 py-4 border-b border-black/20">
           <h2
             id="edit-character-title"

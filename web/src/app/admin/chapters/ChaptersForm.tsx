@@ -302,7 +302,7 @@ export function ChaptersForm({
       )}
 
       <div className="grid md:grid-cols-[16rem_1fr] gap-4">
-        <div className="bg-[var(--discord-sidebar)] rounded-lg overflow-hidden">
+        <div className="bg-[var(--discord-sidebar)] rounded-lg overflow-hidden overflow-x-auto">
           <div className="px-3 py-2 text-xs font-semibold uppercase tracking-wide text-[var(--discord-muted)] border-b border-black/20">
             Chapters
           </div>

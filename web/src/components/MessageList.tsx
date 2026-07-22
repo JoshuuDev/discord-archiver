@@ -406,7 +406,7 @@ export function MessageList({
 
   return (
     <>
-    <div ref={listRef} className="flex-1 overflow-y-auto px-4 py-4">
+    <div ref={listRef} className="flex-1 overflow-y-auto px-2 sm:px-4 py-3 sm:py-4">
       {messages.map((msg, idx) => {
         const prev = messages[idx - 1];
         const prevKey = prev?.effectiveAuthorKey ?? (prev ? `user:${prev.authorId}` : null);
@@ -454,7 +454,7 @@ export function MessageList({
             key={msg.id}
             id={`msg-${msg.id}`}
             className={cn(
-              "group relative flex gap-4 py-0.5 px-2 -mx-2 rounded hover:bg-[var(--discord-message-hover)] transition-shadow",
+              "group relative flex gap-2.5 sm:gap-4 py-0.5 px-1.5 sm:px-2 -mx-1.5 sm:-mx-2 rounded hover:bg-[var(--discord-message-hover)] transition-shadow",
               showHeader ? "mt-4" : "",
               isSelected &&
                 "bg-[rgba(88,101,242,0.25)] ring-1 ring-[var(--discord-accent)]"
@@ -510,10 +510,10 @@ export function MessageList({
               <img
                 src={msg.authorAvatar}
                 alt=""
-                className="w-10 h-10 rounded-full flex-shrink-0 mt-0.5 object-cover"
+                className="w-8 h-8 sm:w-10 sm:h-10 rounded-full flex-shrink-0 mt-0.5 object-cover"
               />
             ) : (
-              <div className="w-10 flex-shrink-0 flex justify-center pt-0.5">
+              <div className="w-8 sm:w-10 flex-shrink-0 flex justify-center pt-0.5">
                 <span className="text-[10px] text-[var(--discord-muted)] opacity-0 group-hover:opacity-100 leading-5 whitespace-nowrap">
                   {new Date(msg.createdAt).toLocaleTimeString(undefined, {
                     hour: "numeric",
@@ -601,7 +601,7 @@ export function MessageList({
                     >
                       <span className="text-2xl">📄</span>
                       <div>
-                        <div className="text-[#00a8fc] truncate max-w-[200px]">
+                        <div className="text-[#00a8fc] truncate max-w-[min(200px,50vw)] sm:max-w-[200px]">
                           {att.filename}
                         </div>
                         <div className="text-xs text-[var(--discord-muted)]">
@@ -632,7 +632,7 @@ export function MessageList({
                           playsInline
                           width={media.width ?? undefined}
                           height={media.height ?? undefined}
-                          className="rounded max-h-80 max-w-md object-contain bg-transparent"
+                          className="rounded max-h-80 max-w-full sm:max-w-md object-contain bg-transparent"
                           style={{
                             maxHeight: 320,
                             width: media.width && media.height ? undefined : "auto",
@@ -707,7 +707,7 @@ export function MessageList({
                               loop
                               muted
                               playsInline
-                              className="rounded max-h-60 max-w-md object-contain mt-1"
+                              className="rounded max-h-60 max-w-full sm:max-w-md object-contain mt-1"
                             />
                           );
                         }

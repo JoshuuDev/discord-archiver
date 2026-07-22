@@ -62,10 +62,10 @@ export default async function AdminPage() {
 
   return (
     <div className="min-h-screen bg-[var(--discord-bg)] text-[var(--discord-text)]">
-      <header className="bg-[var(--discord-sidebar)] border-b border-black/20 px-6 py-4 flex items-center justify-between">
+      <header className="bg-[var(--discord-sidebar)] border-b border-black/20 px-4 md:px-6 py-3 md:py-4 flex flex-wrap items-center justify-between">
         <h1 className="text-lg font-semibold text-white">Admin Tools</h1>
-        <div className="flex items-center gap-4">
-          <span className="text-sm text-[var(--discord-muted)]">
+        <div className="flex items-center gap-3 sm:gap-4">
+          <span className="text-sm text-[var(--discord-muted)] truncate max-w-[8rem] sm:max-w-none">
             {session.user.name}
           </span>
           <Link
@@ -77,7 +77,7 @@ export default async function AdminPage() {
         </div>
       </header>
 
-      <main className="max-w-4xl mx-auto p-6 space-y-6">
+      <main className="max-w-4xl mx-auto p-4 md:p-6 space-y-6">
         <div className="grid md:grid-cols-2 gap-4">
           <ToolCard
             title="Members & roles"

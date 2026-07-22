@@ -92,12 +92,12 @@ export function RecentEditsPanel({
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/40">
       <div
-        className="w-full max-w-md h-full bg-[var(--discord-sidebar)] border-l border-black/30 shadow-2xl flex flex-col"
+        className="w-full max-w-full sm:max-w-md h-full bg-[var(--discord-sidebar)] border-l border-black/30 shadow-2xl flex flex-col safe-pt safe-pb"
         role="dialog"
         aria-modal="true"
         aria-labelledby="recent-edits-title"
       >
-        <div className="h-12 px-4 flex items-center justify-between border-b border-black/20">
+        <div className="h-12 min-h-12 px-4 flex items-center justify-between border-b border-black/20">
           <h2 id="recent-edits-title" className="font-semibold text-white">
             Recent Edits
           </h2>

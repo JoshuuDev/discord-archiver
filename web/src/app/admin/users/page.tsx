@@ -9,7 +9,7 @@ export default async function UsersPage() {
 
   return (
     <div className="min-h-screen bg-[var(--discord-bg)] text-[var(--discord-text)]">
-      <header className="bg-[var(--discord-sidebar)] border-b border-black/20 px-6 py-4 flex items-center gap-4">
+      <header className="bg-[var(--discord-sidebar)] border-b border-black/20 px-4 md:px-6 py-3 md:py-4 flex flex-wrap items-center gap-4">
         <Link href="/admin" className="text-[var(--discord-muted)] hover:text-white">
           ← Admin
         </Link>
