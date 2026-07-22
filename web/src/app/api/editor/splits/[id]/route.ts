@@ -1,15 +1,46 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireEditor } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { resolveCharacterPresetId } from "@/lib/characterPresets";
 import {
   bumpSectionVersion,
   compareMessageIds,
   invalidateOverlayCache,
   rangesOverlap,
 } from "@/lib/overlay";
+import { getMinioUrl } from "@/lib/utils";
 
 interface Ctx {
   params: Promise<{ id: string }>;
+}
+
+/** GET — load a single character split (for edit form prefill) */
+export async function GET(_req: NextRequest, ctx: Ctx) {
+  const user = await requireEditor();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const { id } = await ctx.params;
+  const split = await prisma.characterSplit.findUnique({ where: { id } });
+  if (!split || split.deletedAt) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
+  return NextResponse.json({
+    split: {
+      id: split.id,
+      sectionId: split.sectionId,
+      discordUserId: split.discordUserId,
+      startMessageId: split.startMessageId,
+      endMessageId: split.endMessageId,
+      nickname: split.nickname,
+      avatarKey: split.avatarKey,
+      avatarUrl: getMinioUrl(split.avatarKey, "avatars"),
+      characterPresetId: split.characterPresetId,
+      version: split.version,
+    },
+  });
 }
 
 export async function PATCH(req: NextRequest, ctx: Ctx) {
@@ -30,12 +61,14 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     endMessageId,
     nickname,
     avatarKey,
+    characterPresetId: requestPresetId,
     baseSectionVersion,
   } = body as {
     startMessageId?: string;
     endMessageId?: string;
     nickname?: string;
     avatarKey?: string | null;
+    characterPresetId?: string | null;
     baseSectionVersion?: number | null;
   };
 
@@ -63,6 +96,26 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     }
   }
 
+  const finalNickname = nickname?.trim() || existing.nickname;
+  const finalAvatarKey =
+    avatarKey === undefined ? existing.avatarKey : avatarKey;
+
+  const presetRes = await resolveCharacterPresetId({
+    requestPresetId,
+    existingPresetId: existing.characterPresetId,
+    nickname: finalNickname,
+    avatarKey: finalAvatarKey,
+    finalAvatarKey,
+    finalNickname,
+    actorId: user.discordId,
+  });
+  if (!presetRes.ok) {
+    return NextResponse.json(
+      { error: presetRes.error },
+      { status: presetRes.status }
+    );
+  }
+
   const bump = await bumpSectionVersion(
     existing.sectionId,
     baseSectionVersion ?? null
@@ -77,6 +130,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   const before = {
     nickname: existing.nickname,
     avatarKey: existing.avatarKey,
+    characterPresetId: existing.characterPresetId,
     startMessageId: existing.startMessageId,
     endMessageId: existing.endMessageId,
   };
@@ -86,8 +140,9 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     data: {
       startMessageId: start,
       endMessageId: end,
-      nickname: nickname?.trim() || existing.nickname,
-      avatarKey: avatarKey === undefined ? existing.avatarKey : avatarKey,
+      nickname: finalNickname,
+      avatarKey: finalAvatarKey,
+      characterPresetId: presetRes.characterPresetId,
       version: { increment: 1 },
       updatedById: user.discordId,
     },
@@ -105,6 +160,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
       payloadAfter: {
         nickname: record.nickname,
         avatarKey: record.avatarKey,
+        characterPresetId: record.characterPresetId,
         startMessageId: start,
         endMessageId: end,
       },
@@ -166,6 +222,7 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
       payloadBefore: {
         nickname: existing.nickname,
         avatarKey: existing.avatarKey,
+        characterPresetId: existing.characterPresetId,
         startMessageId: existing.startMessageId,
         endMessageId: existing.endMessageId,
         discordUserId: existing.discordUserId,

@@ -1,0 +1,178 @@
+import { NextRequest, NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import {
+  cascadePresetToLinkedEdits,
+  deleteCharacterPreset,
+  toPresetDto,
+  usageCountsForPresets,
+} from "@/lib/characterPresets";
+
+/** GET — list active global character presets (optional ?q= name filter) */
+export async function GET(req: NextRequest) {
+  const user = await requireAdmin();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const q = req.nextUrl.searchParams.get("q")?.trim() || "";
+
+  const presets = await prisma.characterPreset.findMany({
+    where: {
+      deletedAt: null,
+      ownerId: null,
+      ...(q
+        ? { name: { contains: q, mode: "insensitive" as const } }
+        : {}),
+    },
+    orderBy: { updatedAt: "desc" },
+  });
+
+  const usage = await usageCountsForPresets(presets.map((p) => p.id));
+
+  return NextResponse.json({
+    presets: presets.map((p) => toPresetDto(p, usage.get(p.id) || 0)),
+  });
+}
+
+/** POST — create global character preset */
+export async function POST(req: NextRequest) {
+  const user = await requireAdmin();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const body = await req.json();
+  const { name, note, avatarKey } = body as {
+    name?: string;
+    note?: string | null;
+    avatarKey?: string | null;
+  };
+
+  if (!name?.trim()) {
+    return NextResponse.json({ error: "name required" }, { status: 400 });
+  }
+
+  const record = await prisma.characterPreset.create({
+    data: {
+      name: name.trim(),
+      note: note?.trim() || null,
+      avatarKey: avatarKey || null,
+      ownerId: null,
+      createdById: user.discordId,
+      updatedById: user.discordId,
+    },
+  });
+
+  return NextResponse.json({ ok: true, preset: toPresetDto(record, 0) });
+}
+
+/** PATCH — update global preset and cascade to linked overlay edits */
+export async function PATCH(req: NextRequest) {
+  const user = await requireAdmin();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const body = await req.json();
+  const { id, name, note, avatarKey } = body as {
+    id?: string;
+    name?: string;
+    note?: string | null;
+    avatarKey?: string | null;
+  };
+
+  if (!id) {
+    return NextResponse.json({ error: "id required" }, { status: 400 });
+  }
+
+  const existing = await prisma.characterPreset.findUnique({ where: { id } });
+  if (!existing || existing.deletedAt || existing.ownerId != null) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
+  const nextName = name !== undefined ? name.trim() : existing.name;
+  if (!nextName) {
+    return NextResponse.json({ error: "name required" }, { status: 400 });
+  }
+
+  const nextAvatarKey =
+    avatarKey === undefined ? existing.avatarKey : avatarKey || null;
+  const nextNote =
+    note === undefined ? existing.note : note?.trim() || null;
+
+  const identityChanged =
+    nextName !== existing.name || nextAvatarKey !== existing.avatarKey;
+
+  const record = await prisma.characterPreset.update({
+    where: { id },
+    data: {
+      name: nextName,
+      note: nextNote,
+      avatarKey: nextAvatarKey,
+      updatedById: user.discordId,
+    },
+  });
+
+  let cascade = { speakerCount: 0, splitCount: 0 };
+  if (identityChanged) {
+    cascade = await cascadePresetToLinkedEdits({
+      presetId: id,
+      name: nextName,
+      avatarKey: nextAvatarKey,
+      actorId: user.discordId,
+    });
+  }
+
+  const [sc, sp] = await Promise.all([
+    prisma.speakerOverride.count({
+      where: { characterPresetId: id, deletedAt: null },
+    }),
+    prisma.characterSplit.count({
+      where: { characterPresetId: id, deletedAt: null },
+    }),
+  ]);
+
+  return NextResponse.json({
+    ok: true,
+    preset: toPresetDto(record, sc + sp),
+    cascade,
+  });
+}
+
+/** DELETE — soft-delete global preset; unlink or revert linked edits */
+export async function DELETE(req: NextRequest) {
+  const user = await requireAdmin();
+  if (!user) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  const body = await req.json();
+  const { id, revertLinked } = body as {
+    id?: string;
+    revertLinked?: boolean;
+  };
+
+  if (!id) {
+    return NextResponse.json({ error: "id required" }, { status: 400 });
+  }
+
+  const existing = await prisma.characterPreset.findUnique({ where: { id } });
+  if (!existing || existing.deletedAt || existing.ownerId != null) {
+    return NextResponse.json({ error: "Not found" }, { status: 404 });
+  }
+
+  try {
+    const result = await deleteCharacterPreset({
+      presetId: id,
+      actorId: user.discordId,
+      revertLinked: Boolean(revertLinked),
+    });
+    return NextResponse.json({ ok: true, ...result });
+  } catch (err) {
+    if (err instanceof Error && err.message === "NOT_FOUND") {
+      return NextResponse.json({ error: "Not found" }, { status: 404 });
+    }
+    throw err;
+  }
+}

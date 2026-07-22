@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireEditor } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { resolveCharacterPresetId } from "@/lib/characterPresets";
 import {
   bumpSectionVersion,
   compareMessageIds,
@@ -23,6 +24,7 @@ export async function POST(req: NextRequest) {
     endMessageId,
     nickname,
     avatarKey,
+    characterPresetId: requestPresetId,
     baseSectionVersion,
   } = body as {
     sectionId: string;
@@ -31,6 +33,7 @@ export async function POST(req: NextRequest) {
     endMessageId: string;
     nickname: string;
     avatarKey?: string | null;
+    characterPresetId?: string | null;
     baseSectionVersion?: number | null;
   };
 
@@ -81,6 +84,25 @@ export async function POST(req: NextRequest) {
     }
   }
 
+  const finalNickname = nickname.trim();
+  const finalAvatarKey = avatarKey ?? null;
+
+  const presetRes = await resolveCharacterPresetId({
+    requestPresetId,
+    existingPresetId: null,
+    nickname: finalNickname,
+    avatarKey: finalAvatarKey,
+    finalAvatarKey,
+    finalNickname,
+    actorId: user.discordId,
+  });
+  if (!presetRes.ok) {
+    return NextResponse.json(
+      { error: presetRes.error },
+      { status: presetRes.status }
+    );
+  }
+
   const bump = await bumpSectionVersion(sectionId, baseSectionVersion ?? null);
   if (!bump.ok) {
     return NextResponse.json(
@@ -95,8 +117,9 @@ export async function POST(req: NextRequest) {
       discordUserId,
       startMessageId: start,
       endMessageId: end,
-      nickname: nickname.trim(),
-      avatarKey: avatarKey ?? null,
+      nickname: finalNickname,
+      avatarKey: finalAvatarKey,
+      characterPresetId: presetRes.characterPresetId,
       createdById: user.discordId,
       updatedById: user.discordId,
     },
@@ -113,6 +136,7 @@ export async function POST(req: NextRequest) {
       payloadAfter: {
         nickname: record.nickname,
         avatarKey: record.avatarKey,
+        characterPresetId: record.characterPresetId,
         startMessageId: start,
         endMessageId: end,
         discordUserId,

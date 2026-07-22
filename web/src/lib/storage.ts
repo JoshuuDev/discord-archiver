@@ -18,19 +18,42 @@ export const s3 = new S3Client({
 
 const AVATARS_BUCKET = process.env.MINIO_BUCKET_AVATARS || "avatars";
 
+function extFromContentType(contentType: string): string {
+  if (contentType.includes("png")) return ".png";
+  if (contentType.includes("gif")) return ".gif";
+  if (contentType.includes("webp")) return ".webp";
+  return ".jpg";
+}
+
 export async function uploadAvatar(
   buffer: Buffer,
   userId: string,
   contentType: string
 ): Promise<string> {
-  const ext = contentType.includes("png")
-    ? ".png"
-    : contentType.includes("gif")
-      ? ".gif"
-      : contentType.includes("webp")
-        ? ".webp"
-        : ".jpg";
+  const ext = extFromContentType(contentType);
   const key = `users/${userId}/${randomUUID()}${ext}`;
+
+  await s3.send(
+    new PutObjectCommand({
+      Bucket: AVATARS_BUCKET,
+      Key: key,
+      Body: buffer,
+      ContentType: contentType,
+    })
+  );
+
+  return key;
+}
+
+/** Upload avatar for an admin CharacterPreset (not tied to a Discord user). */
+export async function uploadPresetAvatar(
+  buffer: Buffer,
+  contentType: string,
+  presetId?: string
+): Promise<string> {
+  const ext = extFromContentType(contentType);
+  const folder = presetId || "tmp";
+  const key = `presets/${folder}/${randomUUID()}${ext}`;
 
   await s3.send(
     new PutObjectCommand({

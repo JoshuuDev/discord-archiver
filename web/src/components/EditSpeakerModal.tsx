@@ -1,9 +1,14 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { COPY } from "@/lib/copy";
 import type { MessageDto } from "@/lib/messages";
 import { useToast } from "./Toast";
+import { CharacterProfilePreview } from "./CharacterProfilePreview";
+import {
+  CharacterPresetSelector,
+  type CharacterPresetOption,
+} from "./CharacterPresetSelector";
 
 interface Props {
   open: boolean;
@@ -30,6 +35,17 @@ export function EditSpeakerModal({
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [existingId, setExistingId] = useState<string | null>(null);
+  const [existingAvatarUrl, setExistingAvatarUrl] = useState<string | null>(
+    null
+  );
+  /** Preset avatar key selected (no re-upload); cleared on custom file. */
+  const [presetAvatarKey, setPresetAvatarKey] = useState<string | null>(null);
+  const [presetAvatarUrl, setPresetAvatarUrl] = useState<string | null>(null);
+  const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null);
+  const [selectedPresetName, setSelectedPresetName] = useState<string | null>(
+    null
+  );
+  const [filePreviewUrl, setFilePreviewUrl] = useState<string | null>(null);
 
   useEffect(() => {
     if (!open || !message) return;
@@ -37,8 +53,12 @@ export function EditSpeakerModal({
     setScope("session");
     setFile(null);
     setExistingId(null);
+    setExistingAvatarUrl(message.authorAvatar || null);
+    setPresetAvatarKey(null);
+    setPresetAvatarUrl(null);
+    setSelectedPresetId(null);
+    setSelectedPresetName(null);
 
-    // Load current override if any
     void (async () => {
       try {
         const res = await fetch(
@@ -51,6 +71,19 @@ export function EditSpeakerModal({
           if (data.override.nickname) setNickname(data.override.nickname);
           if (data.override.sectionId == null) setScope("global");
           else setScope("session");
+          if (data.override.avatarUrl) {
+            setExistingAvatarUrl(data.override.avatarUrl);
+          }
+          if (data.override.characterPresetId) {
+            setSelectedPresetId(data.override.characterPresetId);
+            setSelectedPresetName(data.override.nickname || null);
+            if (data.override.avatarKey) {
+              setPresetAvatarKey(data.override.avatarKey);
+            }
+            if (data.override.avatarUrl) {
+              setPresetAvatarUrl(data.override.avatarUrl);
+            }
+          }
         }
       } catch {
         // ignore
@@ -67,13 +100,65 @@ export function EditSpeakerModal({
     return () => window.removeEventListener("keydown", onKey);
   }, [open, onClose]);
 
+  useEffect(() => {
+    if (!file) {
+      setFilePreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setFilePreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
+
+  const previewAvatarUrl = useMemo(
+    () =>
+      filePreviewUrl ||
+      presetAvatarUrl ||
+      existingAvatarUrl ||
+      message?.authorAvatar ||
+      null,
+    [filePreviewUrl, presetAvatarUrl, existingAvatarUrl, message?.authorAvatar]
+  );
+
   if (!open || !message) return null;
+
+  function applyPreset(p: CharacterPresetOption) {
+    setNickname(p.name);
+    setSelectedPresetId(p.id);
+    setSelectedPresetName(p.name);
+    setPresetAvatarKey(p.avatarKey);
+    setPresetAvatarUrl(p.avatarUrl);
+    setFile(null);
+  }
+
+  function clearPreset() {
+    setSelectedPresetId(null);
+    setSelectedPresetName(null);
+    setPresetAvatarKey(null);
+    setPresetAvatarUrl(null);
+  }
+
+  function onNicknameChange(value: string) {
+    setNickname(value);
+    if (selectedPresetId) clearPreset();
+  }
+
+  function onFileChange(f: File | null) {
+    setFile(f);
+    if (f && selectedPresetId) {
+      // Detach from preset when customizing avatar
+      setSelectedPresetId(null);
+      setSelectedPresetName(null);
+      setPresetAvatarKey(null);
+      setPresetAvatarUrl(null);
+    }
+  }
 
   async function save() {
     if (!message) return;
     setSaving(true);
     try {
-      let avatarKey: string | undefined;
+      let avatarKey: string | null | undefined;
       if (file) {
         const form = new FormData();
         form.append("file", file);
@@ -85,6 +170,9 @@ export function EditSpeakerModal({
         const upData = await up.json();
         if (!up.ok) throw new Error(upData.error || "Avatar upload failed");
         avatarKey = upData.avatarKey;
+      } else if (selectedPresetId) {
+        // Use preset avatar (including null) so empty presets clear a prior custom picture
+        avatarKey = presetAvatarKey;
       }
 
       const res = await fetch("/api/editor/speaker", {
@@ -94,7 +182,8 @@ export function EditSpeakerModal({
           discordUserId: message.authorId,
           sectionId: scope === "session" ? sectionId : null,
           nickname: nickname.trim() || null,
-          avatarKey,
+          ...(avatarKey !== undefined ? { avatarKey } : {}),
+          characterPresetId: selectedPresetId,
           baseSectionVersion: sectionVersion,
           baseGlobalVersion: globalVersion,
         }),
@@ -106,7 +195,7 @@ export function EditSpeakerModal({
         return;
       }
       if (!res.ok) throw new Error(data.error || "Save failed");
-      toast("Speaker updated", "success");
+      toast("Character updated", "success");
       onSaved();
       onClose();
     } catch (err) {
@@ -118,7 +207,7 @@ export function EditSpeakerModal({
 
   async function remove() {
     if (!message || !existingId) return;
-    if (!confirm("Remove this speaker override?")) return;
+    if (!confirm("Remove this character override?")) return;
     setSaving(true);
     try {
       const res = await fetch("/api/editor/speaker", {
@@ -152,18 +241,18 @@ export function EditSpeakerModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-4"
       role="dialog"
       aria-modal="true"
-      aria-labelledby="edit-speaker-title"
+      aria-labelledby="edit-character-title"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-md rounded-xl bg-[var(--discord-sidebar)] border border-black/30 shadow-2xl">
+      <div className="w-full max-w-md rounded-xl bg-[var(--discord-sidebar)] border border-black/30 shadow-2xl max-h-[90vh] overflow-y-auto">
         <div className="px-5 py-4 border-b border-black/20">
           <h2
-            id="edit-speaker-title"
+            id="edit-character-title"
             className="text-lg font-semibold text-white"
           >
-            Edit Speaker
+            Edit Character
           </h2>
           <p className="text-xs text-[var(--discord-muted)] mt-1">
             Discord user ID: {message.authorId}
@@ -173,12 +262,25 @@ export function EditSpeakerModal({
         <div className="p-5 space-y-4">
           <div>
             <label className="block text-xs text-[var(--discord-muted)] mb-1">
+              Character preset
+            </label>
+            <CharacterPresetSelector
+              selectedId={selectedPresetId}
+              selectedName={selectedPresetName}
+              onSelect={applyPreset}
+              onClear={clearPreset}
+              disabled={saving}
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs text-[var(--discord-muted)] mb-1">
               Display name
             </label>
             <input
               type="text"
               value={nickname}
-              onChange={(e) => setNickname(e.target.value)}
+              onChange={(e) => onNicknameChange(e.target.value)}
               className="w-full bg-[var(--discord-channel)] border border-[#1e1f22] rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[var(--discord-accent)]"
               placeholder="Nickname"
             />
@@ -229,8 +331,21 @@ export function EditSpeakerModal({
             <input
               type="file"
               accept="image/*"
-              onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+              onChange={(e) => onFileChange(e.target.files?.[0] ?? null)}
               className="text-sm"
+            />
+          </div>
+
+          <div>
+            <div className="text-xs text-[var(--discord-muted)] mb-1">
+              Profile preview
+            </div>
+            <CharacterProfilePreview
+              name={nickname || message.authorName || "Unnamed"}
+              avatarUrl={previewAvatarUrl}
+              subtitle={
+                scope === "global" ? "Global scope" : "This section only"
+              }
             />
           </div>
 

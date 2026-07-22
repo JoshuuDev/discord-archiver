@@ -68,6 +68,11 @@ export async function POST(req: NextRequest) {
           data: {
             nickname: (before.nickname as string | null) ?? null,
             avatarKey: (before.avatarKey as string | null) ?? null,
+            characterPresetId:
+              (before.characterPresetId as string | null | undefined) !==
+              undefined
+                ? ((before.characterPresetId as string | null) ?? null)
+                : entity.characterPresetId,
             deletedAt: null,
             version: { increment: 1 },
             updatedById: user.discordId,
@@ -80,6 +85,11 @@ export async function POST(req: NextRequest) {
         data: {
           nickname: (before.nickname as string | null) ?? null,
           avatarKey: (before.avatarKey as string | null) ?? null,
+          characterPresetId:
+            (before.characterPresetId as string | null | undefined) !==
+            undefined
+              ? ((before.characterPresetId as string | null) ?? null)
+              : entity.characterPresetId,
           deletedAt: null,
           version: { increment: 1 },
           updatedById: user.discordId,
@@ -109,6 +119,11 @@ export async function POST(req: NextRequest) {
         data: {
           nickname: (before.nickname as string) || entity.nickname,
           avatarKey: (before.avatarKey as string | null) ?? null,
+          characterPresetId:
+            (before.characterPresetId as string | null | undefined) !==
+            undefined
+              ? ((before.characterPresetId as string | null) ?? null)
+              : entity.characterPresetId,
           startMessageId:
             (before.startMessageId as string) || entity.startMessageId,
           endMessageId: (before.endMessageId as string) || entity.endMessageId,
@@ -123,6 +138,11 @@ export async function POST(req: NextRequest) {
         data: {
           nickname: (before.nickname as string) || entity.nickname,
           avatarKey: (before.avatarKey as string | null) ?? null,
+          characterPresetId:
+            (before.characterPresetId as string | null | undefined) !==
+            undefined
+              ? ((before.characterPresetId as string | null) ?? null)
+              : entity.characterPresetId,
           startMessageId:
             (before.startMessageId as string) || entity.startMessageId,
           endMessageId: (before.endMessageId as string) || entity.endMessageId,

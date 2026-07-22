@@ -5,6 +5,11 @@ import { COPY } from "@/lib/copy";
 import type { MessageDto } from "@/lib/messages";
 import { useToast } from "./Toast";
 import { cn } from "@/lib/utils";
+import { CharacterProfilePreview } from "./CharacterProfilePreview";
+import {
+  CharacterPresetSelector,
+  type CharacterPresetOption,
+} from "./CharacterPresetSelector";
 
 export type SelectMode = "select" | "hover";
 
@@ -48,6 +53,16 @@ export function SeparateCharacterFlow({
   const [nickname, setNickname] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
+  const [existingAvatarUrl, setExistingAvatarUrl] = useState<string | null>(
+    null
+  );
+  const [presetAvatarKey, setPresetAvatarKey] = useState<string | null>(null);
+  const [presetAvatarUrl, setPresetAvatarUrl] = useState<string | null>(null);
+  const [selectedPresetId, setSelectedPresetId] = useState<string | null>(null);
+  const [selectedPresetName, setSelectedPresetName] = useState<string | null>(
+    null
+  );
+  const [filePreviewUrl, setFilePreviewUrl] = useState<string | null>(null);
 
   const targetAuthorId = originMessage?.authorId ?? null;
 
@@ -56,20 +71,71 @@ export function SeparateCharacterFlow({
       setStep("mode");
       setNickname("");
       setFile(null);
+      setExistingAvatarUrl(null);
+      setPresetAvatarKey(null);
+      setPresetAvatarUrl(null);
+      setSelectedPresetId(null);
+      setSelectedPresetName(null);
       return;
     }
     setStep(editSplitId ? "select" : "mode");
     if (originMessage) {
       setNickname(originMessage.authorName || "");
-      // Pre-select origin message
+      setExistingAvatarUrl(originMessage.authorAvatar || null);
       onSelectedIdsChange(new Set([originMessage.id]));
       onRangeAnchorChange(null);
     }
+    if (editSplitId) {
+      void (async () => {
+        try {
+          const res = await fetch(`/api/editor/splits/${editSplitId}`);
+          if (!res.ok) return;
+          const data = await res.json();
+          const s = data.split;
+          if (!s) return;
+          if (s.nickname) setNickname(s.nickname);
+          if (s.avatarUrl) setExistingAvatarUrl(s.avatarUrl);
+          if (s.characterPresetId) {
+            setSelectedPresetId(s.characterPresetId);
+            setSelectedPresetName(s.nickname || null);
+            if (s.avatarKey) setPresetAvatarKey(s.avatarKey);
+            if (s.avatarUrl) setPresetAvatarUrl(s.avatarUrl);
+          }
+        } catch {
+          // ignore
+        }
+      })();
+    }
   }, [active, originMessage, editSplitId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  useEffect(() => {
+    if (!file) {
+      setFilePreviewUrl(null);
+      return;
+    }
+    const url = URL.createObjectURL(file);
+    setFilePreviewUrl(url);
+    return () => URL.revokeObjectURL(url);
+  }, [file]);
 
   const orderedSelected = useMemo(() => {
     return messages.filter((m) => selectedIds.has(m.id));
   }, [messages, selectedIds]);
+
+  const previewAvatarUrl = useMemo(
+    () =>
+      filePreviewUrl ||
+      presetAvatarUrl ||
+      existingAvatarUrl ||
+      originMessage?.authorAvatar ||
+      null,
+    [
+      filePreviewUrl,
+      presetAvatarUrl,
+      existingAvatarUrl,
+      originMessage?.authorAvatar,
+    ]
+  );
 
   if (!active || !originMessage || !targetAuthorId) return null;
 
@@ -85,6 +151,37 @@ export function SeparateCharacterFlow({
     setStep("form");
   }
 
+  function applyPreset(p: CharacterPresetOption) {
+    setNickname(p.name);
+    setSelectedPresetId(p.id);
+    setSelectedPresetName(p.name);
+    setPresetAvatarKey(p.avatarKey);
+    setPresetAvatarUrl(p.avatarUrl);
+    setFile(null);
+  }
+
+  function clearPreset() {
+    setSelectedPresetId(null);
+    setSelectedPresetName(null);
+    setPresetAvatarKey(null);
+    setPresetAvatarUrl(null);
+  }
+
+  function onNicknameChange(value: string) {
+    setNickname(value);
+    if (selectedPresetId) clearPreset();
+  }
+
+  function onFileChange(f: File | null) {
+    setFile(f);
+    if (f && selectedPresetId) {
+      setSelectedPresetId(null);
+      setSelectedPresetName(null);
+      setPresetAvatarKey(null);
+      setPresetAvatarUrl(null);
+    }
+  }
+
   async function createOrUpdate() {
     if (!targetAuthorId || orderedSelected.length === 0) return;
     const startMessageId = orderedSelected[0].id;
@@ -92,7 +189,7 @@ export function SeparateCharacterFlow({
 
     setSaving(true);
     try {
-      let avatarKey: string | undefined;
+      let avatarKey: string | null | undefined;
       if (file) {
         const form = new FormData();
         form.append("file", file);
@@ -104,6 +201,9 @@ export function SeparateCharacterFlow({
         const upData = await up.json();
         if (!up.ok) throw new Error(upData.error || "Avatar upload failed");
         avatarKey = upData.avatarKey;
+      } else if (selectedPresetId) {
+        // Use preset avatar (including null) so empty presets clear a prior custom picture
+        avatarKey = presetAvatarKey;
       }
 
       const body = {
@@ -112,7 +212,8 @@ export function SeparateCharacterFlow({
         startMessageId,
         endMessageId,
         nickname: nickname.trim(),
-        avatarKey,
+        ...(avatarKey !== undefined ? { avatarKey } : {}),
+        characterPresetId: selectedPresetId,
         baseSectionVersion: sectionVersion,
       };
 
@@ -240,19 +341,40 @@ export function SeparateCharacterFlow({
               <div className="text-sm font-semibold text-white">
                 Character details
               </div>
+
+              <div>
+                <label className="block text-xs text-[var(--discord-muted)] mb-1">
+                  Character preset
+                </label>
+                <CharacterPresetSelector
+                  selectedId={selectedPresetId}
+                  selectedName={selectedPresetName}
+                  onSelect={applyPreset}
+                  onClear={clearPreset}
+                  disabled={saving}
+                />
+              </div>
+
               <input
                 type="text"
                 value={nickname}
-                onChange={(e) => setNickname(e.target.value)}
+                onChange={(e) => onNicknameChange(e.target.value)}
                 placeholder="Character nickname"
                 className="w-full bg-[var(--discord-channel)] border border-[#1e1f22] rounded-lg px-3 py-2 text-sm focus:outline-none focus:border-[var(--discord-accent)]"
               />
               <input
                 type="file"
                 accept="image/*"
-                onChange={(e) => setFile(e.target.files?.[0] ?? null)}
+                onChange={(e) => onFileChange(e.target.files?.[0] ?? null)}
                 className="text-sm"
               />
+
+              <CharacterProfilePreview
+                name={nickname || "Unnamed"}
+                avatarUrl={previewAvatarUrl}
+                subtitle={`${orderedSelected.length} message${orderedSelected.length === 1 ? "" : "s"} selected`}
+              />
+
               <p className="text-xs text-[var(--discord-muted)]">
                 Range: {orderedSelected[0]?.id} →{" "}
                 {orderedSelected[orderedSelected.length - 1]?.id} (

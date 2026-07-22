@@ -125,7 +125,7 @@ export function RecentEditsPanel({
           )}
           {!loading && rows.length === 0 && (
             <p className="text-sm text-[var(--discord-muted)] px-2">
-              No edits yet. Use ⋯ on a message to Edit Speaker or Separate
+              No edits yet. Use ⋯ on a message to Edit Character or Separate
               Character.
             </p>
           )}

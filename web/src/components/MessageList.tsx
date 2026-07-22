@@ -294,7 +294,7 @@ export function MessageList({
       const items: ContextMenuItem[] = [
         {
           id: "edit-speaker",
-          label: "Edit Speaker",
+          label: "Edit Character",
           onSelect: () => setEditSpeakerMsg(msg),
         },
         {
@@ -311,7 +311,7 @@ export function MessageList({
         items.push(
           {
             id: "edit-char",
-            label: "Edit Character",
+            label: "Edit Separated Character",
             onSelect: () => {
               setSplitOrigin(msg);
               setEditSplitId(msg.splitId!);

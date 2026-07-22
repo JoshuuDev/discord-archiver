@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireEditor } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { resolveCharacterPresetId } from "@/lib/characterPresets";
 import {
   bumpGlobalVersion,
   bumpSectionVersion,
@@ -43,6 +44,7 @@ export async function GET(req: NextRequest) {
       nickname: override.nickname,
       avatarKey: override.avatarKey,
       avatarUrl: getMinioUrl(override.avatarKey, "avatars"),
+      characterPresetId: override.characterPresetId,
       version: override.version,
     },
   });
@@ -61,6 +63,7 @@ export async function POST(req: NextRequest) {
     sectionId,
     nickname,
     avatarKey,
+    characterPresetId: requestPresetId,
     baseSectionVersion,
     baseGlobalVersion,
   } = body as {
@@ -68,6 +71,7 @@ export async function POST(req: NextRequest) {
     sectionId?: string | null;
     nickname?: string | null;
     avatarKey?: string | null;
+    characterPresetId?: string | null;
     baseSectionVersion?: number | null;
     baseGlobalVersion?: number | null;
   };
@@ -101,10 +105,32 @@ export async function POST(req: NextRequest) {
     where: { discordUserId, sectionId: sid },
   });
 
+  const finalNickname =
+    nickname === undefined ? (existing?.nickname ?? null) : nickname;
+  const finalAvatarKey =
+    avatarKey === undefined ? (existing?.avatarKey ?? null) : avatarKey || null;
+
+  const presetRes = await resolveCharacterPresetId({
+    requestPresetId,
+    existingPresetId: existing?.characterPresetId ?? null,
+    nickname: finalNickname,
+    avatarKey: finalAvatarKey,
+    finalAvatarKey,
+    finalNickname,
+    actorId: user.discordId,
+  });
+  if (!presetRes.ok) {
+    return NextResponse.json(
+      { error: presetRes.error },
+      { status: presetRes.status }
+    );
+  }
+
   const before = existing
     ? {
         nickname: existing.nickname,
         avatarKey: existing.avatarKey,
+        characterPresetId: existing.characterPresetId,
         deletedAt: existing.deletedAt,
       }
     : null;
@@ -114,9 +140,9 @@ export async function POST(req: NextRequest) {
     record = await prisma.speakerOverride.update({
       where: { id: existing.id },
       data: {
-        nickname: nickname === undefined ? existing.nickname : nickname,
-        avatarKey:
-          avatarKey === undefined ? existing.avatarKey : avatarKey || null,
+        nickname: finalNickname,
+        avatarKey: finalAvatarKey,
+        characterPresetId: presetRes.characterPresetId,
         version: { increment: 1 },
         updatedById: user.discordId,
         deletedAt: null,
@@ -127,8 +153,9 @@ export async function POST(req: NextRequest) {
       data: {
         discordUserId,
         sectionId: sid,
-        nickname: nickname ?? null,
-        avatarKey: avatarKey ?? null,
+        nickname: finalNickname,
+        avatarKey: finalAvatarKey,
+        characterPresetId: presetRes.characterPresetId,
         createdById: user.discordId,
         updatedById: user.discordId,
       },
@@ -147,6 +174,7 @@ export async function POST(req: NextRequest) {
       payloadAfter: {
         nickname: record.nickname,
         avatarKey: record.avatarKey,
+        characterPresetId: record.characterPresetId,
         sectionId: sid,
         discordUserId,
       },
@@ -222,6 +250,7 @@ export async function DELETE(req: NextRequest) {
       payloadBefore: {
         nickname: existing.nickname,
         avatarKey: existing.avatarKey,
+        characterPresetId: existing.characterPresetId,
         sectionId: existing.sectionId,
         discordUserId: existing.discordUserId,
       },
