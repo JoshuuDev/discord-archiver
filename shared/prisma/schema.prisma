@@ -19,6 +19,20 @@ model Guild {
   channels Channel[]
 }
 
+/// Reader grouping: exclusive set of sections shown under one chapter dropdown entry.
+model Chapter {
+  id          String   @id @default(cuid())
+  name        String
+  description String?
+  order       Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  sections Section[]
+
+  @@index([order])
+}
+
 model Channel {
   id          String   @id // Discord snowflake
   guildId     String
@@ -42,6 +56,8 @@ model Section {
   name            String
   description     String?
   originChannelId String
+  /// Exclusive chapter membership; null = unassigned (hidden from reader chapter lists).
+  chapterId       String?
   startMessageId  String?   // Discord message snowflake that starts this section
   endMessageId    String?   // exclusive end, or null
   order           Int       @default(0)
@@ -50,10 +66,12 @@ model Section {
   updatedAt       DateTime  @updatedAt
 
   originChannel   Channel   @relation(fields: [originChannelId], references: [id], onDelete: Cascade)
+  chapter         Chapter?  @relation(fields: [chapterId], references: [id], onDelete: SetNull)
   messages        Message[]
   userOverrides   UserOverride[]
 
   @@index([originChannelId])
+  @@index([chapterId])
   @@index([order])
 }
 
@@ -243,46 +261,80 @@ model RoleChangeLog {
 
 // ─── Overlay (Editor Mode; archive tables never written) ────────────────────
 
+/// Character identity for editor tools (reusable nick + avatar).
+/// ownerId null = global (admin catalog); set = private to that Discord user.
+model CharacterPreset {
+  id          String    @id @default(cuid())
+  name        String
+  avatarKey   String?
+  note        String?
+  /// null = global admin catalog; Discord snowflake = user-private preset
+  ownerId     String?
+  createdById String
+  updatedById String
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  deletedAt   DateTime?
+
+  speakerOverrides SpeakerOverride[]
+  characterSplits  CharacterSplit[]
+
+  @@index([name])
+  @@index([deletedAt])
+  @@index([ownerId, deletedAt])
+  @@index([ownerId, name])
+}
+
 /// Global or per-section speaker display override (nick + avatar).
 model SpeakerOverride {
-  id              String    @id @default(cuid())
-  discordUserId   String
+  id                String    @id @default(cuid())
+  discordUserId     String
   /// null = global
-  sectionId       String?
-  nickname        String?
-  avatarKey       String?
-  version         Int       @default(1)
-  createdById     String
-  updatedById     String
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
-  deletedAt       DateTime?
+  sectionId         String?
+  nickname          String?
+  avatarKey         String?
+  /// When set, admin preset edits cascade nickname/avatar here until the user detaches.
+  characterPresetId String?
+  version           Int       @default(1)
+  createdById       String
+  updatedById       String
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  deletedAt         DateTime?
+
+  characterPreset   CharacterPreset? @relation(fields: [characterPresetId], references: [id], onDelete: SetNull)
 
   @@unique([discordUserId, sectionId])
   @@index([sectionId])
   @@index([discordUserId])
   @@index([deletedAt])
+  @@index([characterPresetId])
 }
 
 /// Non-overlapping character split for a range of same-author messages in a section.
 model CharacterSplit {
-  id              String    @id @default(cuid())
-  sectionId       String
-  discordUserId   String
-  startMessageId  String
-  endMessageId    String
-  nickname        String
-  avatarKey       String?
-  version         Int       @default(1)
-  createdById     String
-  updatedById     String
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
-  deletedAt       DateTime?
+  id                String    @id @default(cuid())
+  sectionId         String
+  discordUserId     String
+  startMessageId    String
+  endMessageId      String
+  nickname          String
+  avatarKey         String?
+  /// When set, admin preset edits cascade nickname/avatar here until the user detaches.
+  characterPresetId String?
+  version           Int       @default(1)
+  createdById       String
+  updatedById       String
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+  deletedAt         DateTime?
+
+  characterPreset   CharacterPreset? @relation(fields: [characterPresetId], references: [id], onDelete: SetNull)
 
   @@index([sectionId, discordUserId])
   @@index([sectionId, startMessageId, endMessageId])
   @@index([deletedAt])
+  @@index([characterPresetId])
 }
 
 /// Audit trail for overlay edits (Recent Edits panel + rollback).
