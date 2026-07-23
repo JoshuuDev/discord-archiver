@@ -1,0 +1,23 @@
+# Site address from env (compose: SITE_ADDRESS).
+# Production: archive.example.com (automatic HTTPS via Let's Encrypt)
+# Local lab: localhost (HTTP on :80)
+{$SITE_ADDRESS:localhost} {
+	# Temporary landing: send root to the archive reader
+	redir / /archive/ permanent
+
+	# Next.js with basePath /archive — keep the path (do not strip)
+	handle /archive* {
+		reverse_proxy web:3000
+	}
+
+	# MinIO path-style URLs: /files/{bucket}/{key} → /{bucket}/{key}
+	handle_path /files/* {
+		reverse_proxy minio:9000
+	}
+
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy strict-origin-when-cross-origin
+		-Server
+	}
+}

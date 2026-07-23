@@ -1,4 +1,5 @@
 "use client";
+import { withBasePath } from "@/lib/basePath";
 
 import { useEffect, useMemo, useState } from "react";
 import { COPY } from "@/lib/copy";
@@ -88,7 +89,7 @@ export function SeparateCharacterFlow({
     if (editSplitId) {
       void (async () => {
         try {
-          const res = await fetch(`/api/editor/splits/${editSplitId}`);
+          const res = await fetch(withBasePath(`/api/editor/splits/${editSplitId}`));
           if (!res.ok) return;
           const data = await res.json();
           const s = data.split;
@@ -194,7 +195,7 @@ export function SeparateCharacterFlow({
         const form = new FormData();
         form.append("file", file);
         form.append("discordUserId", targetAuthorId);
-        const up = await fetch("/api/editor/avatar", {
+        const up = await fetch(withBasePath("/api/editor/avatar"), {
           method: "POST",
           body: form,
         });
@@ -219,13 +220,13 @@ export function SeparateCharacterFlow({
 
       let res: Response;
       if (editSplitId) {
-        res = await fetch(`/api/editor/splits/${editSplitId}`, {
+        res = await fetch(withBasePath(`/api/editor/splits/${editSplitId}`), {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),
         });
       } else {
-        res = await fetch("/api/editor/splits", {
+        res = await fetch(withBasePath("/api/editor/splits"), {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(body),

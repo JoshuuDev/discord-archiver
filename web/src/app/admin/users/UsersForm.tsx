@@ -1,4 +1,5 @@
 "use client";
+import { withBasePath } from "@/lib/basePath";
 
 import { useState } from "react";
 
@@ -41,7 +42,7 @@ export function UsersForm() {
     setLoading(true);
     setStatus(null);
     try {
-      const res = await fetch(`/api/admin/users?userId=${encodeURIComponent(userId.trim())}`);
+      const res = await fetch(withBasePath(`/api/admin/users?userId=${encodeURIComponent(userId.trim())}`));
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Lookup failed");
       setSample(data.sample);
@@ -63,7 +64,7 @@ export function UsersForm() {
     setLoading(true);
     setStatus(null);
     try {
-      const res = await fetch("/api/admin/users", {
+      const res = await fetch(withBasePath("/api/admin/users"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -96,7 +97,7 @@ export function UsersForm() {
       form.append("discordUserId", userId.trim());
       if (editSectionId) form.append("sectionId", editSectionId);
 
-      const res = await fetch("/api/admin/users/avatar", {
+      const res = await fetch(withBasePath("/api/admin/users/avatar"), {
         method: "POST",
         body: form,
       });
@@ -116,7 +117,7 @@ export function UsersForm() {
     setLoading(true);
     setStatus(null);
     try {
-      const res = await fetch("/api/admin/users", {
+      const res = await fetch(withBasePath("/api/admin/users"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -140,7 +141,7 @@ export function UsersForm() {
     if (!confirm("Delete this override?")) return;
     setLoading(true);
     try {
-      const res = await fetch(`/api/admin/users?id=${id}`, { method: "DELETE" });
+      const res = await fetch(withBasePath(`/api/admin/users?id=${id}`), { method: "DELETE" });
       if (!res.ok) {
         const data = await res.json();
         throw new Error(data.error || "Delete failed");

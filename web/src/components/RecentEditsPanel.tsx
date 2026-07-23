@@ -1,4 +1,5 @@
 "use client";
+import { withBasePath } from "@/lib/basePath";
 
 import { useCallback, useEffect, useState } from "react";
 import { useToast } from "./Toast";
@@ -40,7 +41,7 @@ export function RecentEditsPanel({
       const q = sectionId
         ? `?sectionId=${encodeURIComponent(sectionId)}`
         : "";
-      const res = await fetch(`/api/editor/edits${q}`);
+      const res = await fetch(withBasePath(`/api/editor/edits${q}`));
       if (!res.ok) throw new Error("Failed to load edits");
       const data = await res.json();
       setRows(data.edits || []);
@@ -67,7 +68,7 @@ export function RecentEditsPanel({
   async function revert(edit: EditRow) {
     if (!confirm(`Revert: ${edit.summary}?`)) return;
     try {
-      const res = await fetch("/api/editor/edits/revert", {
+      const res = await fetch(withBasePath("/api/editor/edits/revert"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ editEventId: edit.id }),

@@ -1,4 +1,5 @@
 "use client";
+import { withBasePath } from "@/lib/basePath";
 
 import { useEffect, useMemo, useState } from "react";
 import { COPY } from "@/lib/copy";
@@ -61,9 +62,7 @@ export function EditSpeakerModal({
 
     void (async () => {
       try {
-        const res = await fetch(
-          `/api/editor/speaker?discordUserId=${encodeURIComponent(message.authorId)}&sectionId=${encodeURIComponent(sectionId)}`
-        );
+        const res = await fetch(withBasePath(`/api/editor/speaker?discordUserId=${encodeURIComponent(message.authorId)}&sectionId=${encodeURIComponent(sectionId)}`));
         if (!res.ok) return;
         const data = await res.json();
         if (data.override) {
@@ -163,7 +162,7 @@ export function EditSpeakerModal({
         const form = new FormData();
         form.append("file", file);
         form.append("discordUserId", message.authorId);
-        const up = await fetch("/api/editor/avatar", {
+        const up = await fetch(withBasePath("/api/editor/avatar"), {
           method: "POST",
           body: form,
         });
@@ -175,7 +174,7 @@ export function EditSpeakerModal({
         avatarKey = presetAvatarKey;
       }
 
-      const res = await fetch("/api/editor/speaker", {
+      const res = await fetch(withBasePath("/api/editor/speaker"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -210,7 +209,7 @@ export function EditSpeakerModal({
     if (!confirm("Remove this character override?")) return;
     setSaving(true);
     try {
-      const res = await fetch("/api/editor/speaker", {
+      const res = await fetch(withBasePath("/api/editor/speaker"), {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

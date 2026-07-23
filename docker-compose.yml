@@ -38,9 +38,10 @@ services:
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-minioadmin}
     volumes:
       - minio_data:/data
+    # Not published publicly — browsers reach objects via Caddy /files/*
+    # Optional local console only (not exposed to the internet):
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9001:9001"
     healthcheck:
       test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
       interval: 10s
@@ -116,10 +117,11 @@ services:
       MINIO_SECRET_KEY: ${MINIO_ROOT_PASSWORD:-minioadmin}
       MINIO_BUCKET_ATTACHMENTS: attachments
       MINIO_BUCKET_AVATARS: avatars
-      MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-http://localhost:9000}
-      # NextAuth / Auth.js
-      NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost:3000}
-      AUTH_URL: ${NEXTAUTH_URL:-http://localhost:3000}
+      # Browser-facing object base (via Caddy /files/*). No trailing slash.
+      MINIO_PUBLIC_URL: ${MINIO_PUBLIC_URL:-http://localhost/files}
+      # NextAuth / Auth.js — include /archive base path
+      NEXTAUTH_URL: ${NEXTAUTH_URL:-http://localhost/archive}
+      AUTH_URL: ${NEXTAUTH_URL:-http://localhost/archive}
       NEXTAUTH_SECRET: ${NEXTAUTH_SECRET:-change-me-in-production}
       AUTH_SECRET: ${NEXTAUTH_SECRET:-change-me-in-production}
       AUTH_TRUST_HOST: "true"
@@ -127,8 +129,9 @@ services:
       DISCORD_CLIENT_ID: ${DISCORD_CLIENT_ID}
       DISCORD_CLIENT_SECRET: ${DISCORD_CLIENT_SECRET}
       ADMIN_USER_IDS: ${ADMIN_USER_IDS}
-    ports:
-      - "80:3000"  # Production: web app on standard HTTP port
+    # Not published on host — only reachable via Caddy on the Docker network
+    expose:
+      - "3000"
     depends_on:
       postgres:
         condition: service_healthy
@@ -145,7 +148,26 @@ services:
       - ./shared:/shared
       - ./shared:/app/shared          # so Prisma sees schema under the project root
 
+  caddy:
+    image: caddy:2-alpine
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      # Production: archive.example.com (auto HTTPS). Local lab: localhost
+      SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - web
+      - minio
+
 volumes:
   postgres_data:
   redis_data:
   minio_data:
+  caddy_data:
+  caddy_config:

@@ -1,4 +1,5 @@
 "use client";
+import { withBasePath } from "@/lib/basePath";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -364,9 +365,7 @@ export function MessageList({
     loadingRef.current = true;
     setLoading(true);
     try {
-      const res = await fetch(
-        `/api/sections/${sectionId}/messages?cursor=${encodeURIComponent(nextCursor)}&limit=50`
-      );
+      const res = await fetch(withBasePath(`/api/sections/${sectionId}/messages?cursor=${encodeURIComponent(nextCursor)}&limit=50`));
       if (!res.ok) throw new Error("Failed to load messages");
       const data = (await res.json()) as {
         messages: MessageDto[];
@@ -550,7 +549,7 @@ export function MessageList({
                 )
                   return;
                 try {
-                  const res = await fetch(`/api/editor/splits/${msg.splitId}`, {
+                  const res = await fetch(withBasePath(`/api/editor/splits/${msg.splitId}`), {
                     method: "DELETE",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({ baseSectionVersion: sv }),
@@ -584,7 +583,7 @@ export function MessageList({
             danger: !msg.isHidden,
             onSelect: async () => {
               try {
-                const res = await fetch("/api/editor/messages", {
+                const res = await fetch(withBasePath("/api/editor/messages"), {
                   method: "POST",
                   headers: { "Content-Type": "application/json" },
                   body: JSON.stringify({
@@ -1224,7 +1223,7 @@ export function MessageList({
               className="text-sm px-3 py-1.5 rounded bg-[var(--discord-accent)] text-white"
               onClick={async () => {
                 try {
-                  const res = await fetch("/api/editor/messages", {
+                  const res = await fetch(withBasePath("/api/editor/messages"), {
                     method: "POST",
                     headers: { "Content-Type": "application/json" },
                     body: JSON.stringify({

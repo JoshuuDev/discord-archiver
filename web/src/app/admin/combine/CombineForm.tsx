@@ -1,4 +1,5 @@
 "use client";
+import { withBasePath } from "@/lib/basePath";
 
 import { useMemo, useState } from "react";
 
@@ -77,7 +78,7 @@ export function CombineForm({
     setStatus(null);
 
     try {
-      const res = await fetch("/api/admin/combine", {
+      const res = await fetch(withBasePath("/api/admin/combine"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

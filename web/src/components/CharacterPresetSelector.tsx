@@ -1,4 +1,5 @@
 "use client";
+import { withBasePath } from "@/lib/basePath";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
@@ -28,7 +29,7 @@ interface Props {
  * Selecting a row fills parent form nick + avatar via onSelect.
  */
 export function CharacterPresetSelector({
-  fetchUrl = "/api/editor/character-presets",
+  fetchUrl = withBasePath("/api/editor/character-presets"),
   selectedId,
   selectedName,
   onSelect,

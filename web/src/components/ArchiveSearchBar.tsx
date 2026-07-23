@@ -1,4 +1,5 @@
 "use client";
+import { withBasePath } from "@/lib/basePath";
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -50,7 +51,7 @@ export function ArchiveSearchBar({ sectionId, className }: Props) {
       try {
         const params = new URLSearchParams({ q: q.trim(), limit: "40" });
         if (scopeSection && sectionId) params.set("sectionId", sectionId);
-        const res = await fetch(`/api/search?${params}`);
+        const res = await fetch(withBasePath(`/api/search?${params}`));
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Search failed");
         setResults(data.results || []);

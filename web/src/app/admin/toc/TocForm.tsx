@@ -1,4 +1,5 @@
 "use client";
+import { withBasePath } from "@/lib/basePath";
 
 import { useMemo, useState } from "react";
 import { parseToc, type ParsedSection } from "@/lib/toc";
@@ -31,7 +32,7 @@ export function TocForm({
     if (!parsed) return;
     setStatus("Creating sections and assigning messages…");
     try {
-      const res = await fetch("/api/admin/toc", {
+      const res = await fetch(withBasePath("/api/admin/toc"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ sections: parsed }),

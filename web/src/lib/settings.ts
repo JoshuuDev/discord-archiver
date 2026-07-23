@@ -1,3 +1,4 @@
+import { withBasePath } from "@/lib/basePath";
 /** Shared user preference shape (guest localStorage + signed-in DB). */
 
 export const SETTINGS_STORAGE_KEY = "archiver.settings";
@@ -145,7 +146,7 @@ export async function persistSettings(
   }
 
   try {
-    const res = await fetch("/api/settings", {
+    const res = await fetch(withBasePath("/api/settings"), {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ settings: next }),

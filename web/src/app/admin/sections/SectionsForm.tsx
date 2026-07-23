@@ -1,4 +1,5 @@
 "use client";
+import { withBasePath } from "@/lib/basePath";
 
 import { useCallback, useMemo, useState } from "react";
 
@@ -44,7 +45,7 @@ export function SectionsForm({
   }, [sections, guildFilter]);
 
   const reload = useCallback(async () => {
-    const res = await fetch("/api/admin/sections");
+    const res = await fetch(withBasePath("/api/admin/sections"));
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Failed to load");
     setSections(data.sections);
@@ -77,7 +78,7 @@ export function SectionsForm({
     setLoading(true);
     setStatus(null);
     try {
-      const res = await fetch("/api/admin/sections", {
+      const res = await fetch(withBasePath("/api/admin/sections"), {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, name }),
@@ -110,7 +111,7 @@ export function SectionsForm({
     setLoading(true);
     setStatus(null);
     try {
-      const res = await fetch("/api/admin/sections", {
+      const res = await fetch(withBasePath("/api/admin/sections"), {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ orderedIds }),
@@ -142,7 +143,7 @@ export function SectionsForm({
     setLoading(true);
     setStatus(null);
     try {
-      const res = await fetch("/api/admin/sections", {
+      const res = await fetch(withBasePath("/api/admin/sections"), {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ids: [...selected] }),
@@ -174,7 +175,7 @@ export function SectionsForm({
         }
         body.sectionIds = [...selected];
       }
-      const res = await fetch("/api/admin/sections", {
+      const res = await fetch(withBasePath("/api/admin/sections"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),

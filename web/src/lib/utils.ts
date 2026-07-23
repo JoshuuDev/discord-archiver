@@ -23,7 +23,8 @@ export function formatDiscordTimestamp(date: Date | string): string {
 
 export function getMinioUrl(key: string | null | undefined, bucket: string): string | null {
   if (!key) return null;
-  const base = process.env.MINIO_PUBLIC_URL || "http://localhost:9000";
+  // Browser-facing base via Caddy /files/* (no trailing slash)
+  const base = process.env.MINIO_PUBLIC_URL || "http://localhost/files";
   return `${base}/${bucket}/${key}`;
 }
 

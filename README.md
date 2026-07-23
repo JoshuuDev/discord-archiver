@@ -10,7 +10,8 @@ Public web reader for archived Discord messages + admin tools for extraction, TO
 - **Queue**: Redis + BullMQ (ready for jobs)
 - **Files**: MinIO (S3-compatible)
 - **Auth**: Discord OAuth for all visitors (roles + Editor Mode). Reader remains public for guests.
-- **Deploy**: Docker Compose
+- **Deploy**: Docker Compose + **Caddy** (HTTPS reverse proxy)
+- **Public paths**: `/archive` (web app), `/files` (MinIO objects); `/` redirects to `/archive/`
 
 ## Features
 
@@ -61,16 +62,63 @@ One message belongs to exactly one section. Archive is static (manual re-extract
 
 200k messages + ~20 concurrent users is very light. A single small VM (2 vCPU / 4–8 GB) is more than enough. Postgres + Next.js + MinIO will sit almost idle. No expected performance problems.
 
-## Production Deployment (port 80)
+## Production Deployment (Caddy + HTTPS)
+
+Canonical production host: **`archive.example.com`**.
+
+| Public URL | Service |
+|------------|---------|
+| `https://archive.example.com/` | Redirect → `/archive/` |
+| `https://archive.example.com/archive` | Next.js reader + admin |
+| `https://archive.example.com/files/{bucket}/{key}` | MinIO objects (attachments, avatars) |
 
 Key points:
-- Web is published on host port 80 (`80:3000` in compose); the app still listens on 3000 inside the container.
-- Set `NEXTAUTH_URL=http://YOUR_PUBLIC_IP` (or your domain) **without** `:80`.
-- Register `http://YOUR_PUBLIC_IP/api/auth/callback/discord` in the Discord Developer Portal → OAuth2 → Redirects.
-- Internal services (Postgres, Redis) are bound to localhost only.
-- MinIO is on port 9000 for file serving (`MINIO_PUBLIC_URL` must be browser-reachable).
-- Dockerfiles build production bundles (`npm run build` + `start`).
-- After changing `.env`, recreate the web container so env vars reload: `docker compose up -d --force-recreate web`
+- **Caddy** listens on host **80** and **443** (TLS via Let’s Encrypt when `SITE_ADDRESS` is a real domain).
+- Web and MinIO are **not** published publicly; only Caddy proxies to them on the Docker network.
+- Postgres/Redis stay on localhost binds only; MinIO console is optional `127.0.0.1:9001` only.
+- Next.js uses `basePath: "/archive"`.
+- After changing `.env`, recreate affected services:  
+  `docker compose up -d --build --force-recreate caddy web`
+
+### Production `.env` values
+
+```bash
+SITE_ADDRESS=archive.example.com
+NEXTAUTH_URL=https://archive.example.com/archive
+MINIO_PUBLIC_URL=https://archive.example.com/files
+```
+
+Discord OAuth2 redirect URI:
+
+```text
+https://archive.example.com/archive/api/auth/callback/discord
+```
+
+### Your steps to fully introduce HTTPS
+
+These are operator steps on DNS / cloud / Discord (not done by Compose alone):
+
+1. **DNS** — Point `archive.example.com` (A/AAAA) at the server public IP. Wait until `dig archive.example.com +short` shows that IP.
+2. **Firewall / cloud security group** — Allow inbound **22**, **80**, **443**. Do **not** expose 3000, 9000, or 9001 publicly. Port **80** is required for Let’s Encrypt HTTP-01.
+3. **Deploy** this stack with the production env values above, then:
+   ```bash
+   docker compose up -d --build --force-recreate
+   docker compose logs caddy   # confirm certificate issuance
+   ```
+4. **Discord Developer Portal** → OAuth2 → Redirects → add  
+   `https://archive.example.com/archive/api/auth/callback/discord`  
+   (remove old `http://IP/...` redirects after cutover).
+5. **Smoke-test**
+   ```bash
+   curl -I https://archive.example.com/          # → redirect to /archive/
+   curl -I https://archive.example.com/archive    # → 200
+   # example object:
+   curl -I https://archive.example.com/files/attachments/...
+   ```
+6. **Sign in** with Discord on the HTTPS site. Optionally enable HSTS in the Caddyfile only after HTTPS is stable.
+
+Local lab (HTTP, no certs): keep `SITE_ADDRESS=localhost`,  
+`NEXTAUTH_URL=http://localhost/archive`, `MINIO_PUBLIC_URL=http://localhost/files`.
 
 ## Quick Start
 
@@ -84,11 +132,14 @@ Key points:
    - `ADMIN_USER_IDS` (your Discord user ID(s))
    - Strong passwords for Postgres & MinIO
    - `NEXTAUTH_SECRET` (random string)
-   - `NEXTAUTH_URL` — **must match the URL you open in the browser**
-     - Local only → `http://localhost:3000`
-     - Remote → `http://100.x.x.x:3000`
-     - Production on port 80 → `http://YOUR_PUBLIC_IP` (omit `:80`; default HTTP port)
-     - Also add `http://YOUR_URL/api/auth/callback/discord` in the Discord Developer Portal → OAuth2 → Redirects
+   - `SITE_ADDRESS` — `localhost` (lab) or `archive.example.com` (production TLS)
+   - `NEXTAUTH_URL` — **public app URL including `/archive`** (no trailing slash)
+     - Local Compose → `http://localhost/archive`
+     - Production → `https://archive.example.com/archive`
+   - `MINIO_PUBLIC_URL` — browser file base including `/files`
+     - Local Compose → `http://localhost/files`
+     - Production → `https://archive.example.com/files`
+   - Discord OAuth redirect: `${NEXTAUTH_URL}/api/auth/callback/discord`
 
 2. Start everything:
    ```bash
@@ -126,14 +177,17 @@ Key points:
    - Another server the bot is in: pass `channel_id` (right‑click channel → Copy Channel ID; enable Developer Mode if needed). `channel_id` overrides `channel`.
    - To backfill forwards / slash-command metadata / reaction users on already-archived messages: `/extract force:true` (optionally with `after`).
 
-6. Open http://localhost:3000 – public reader.  
-   http://localhost:3000/admin – sign in with Discord for tools.
+6. Open **http://localhost/archive** – public reader (via Caddy).  
+   **http://localhost/archive/admin** – sign in with Discord for tools.  
+   Root **http://localhost/** redirects to `/archive/`.  
+   (Bare `cd web && npm run dev` serves at `http://localhost:3000/archive` without MinIO path proxy.)
 
 ## Project Layout
 
 ```
 .
 ├── docker-compose.yml
+├── Caddyfile                     # reverse proxy + TLS; /archive + /files
 ├── .env.example
 ├── shared/prisma/schema.prisma   # single source of truth for DB
 ├── bot/
@@ -147,9 +201,9 @@ Key points:
 │   └── package.json
 └── web/
     ├── src/
-    │   ├── app/                  # Next.js routes (reader + admin)
+    │   ├── app/                  # Next.js routes (reader + admin; basePath /archive)
     │   ├── components/MessageList.tsx
-    │   └── lib/                  # auth, db, utils
+    │   └── lib/                  # auth, db, utils, basePath
     ├── Dockerfile
     └── package.json
 ```
@@ -166,11 +220,12 @@ Key points:
 - User Overrides (global + per-section nickname, custom avatar upload to MinIO)
 - Extraction job list
 - Docker Compose setup
+- Caddy reverse proxy with path routing (`/archive`, `/files`) and HTTPS readiness
 
 **Still nice-to-have**
 - Bot command to read a TOC channel automatically
 - Reactions / components / polls UI
-- Production hardening (HTTPS, resource limits, etc.)
+- Resource limits, private MinIO + signed URLs, optional `www` → apex redirect
 - Use `/extract force:true` to backfill forwards, interaction metadata, emoji cache, attachment content hashes, and reaction users without losing section assignments
 
 ### Maintenance
@@ -184,8 +239,9 @@ Key points:
 
 ## Security Notes
 
-- Reader is public by design.
-- Web `/admin` requires Dungeon Master or Administrator (env `ADMIN_USER_IDS` forces Administrator on sign-in).
+- Reader is public by design; `/files/*` objects use public-read MinIO buckets (same as before, now proxied).
+- Only Caddy should be internet-facing for HTTP(S). Keep Postgres, Redis, MinIO API, and Next.js off public ports.
+- Web `/archive/admin` requires Dungeon Master or Administrator (env `ADMIN_USER_IDS` forces Administrator on sign-in).
 - Editor Mode requires Trusted or higher. Overlay edits never mutate archive message rows.
 - `/extract` is allowed for guild Server Administrators **or** `ADMIN_USER_IDS` / `ADMIN_ROLE_IDS` (enforced by the bot, not Discord defaults).
 - Bot should only be invited to the specific servers you control.

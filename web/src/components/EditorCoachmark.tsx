@@ -1,4 +1,5 @@
 "use client";
+import { withBasePath } from "@/lib/basePath";
 
 import { useEffect, useState } from "react";
 import { COPY } from "@/lib/copy";
@@ -22,7 +23,7 @@ export function EditorCoachmark() {
     const s = readLocalSettings();
     writeLocalSettings({ ...s, [KEY]: true });
     // Also try to sync if signed in
-    void fetch("/api/settings", {
+    void fetch(withBasePath("/api/settings"), {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({

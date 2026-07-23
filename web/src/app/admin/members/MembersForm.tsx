@@ -1,4 +1,5 @@
 "use client";
+import { withBasePath } from "@/lib/basePath";
 
 import { useCallback, useEffect, useState } from "react";
 import { ROLE_LABELS, ROLE_TOOLTIPS } from "@/lib/roles";
@@ -49,9 +50,7 @@ export function MembersForm() {
   const load = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch(
-        `/api/admin/members?q=${encodeURIComponent(q)}`
-      );
+      const res = await fetch(withBasePath(`/api/admin/members?q=${encodeURIComponent(q)}`));
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Load failed");
       setRoles(data.roles || []);
@@ -71,7 +70,7 @@ export function MembersForm() {
   async function setRole(targetId: string, role: AppRole, confirmDemote = false) {
     setStatus(null);
     try {
-      const res = await fetch("/api/admin/members", {
+      const res = await fetch(withBasePath("/api/admin/members"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -103,7 +102,7 @@ export function MembersForm() {
   async function createPreset() {
     setStatus(null);
     try {
-      const res = await fetch("/api/admin/members", {
+      const res = await fetch(withBasePath("/api/admin/members"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -127,7 +126,7 @@ export function MembersForm() {
   async function revokePreset(id: string) {
     if (!confirm("Revoke this role preset?")) return;
     try {
-      const res = await fetch("/api/admin/members", {
+      const res = await fetch(withBasePath("/api/admin/members"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "revokePreset", id }),

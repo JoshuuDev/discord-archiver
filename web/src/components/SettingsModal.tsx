@@ -1,4 +1,5 @@
 "use client";
+import { withBasePath } from "@/lib/basePath";
 
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
@@ -43,7 +44,7 @@ export function SettingsModal({ open, onClose }: Props) {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch("/api/settings");
+        const res = await fetch(withBasePath("/api/settings"));
         if (!res.ok) return;
         const data = await res.json();
         const fromDb = parseSettings(data.settings);
@@ -405,8 +406,8 @@ export function SettingsModal({ open, onClose }: Props) {
                   </div>
                 ) : (
                   <CharacterPresetsManager
-                    apiBase="/api/user/character-presets"
-                    avatarUploadUrl="/api/user/character-presets/avatar"
+                    apiBase={withBasePath("/api/user/character-presets")}
+                    avatarUploadUrl={withBasePath("/api/user/character-presets/avatar")}
                     notePlaceholder="Private note (only you see this)"
                     emptyHint="No personal presets yet. Create one above — only you can use them in Editor Mode."
                     catalogLabel="Your presets"

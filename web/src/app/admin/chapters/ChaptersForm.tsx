@@ -1,4 +1,5 @@
 "use client";
+import { withBasePath } from "@/lib/basePath";
 
 import { useMemo, useState } from "react";
 
@@ -75,12 +76,12 @@ export function ChaptersForm({
   }
 
   async function reload(): Promise<ChapterRow[]> {
-    const res = await fetch("/api/admin/chapters");
+    const res = await fetch(withBasePath("/api/admin/chapters"));
     const data = await res.json();
     if (!res.ok) throw new Error(data.error || "Failed to reload");
     setChapters(data.chapters);
 
-    const sRes = await fetch("/api/admin/sections");
+    const sRes = await fetch(withBasePath("/api/admin/sections"));
     const sData = await sRes.json();
     if (sRes.ok) {
       setSections(
@@ -117,7 +118,7 @@ export function ChaptersForm({
     setLoading(true);
     setStatus(null);
     try {
-      const res = await fetch("/api/admin/chapters", {
+      const res = await fetch(withBasePath("/api/admin/chapters"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name }),
@@ -155,7 +156,7 @@ export function ChaptersForm({
     setLoading(true);
     setStatus(null);
     try {
-      const res = await fetch("/api/admin/chapters", {
+      const res = await fetch(withBasePath("/api/admin/chapters"), {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: activeId, name }),
@@ -183,7 +184,7 @@ export function ChaptersForm({
     setLoading(true);
     setStatus(null);
     try {
-      const res = await fetch("/api/admin/chapters", {
+      const res = await fetch(withBasePath("/api/admin/chapters"), {
         method: "DELETE",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: activeId }),
@@ -221,7 +222,7 @@ export function ChaptersForm({
     setChapters(next.map((c, i) => ({ ...c, order: i })));
     setLoading(true);
     try {
-      const res = await fetch("/api/admin/chapters", {
+      const res = await fetch(withBasePath("/api/admin/chapters"), {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ orderedIds }),
@@ -252,7 +253,7 @@ export function ChaptersForm({
     setStatus(null);
     try {
       const sectionIds = [...picked];
-      const res = await fetch("/api/admin/chapters", {
+      const res = await fetch(withBasePath("/api/admin/chapters"), {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: activeId, sectionIds }),
