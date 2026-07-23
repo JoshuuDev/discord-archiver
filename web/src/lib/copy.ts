@@ -15,7 +15,7 @@ export const COPY = {
   sameUserOnly:
     "Only messages from the same Discord user can be part of this character.",
   signInToast: (name: string) =>
-    `You’re signed in as ${name}. Trusted users can open Editor Mode.`,
+    `You’re signed in as ${name}.`,
   coachmark: [
     "Hover any message → click the ⋯ button for actions.",
     "Edit Character changes the display name for this section or everywhere. Pick a character preset to fill name and picture.",
