@@ -2,6 +2,7 @@ import NextAuth from "next-auth";
 import Discord from "next-auth/providers/discord";
 import type { AppRole } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { AUTH_BASE_PATH, BASE_PATH } from "@/lib/basePath";
 import {
   canAccessAdmin,
   hasMinRole,
@@ -150,6 +151,9 @@ export async function upsertAppUserFromDiscord(profile: {
 }
 
 export const { handlers, auth, signIn, signOut } = NextAuth({
+  // Explicit: do NOT let AUTH_URL pathname (/archive) become basePath alone.
+  // That caused UnknownAction ("Cannot parse action at /api/auth/session").
+  basePath: AUTH_BASE_PATH,
   trustHost: true,
   providers: [
     Discord({
@@ -217,8 +221,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     },
   },
   pages: {
-    signIn: "/",
-    error: "/",
+    // Next.js basePath is applied by the app for these app routes.
+    // Auth.js receives absolute public paths for custom pages.
+    signIn: BASE_PATH || "/",
+    error: BASE_PATH || "/",
   },
   secret: process.env.NEXTAUTH_SECRET || process.env.AUTH_SECRET,
 });

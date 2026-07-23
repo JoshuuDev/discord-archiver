@@ -1,12 +1,12 @@
 "use client";
 
 import { SessionProvider } from "next-auth/react";
-import { BASE_PATH } from "@/lib/basePath";
+import { AUTH_BASE_PATH } from "@/lib/basePath";
 import { ThemeLayoutApplier } from "./ThemeLayoutApplier";
 
 export function Providers({ children }: { children: React.ReactNode }) {
   return (
-    <SessionProvider basePath={`${BASE_PATH}/api/auth`}>
+    <SessionProvider basePath={AUTH_BASE_PATH}>
       <ThemeLayoutApplier />
       {children}
     </SessionProvider>

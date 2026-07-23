@@ -1,6 +1,9 @@
 /** Must match `basePath` in next.config.ts */
 export const BASE_PATH = "/archive";
 
+/** Auth.js / SessionProvider path including Next.js basePath */
+export const AUTH_BASE_PATH = `${BASE_PATH}/api/auth`;
+
 /**
  * Prefix an app-absolute path with the Next.js basePath.
  * Use for browser `fetch("/api/...")` and other root-absolute URLs that
