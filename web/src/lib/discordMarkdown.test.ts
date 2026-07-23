@@ -85,7 +85,31 @@ console.log("discordMarkdown tests\n");
 {
   const html = discordMarkdownToHtml("```js\nconst x = 1\n```");
   assertIncludes(html, "discord-codeblock", "code block class");
-  assertIncludes(html, "const x = 1", "code content");
+  // Content may be split by hljs spans; check pieces
+  assertIncludes(html, "const", "code keyword present");
+  assertIncludes(html, " x = ", "code body fragment");
+  assertNotIncludes(html, "discord-codeblock-lang", "language label not shown");
+  assertIncludes(html, "hljs", "hljs class present");
+}
+
+// JS highlight tokens
+{
+  const html = discordMarkdownToHtml("```js\nconst x = 1;\n```");
+  assertIncludes(html, "hljs-keyword", "js keywords highlighted");
+  assertNotIncludes(html, "discord-codeblock-lang", "no lang chrome on js");
+}
+
+// ANSI colored code block
+{
+  const esc = "\u001b";
+  const html = discordMarkdownToHtml(
+    "```ansi\n" + esc + "[34;40mBlue on dark" + esc + "[0m\n```"
+  );
+  assertIncludes(html, "Blue on dark", "ansi text preserved");
+  assertIncludes(html, "ansi-fg-34", "ansi fg blue class");
+  assertIncludes(html, "ansi-bg-40", "ansi bg class");
+  assertNotIncludes(html, "[34;40m", "raw escape params not shown");
+  assertNotIncludes(html, "discord-codeblock-lang", "no ansi lang label");
 }
 
 // Multiline code: first line "Connection" must stay in the body (not eaten as lang)
@@ -205,6 +229,72 @@ console.log("discordMarkdown tests\n");
   const afterCode = html.indexOf("after");
   const mid = html.slice(codeIdx, afterCode);
   assert(!mid.includes("<strong>"), "no strong inside fence");
+}
+
+// Headings
+{
+  const html = discordMarkdownToHtml("# Big\n## Medium\n### Small");
+  assertIncludes(html, 'class="discord-h1"', "h1 class");
+  assertIncludes(html, 'class="discord-h2"', "h2 class");
+  assertIncludes(html, 'class="discord-h3"', "h3 class");
+  assertIncludes(html, "Big", "h1 text");
+  assertIncludes(html, "Medium", "h2 text");
+  assertIncludes(html, "Small", "h3 text");
+}
+
+// Subtext
+{
+  const html = discordMarkdownToHtml("-# fine print");
+  assertIncludes(html, "discord-subtext", "subtext class");
+  assertIncludes(html, "fine print", "subtext body");
+}
+
+// Unordered list
+{
+  const html = discordMarkdownToHtml("- one\n- two\n* three");
+  assertIncludes(html, "<ul", "unordered list tag");
+  assertIncludes(html, "<li>one</li>", "ul item one");
+  assertIncludes(html, "<li>two</li>", "ul item two");
+  assertIncludes(html, "<li>three</li>", "ul item three");
+}
+
+// Ordered list
+{
+  const html = discordMarkdownToHtml("1. first\n2. second");
+  assertIncludes(html, "<ol", "ordered list tag");
+  assertIncludes(html, "<li>first</li>", "ol first");
+  assertIncludes(html, "<li>second</li>", "ol second");
+}
+
+// Nested list by indent
+{
+  const html = discordMarkdownToHtml("- parent\n  - child");
+  assertIncludes(html, "<ul", "nested list outer");
+  assertIncludes(html, "parent", "parent item");
+  assertIncludes(html, "child", "child item");
+  assert(
+    (html.match(/<ul/g) || []).length >= 2,
+    "nested list has inner ul"
+  );
+}
+
+// Heading must have space after #
+{
+  const html = discordMarkdownToHtml("#notheading");
+  assertNotIncludes(html, "discord-h1", "no space after # is not heading");
+}
+
+// Mid-line # is not a heading
+{
+  const html = discordMarkdownToHtml("say # not heading");
+  assertNotIncludes(html, "discord-h1", "mid-line hash not heading");
+}
+
+// Code with HTML is escaped (no raw script tags from body)
+{
+  const html = discordMarkdownToHtml("```\n<script>x</script>\n```");
+  assertNotIncludes(html, "<script>", "script tag escaped in code");
+  assertIncludes(html, "&lt;script&gt;", "script entities in code");
 }
 
 console.log(`\n${passed} passed, ${failed} failed`);

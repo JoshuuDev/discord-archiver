@@ -1,6 +1,11 @@
 "use client";
 
 import { discordMarkdownToHtml, type DiscordMarkdownOptions } from "@/lib/discordMarkdown";
+import {
+  isDirectVideoUrl,
+  parseProviderVideoUrl,
+  providerEmbedSrc,
+} from "@/lib/videoEmbed";
 import { LazyImage } from "./LazyImage";
 
 export interface DiscordEmbed {
@@ -21,7 +26,13 @@ export interface DiscordEmbed {
   } | null;
   fields?: { name: string; value: string; inline?: boolean }[] | null;
   provider?: { name?: string; url?: string } | null;
-  video?: { url?: string; width?: number; height?: number } | null;
+  video?: {
+    url?: string;
+    proxy_url?: string;
+    proxyURL?: string;
+    width?: number;
+    height?: number;
+  } | null;
 }
 
 interface Props {
@@ -46,12 +57,123 @@ function md(html: string | null | undefined, opts?: DiscordMarkdownOptions) {
   );
 }
 
+function resolveVideoSrc(embed: DiscordEmbed): string | null {
+  const v = embed.video;
+  if (!v) return null;
+  const candidates = [v.proxy_url, v.proxyURL, v.url].filter(
+    (u): u is string => Boolean(u)
+  );
+  for (const c of candidates) {
+    if (isDirectVideoUrl(c)) return c;
+  }
+  // Some Discord gifv / video embeds use proxy without a clear extension
+  return candidates[0] || null;
+}
+
+function InlineVideoPlayer({ embed }: { embed: DiscordEmbed }) {
+  // Prefer known provider iframes (YouTube / Vimeo) from page or video URL
+  const provider =
+    parseProviderVideoUrl(embed.url) ||
+    parseProviderVideoUrl(embed.video?.url) ||
+    parseProviderVideoUrl(embed.video?.proxy_url) ||
+    parseProviderVideoUrl(embed.video?.proxyURL);
+
+  if (provider) {
+    const src = providerEmbedSrc(provider);
+    const w = embed.video?.width ?? 400;
+    const h = embed.video?.height ?? 225;
+    return (
+      <div className="discord-embed-video">
+        <iframe
+          src={src}
+          title={embed.title || "Video"}
+          width={w}
+          height={h}
+          allow="accelerometer; autoplay; clipboard-write; encrypted-media; gyroscope; picture-in-picture; web-share"
+          allowFullScreen
+          loading="lazy"
+          referrerPolicy="strict-origin-when-cross-origin"
+          style={{
+            aspectRatio: w && h ? `${w} / ${h}` : "16 / 9",
+            maxHeight: 320,
+          }}
+        />
+      </div>
+    );
+  }
+
+  const direct = resolveVideoSrc(embed);
+  if (direct && (isDirectVideoUrl(direct) || embed.type === "gifv" || embed.type === "video")) {
+    const w = embed.video?.width;
+    const h = embed.video?.height;
+    return (
+      <div className="discord-embed-video">
+        <video
+          src={direct}
+          controls
+          playsInline
+          preload="metadata"
+          width={w ?? undefined}
+          height={h ?? undefined}
+          style={{
+            maxHeight: 320,
+            width: "100%",
+            aspectRatio: w && h ? `${w} / ${h}` : undefined,
+          }}
+        />
+      </div>
+    );
+  }
+
+  // Last resort: external link (no playable source)
+  if (embed.video?.url || embed.url) {
+    const href = embed.video?.url || embed.url!;
+    return (
+      <div className="discord-embed-image mt-2">
+        <a
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-[#00a8fc] text-sm"
+        >
+          Open video
+        </a>
+      </div>
+    );
+  }
+
+  return null;
+}
+
 export function EmbedCard({ embed, mdOpts, skipImageUrls }: Props) {
   const imageUrl = embed.image?.url;
-  const showImage = imageUrl && !skipImageUrls?.has(imageUrl);
   const thumbUrl = embed.thumbnail?.url;
   const authorIcon = embed.author?.icon_url || embed.author?.iconURL;
   const footerIcon = embed.footer?.icon_url || embed.footer?.iconURL;
+
+  const provider =
+    parseProviderVideoUrl(embed.url) ||
+    parseProviderVideoUrl(embed.video?.url) ||
+    parseProviderVideoUrl(embed.video?.proxy_url) ||
+    parseProviderVideoUrl(embed.video?.proxyURL);
+
+  const directVideo = resolveVideoSrc(embed);
+  const canPlayInline = Boolean(
+    provider ||
+      (directVideo &&
+        (isDirectVideoUrl(directVideo) ||
+          embed.type === "gifv" ||
+          embed.type === "video"))
+  );
+  const hasVideoField = Boolean(
+    embed.video?.url || embed.video?.proxy_url || embed.video?.proxyURL || provider
+  );
+
+  // When an inline player is available, skip duplicate still images / thumbs
+  const showImage =
+    Boolean(imageUrl) &&
+    !skipImageUrls?.has(imageUrl!) &&
+    !canPlayInline;
 
   // Pure image/gif embeds (Tenor etc.) still show useful provider + image
   const hasText =
@@ -61,9 +183,11 @@ export function EmbedCard({ embed, mdOpts, skipImageUrls }: Props) {
     (embed.fields && embed.fields.length > 0) ||
     embed.footer?.text;
 
-  if (!hasText && !showImage && !thumbUrl && !embed.video?.url) {
+  if (!hasText && !showImage && !thumbUrl && !hasVideoField) {
     return null;
   }
+
+  const showThumb = Boolean(thumbUrl) && !showImage && !canPlayInline;
 
   return (
     <div className="discord-embed" style={{ borderLeftColor: colorCss(embed.color) }}>
@@ -125,18 +249,7 @@ export function EmbedCard({ embed, mdOpts, skipImageUrls }: Props) {
             />
           </div>
         )}
-        {embed.video?.url && !showImage && (
-          <div className="discord-embed-image mt-2">
-            <a
-              href={embed.video.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="text-[#00a8fc] text-sm"
-            >
-              Open video / GIF
-            </a>
-          </div>
-        )}
+        {hasVideoField && <InlineVideoPlayer embed={embed} />}
         {(embed.footer?.text || embed.timestamp) && (
           <div className="discord-embed-footer">
             {footerIcon && (
@@ -157,7 +270,7 @@ export function EmbedCard({ embed, mdOpts, skipImageUrls }: Props) {
           </div>
         )}
       </div>
-      {thumbUrl && !showImage && (
+      {showThumb && thumbUrl && (
         <div className="discord-embed-thumb">
           <LazyImage
             src={thumbUrl}

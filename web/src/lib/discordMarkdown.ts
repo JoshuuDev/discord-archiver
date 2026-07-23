@@ -1,9 +1,12 @@
 /**
  * Discord-flavored markdown → safe HTML.
  *
- * Order: protect code → structural (quotes) → inline marks with careful underscore rules.
+ * Order: protect code → structural (quotes, headings, lists) → inline marks
+ * with careful underscore rules.
  * Spacing-only `_` / `_ _` lines render as blank lines (Discord blank-line hack).
  */
+
+import { codeBlockClasses, highlightCode } from "./codeHighlight";
 
 export interface DiscordMarkdownOptions {
   /** Map of custom emoji id → preferred image URL (MinIO or CDN) */
@@ -164,9 +167,6 @@ function renderInline(text: string, opts: DiscordMarkdownOptions): string {
   // Escape remaining HTML
   s = escapeHtml(s);
 
-  // Restore protected tokens temporarily as unique markers that won't be mangled
-  // (placeholders may contain HTML; put them back after marks)
-
   // Masked links [text](url) — text already escaped
   s = s.replace(
     /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
@@ -201,9 +201,7 @@ function renderInline(text: string, opts: DiscordMarkdownOptions): string {
   s = s.replace(/(?<!\*)\*(?!\*)(.+?)(?<!\*)\*(?!\*)/g, "<em>$1</em>");
 
   // Italic _text_ — careful: require non-space boundaries and avoid spacing underscores
-  // Match _word_ or _phrase with spaces_ but not lone _ or _ _
   s = s.replace(/(?<![a-zA-Z0-9_])_([^_\n]+?)_(?![a-zA-Z0-9_])/g, (match, inner: string) => {
-    // Reject pure whitespace / underscore-ish spacing content
     if (!inner.trim() || /^[\s_]+$/.test(inner)) return match;
     return `<em>${inner}</em>`;
   });
@@ -220,19 +218,12 @@ function renderInline(text: string, opts: DiscordMarkdownOptions): string {
  * Discord/CommonMark: an optional language id lives on the opening fence line only
  * (after ``` until the newline). It is NOT part of the code body.
  *
- * Bug we hit: optional `\n?` after the lang capture let the first word of the body
- * (e.g. "Connection") be eaten as a fake language when the fence was written as
- * ```Connection or ```Connection``` — then we never rendered the lang label, so the
- * word vanished.
- *
  * Rules here:
  * - Multiline: ```lang?\n...body...\n```  (newline required after optional lang)
  * - Single-line: ```...body...``` with no internal newline → entire middle is body
  */
 function splitFencedCode(text: string): { type: "code" | "text"; value: string; lang?: string }[] {
   const parts: { type: "code" | "text"; value: string; lang?: string }[] = [];
-  // Multiline fences first (lang only if on the same line as ``` and before \n)
-  // Lang: short token only (letters/digits/_+/-), not prose
   const multiRe = /```([a-zA-Z0-9_+-]{0,32})\n([\s\S]*?)```/g;
   const singleRe = /```([^\n`]*?)```/g;
 
@@ -252,12 +243,10 @@ function splitFencedCode(text: string): { type: "code" | "text"; value: string; 
   while ((m = singleRe.exec(text)) !== null) {
     const start = m.index;
     const end = m.index + m[0].length;
-    // Skip if already covered by a multiline match
     if (hits.some((h) => start < h.end && end > h.start)) continue;
     hits.push({
       start,
       end,
-      // Single-line: do NOT treat leading word as language — it's the code
       value: m[1],
     });
   }
@@ -266,7 +255,7 @@ function splitFencedCode(text: string): { type: "code" | "text"; value: string; 
 
   let last = 0;
   for (const h of hits) {
-    if (h.start < last) continue; // overlap safety
+    if (h.start < last) continue;
     if (h.start > last) {
       parts.push({ type: "text", value: text.slice(last, h.start) });
     }
@@ -282,22 +271,102 @@ function splitFencedCode(text: string): { type: "code" | "text"; value: string; 
   return parts;
 }
 
+function renderCodeBlock(value: string, lang?: string): string {
+  const inner = highlightCode(value, lang);
+  const classes = codeBlockClasses(lang);
+  return `<pre class="discord-codeblock"><code class="${classes}">${inner}</code></pre>`;
+}
+
 function renderBlock(text: string, opts: DiscordMarkdownOptions): string {
   const parts = splitFencedCode(text);
 
   return parts
     .map((p) => {
       if (p.type === "code") {
-        // Show fence language when present (Discord puts it on the opening ``` line;
-        // it is not in the body, but clients often surface it — we were dropping it).
-        const langLabel = p.lang
-          ? `<div class="discord-codeblock-lang">${escapeHtml(p.lang)}</div>`
-          : "";
-        return `<pre class="discord-codeblock">${langLabel}<code>${escapeHtml(p.value)}</code></pre>`;
+        return renderCodeBlock(p.value, p.lang);
       }
       return renderTextBlock(p.value, opts);
     })
     .join("");
+}
+
+const HEADING_RE = /^(#{1,3})\s+(.+)$/;
+const SUBTEXT_RE = /^-#\s+(.*)$/;
+const UL_ITEM_RE = /^(\s*)([-*])\s+(.+)$/;
+const OL_ITEM_RE = /^(\s*)(\d+)\.\s+(.+)$/;
+
+type ListItem = { indent: number; content: string; ordered: boolean; start?: number };
+
+function parseListItem(line: string): ListItem | null {
+  const ul = UL_ITEM_RE.exec(line);
+  if (ul) {
+    return { indent: ul[1].length, content: ul[3], ordered: false };
+  }
+  const ol = OL_ITEM_RE.exec(line);
+  if (ol) {
+    return {
+      indent: ol[1].length,
+      content: ol[3],
+      ordered: true,
+      start: Number(ol[2]),
+    };
+  }
+  return null;
+}
+
+/** Build nested ul/ol from consecutive list items (indent depth). */
+function renderListItems(items: ListItem[], opts: DiscordMarkdownOptions): string {
+  if (items.length === 0) return "";
+
+  type Node = { item: ListItem; children: Node[] };
+  const roots: Node[] = [];
+  const stack: { indent: number; node: Node }[] = [];
+
+  for (const item of items) {
+    const node: Node = { item, children: [] };
+    while (stack.length && stack[stack.length - 1].indent >= item.indent) {
+      stack.pop();
+    }
+    if (stack.length === 0) {
+      roots.push(node);
+    } else {
+      stack[stack.length - 1].node.children.push(node);
+    }
+    stack.push({ indent: item.indent, node });
+  }
+
+  function renderNodes(nodes: Node[]): string {
+    if (nodes.length === 0) return "";
+    const ordered = nodes[0].item.ordered;
+    const tag = ordered ? "ol" : "ul";
+    const startAttr =
+      ordered && nodes[0].item.start != null && nodes[0].item.start !== 1
+        ? ` start="${nodes[0].item.start}"`
+        : "";
+    const body = nodes
+      .map((n) => {
+        const inner = renderInline(n.item.content, opts);
+        const nested = renderNodes(n.children);
+        return `<li>${inner}${nested}</li>`;
+      })
+      .join("");
+    return `<${tag} class="discord-list"${startAttr}>${body}</${tag}>`;
+  }
+
+  return renderNodes(roots);
+}
+
+function isBlockHtml(chunk: string): boolean {
+  return (
+    chunk.startsWith("<blockquote") ||
+    chunk.startsWith("<pre") ||
+    chunk.startsWith("<h1") ||
+    chunk.startsWith("<h2") ||
+    chunk.startsWith("<h3") ||
+    chunk.startsWith("<ul") ||
+    chunk.startsWith("<ol") ||
+    chunk.startsWith('<div class="discord-subtext"')
+  );
 }
 
 function renderTextBlock(text: string, opts: DiscordMarkdownOptions): string {
@@ -315,6 +384,41 @@ function renderTextBlock(text: string, opts: DiscordMarkdownOptions): string {
         `<blockquote class="discord-quote">${renderInline(body, opts).replace(/\n/g, "<br/>")}</blockquote>`
       );
       break;
+    }
+
+    // Headings # ## ###
+    const heading = HEADING_RE.exec(line);
+    if (heading) {
+      const level = heading[1].length;
+      out.push(
+        `<h${level} class="discord-h${level}">${renderInline(heading[2], opts)}</h${level}>`
+      );
+      i++;
+      continue;
+    }
+
+    // Subtext -#
+    const sub = SUBTEXT_RE.exec(line);
+    if (sub) {
+      out.push(
+        `<div class="discord-subtext">${renderInline(sub[1], opts)}</div>`
+      );
+      i++;
+      continue;
+    }
+
+    // Lists (unordered / ordered, including consecutive + nested by indent)
+    const firstList = parseListItem(line);
+    if (firstList) {
+      const items: ListItem[] = [];
+      while (i < lines.length) {
+        const item = parseListItem(lines[i]);
+        if (!item) break;
+        items.push(item);
+        i++;
+      }
+      out.push(renderListItems(items, opts));
+      continue;
     }
 
     // Single-line quotes >
@@ -337,7 +441,6 @@ function renderTextBlock(text: string, opts: DiscordMarkdownOptions): string {
     }
 
     // Spacing underscore lines (`_`, `_ _`, etc.) → empty line like Discord
-    // (underscores are markdown hacks and should not be visible)
     if (isSpacingUnderscoreLine(line)) {
       out.push(`<span class="discord-blank-line" aria-hidden="true">\u00a0</span>`);
     } else {
@@ -346,8 +449,7 @@ function renderTextBlock(text: string, opts: DiscordMarkdownOptions): string {
     i++;
   }
 
-  // Join lines with <br/>, but blockquotes/pre are already block-level
-  // Rebuild carefully: consecutive non-block strings join with br
+  // Join lines with <br/>, but block-level elements stay intact
   const result: string[] = [];
   let run: string[] = [];
   const flush = () => {
@@ -357,7 +459,7 @@ function renderTextBlock(text: string, opts: DiscordMarkdownOptions): string {
     }
   };
   for (const chunk of out) {
-    if (chunk.startsWith("<blockquote") || chunk.startsWith("<pre")) {
+    if (isBlockHtml(chunk)) {
       flush();
       result.push(chunk);
     } else {

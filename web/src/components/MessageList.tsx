@@ -19,6 +19,7 @@ import { COPY } from "@/lib/copy";
 import { EmbedCard, type DiscordEmbed } from "./EmbedCard";
 import { LazyImage } from "./LazyImage";
 import { getGifMediaFromEmbed, isGifProviderEmbed } from "@/lib/gifEmbeds";
+import { isVideoAttachment } from "@/lib/videoEmbed";
 import {
   MessageContextMenu,
   type ContextMenuItem,
@@ -445,7 +446,13 @@ export function MessageList({
         const skipImageUrls = new Set(attUrls);
 
         const imageAtts = msg.attachments.filter((a) => a.isImage);
-        const fileAtts = msg.attachments.filter((a) => !a.isImage);
+        const videoAtts = msg.attachments.filter(
+          (a) => !a.isImage && isVideoAttachment(a.contentType, a.filename)
+        );
+        const fileAtts = msg.attachments.filter(
+          (a) =>
+            !a.isImage && !isVideoAttachment(a.contentType, a.filename)
+        );
 
         const isSelected = selectedIds.has(msg.id);
 
@@ -589,6 +596,27 @@ export function MessageList({
                 </div>
               )}
 
+              {videoAtts.length > 0 && (
+                <div className="mt-1 flex flex-wrap gap-2">
+                  {videoAtts.map((att) => (
+                    <video
+                      key={att.id}
+                      src={att.url}
+                      controls
+                      playsInline
+                      preload="metadata"
+                      className="discord-inline-video"
+                      width={att.width ?? undefined}
+                      height={att.height ?? undefined}
+                    >
+                      <a href={att.url} target="_blank" rel="noopener noreferrer">
+                        {att.filename}
+                      </a>
+                    </video>
+                  ))}
+                </div>
+              )}
+
               {fileAtts.length > 0 && (
                 <div className="mt-1 flex flex-wrap gap-2">
                   {fileAtts.map((att) => (
@@ -693,6 +721,28 @@ export function MessageList({
                           href={a.url}
                           maxHeight={240}
                         />
+                      ))}
+                    {snap.attachments
+                      ?.filter(
+                        (a) =>
+                          !(a.contentType || "").startsWith("image/") &&
+                          isVideoAttachment(a.contentType, a.name)
+                      )
+                      .map((a) => (
+                        <video
+                          key={a.id}
+                          src={a.url}
+                          controls
+                          playsInline
+                          preload="metadata"
+                          className="discord-inline-video"
+                          width={a.width ?? undefined}
+                          height={a.height ?? undefined}
+                        >
+                          <a href={a.url} target="_blank" rel="noopener noreferrer">
+                            {a.name || "video"}
+                          </a>
+                        </video>
                       ))}
                     {snap.embeds?.map((e, j) => {
                       if (isGifProviderEmbed(e)) {
