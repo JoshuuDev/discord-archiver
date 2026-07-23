@@ -18,6 +18,11 @@ export interface UserSettings {
   sectionSidebarHidden?: boolean;
   /** Show language labels on fenced code blocks (prior Discord chrome behavior) */
   showCodeLanguageLabels?: boolean;
+  /**
+   * Developer options: Discord message/profile copy actions in context menus
+   * (go to Discord, copy link/IDs, copy profile image). Off by default.
+   */
+  developerOptions?: boolean;
   /** Color theme */
   theme?: ThemeId;
   /**
@@ -37,6 +42,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   showSectionMessageCounts: true,
   sectionSidebarHidden: false,
   showCodeLanguageLabels: false,
+  developerOptions: false,
   theme: "default",
   layout: "default",
   presetSort: "alpha",

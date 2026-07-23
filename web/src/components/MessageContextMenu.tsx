@@ -65,10 +65,21 @@ export function MessageContextMenu({ x, y, items, onClose }: Props) {
           type="button"
           role="menuitem"
           disabled={item.disabled}
-          onClick={() => {
+          onMouseDown={(e) => {
+            // Keep focus/gesture for clipboard; avoid document mousedown race
+            e.preventDefault();
+            e.stopPropagation();
+          }}
+          onClick={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
             if (item.disabled) return;
-            item.onSelect();
-            onClose();
+            // Run select first while still in the click gesture
+            try {
+              item.onSelect();
+            } finally {
+              onClose();
+            }
           }}
           className={cn(
             "w-full text-left px-3 py-1.5 transition-colors",

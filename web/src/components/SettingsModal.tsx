@@ -256,6 +256,31 @@ export function SettingsModal({ open, onClose }: Props) {
                     </span>
                   </span>
                 </label>
+
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={Boolean(settings.developerOptions)}
+                    disabled={saving}
+                    onChange={(e) =>
+                      void save({
+                        ...settings,
+                        developerOptions: e.target.checked,
+                      })
+                    }
+                  />
+                  <span>
+                    <span className="text-sm text-heading block">
+                      Developer options
+                    </span>
+                    <span className="text-xs text-[var(--discord-muted)]">
+                      Show advanced message menu actions: go to message on
+                      Discord, copy Discord link / message ID, and copy profile
+                      image, image link, and user ID. Off by default.
+                    </span>
+                  </span>
+                </label>
               </div>
             )}
 

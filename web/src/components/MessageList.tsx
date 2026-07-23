@@ -29,6 +29,7 @@ import {
   saveSharedSectionScroll,
 } from "@/lib/scrollPosition";
 import { discordMessageUrl } from "@/lib/searchQuery";
+import { copyImageOrUrl, copyTextToClipboard } from "@/lib/clipboard";
 import { canAccessAdmin } from "@/lib/roles";
 import type { AppRole } from "@prisma/client";
 import { EmbedCard, type DiscordEmbed } from "./EmbedCard";
@@ -336,36 +337,27 @@ export function MessageList({
   }, [router, sectionId]);
 
   async function copyText(label: string, value: string) {
-    try {
-      await navigator.clipboard.writeText(value);
-      toast(`${label} copied`, "success");
-    } catch {
-      toast(`Could not copy ${label}`, "error");
+    if (!value) {
+      toast(`Nothing to copy for ${label}`, "error");
+      return;
     }
+    const ok = await copyTextToClipboard(value);
+    if (ok) toast(`${label} copied`, "success");
+    else toast(`Could not copy ${label}`, "error");
   }
 
   async function copyProfileImage(url: string) {
-    try {
-      const res = await fetch(url);
-      const blob = await res.blob();
-      if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
-        await navigator.clipboard.write([
-          new ClipboardItem({ [blob.type || "image/png"]: blob }),
-        ]);
-        toast("Profile image copied", "success");
-        return;
-      }
-      await navigator.clipboard.writeText(url);
-      toast("Profile image link copied", "success");
-    } catch {
-      try {
-        await navigator.clipboard.writeText(url);
-        toast("Profile image link copied", "success");
-      } catch {
-        toast("Could not copy profile image", "error");
-      }
+    if (!url) {
+      toast("No profile image URL", "error");
+      return;
     }
+    const result = await copyImageOrUrl(url);
+    if (result === "image") toast("Profile image copied", "success");
+    else if (result === "url") toast("Profile image link copied", "success");
+    else toast("Could not copy profile image", "error");
   }
+
+  const developerOptions = Boolean(settings.developerOptions);
 
   const loadMore = useCallback(async () => {
     if (!hasMore || !nextCursor || loadingRef.current) return;
@@ -433,26 +425,81 @@ export function MessageList({
 
   const profileMenuItems = useCallback(
     (msg: MessageDto): ContextMenuItem[] => {
+      if (!developerOptions) return [];
       return [
         {
           id: "copy-profile-image",
           label: "Copy profile image",
-          onSelect: () => void copyProfileImage(msg.authorAvatar),
+          onSelect: () => {
+            void copyProfileImage(msg.authorAvatar);
+          },
         },
         {
           id: "copy-profile-link",
           label: "Copy link to image",
-          onSelect: () => void copyText("Image link", msg.authorAvatar),
+          onSelect: () => {
+            void copyText("Image link", msg.authorAvatar);
+          },
         },
         {
           id: "copy-user-id",
           label: "Copy user ID",
-          onSelect: () => void copyText("User ID", msg.authorId),
+          onSelect: () => {
+            void copyText("User ID", msg.authorId);
+          },
         },
       ];
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [toast]
+    [toast, developerOptions]
+  );
+
+  const developerMenuItems = useCallback(
+    (msg: MessageDto): ContextMenuItem[] => {
+      if (!developerOptions) return [];
+      const channelId = msg.channelId || "";
+      const items: ContextMenuItem[] = [
+        {
+          id: "goto-discord",
+          label: "Go to message on Discord",
+          disabled: !channelId || !msg.id,
+          onSelect: () => {
+            if (!channelId || !msg.id) {
+              toast("Missing channel or message id", "error");
+              return;
+            }
+            const url = discordMessageUrl(msg.guildId, channelId, msg.id);
+            window.open(url, "_blank", "noopener,noreferrer");
+          },
+        },
+        {
+          id: "copy-discord-link",
+          label: "Copy Discord link",
+          disabled: !channelId || !msg.id,
+          onSelect: () => {
+            if (!channelId || !msg.id) {
+              toast("Missing channel or message id", "error");
+              return;
+            }
+            void copyText(
+              "Discord link",
+              discordMessageUrl(msg.guildId, channelId, msg.id)
+            );
+          },
+        },
+        {
+          id: "copy-message-id",
+          label: "Copy message ID",
+          onSelect: () => {
+            void copyText("Message ID", msg.id);
+          },
+        },
+        ...profileMenuItems(msg),
+      ];
+      return items;
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [developerOptions, profileMenuItems, toast]
   );
 
   const menuItemsFor = useCallback(
@@ -461,31 +508,7 @@ export function MessageList({
         return profileMenuItems(msg);
       }
 
-      const items: ContextMenuItem[] = [
-        {
-          id: "goto-discord",
-          label: "Go to message on Discord",
-          onSelect: () => {
-            const url = discordMessageUrl(msg.guildId, msg.channelId, msg.id);
-            window.open(url, "_blank", "noopener,noreferrer");
-          },
-        },
-        {
-          id: "copy-discord-link",
-          label: "Copy Discord link",
-          onSelect: () =>
-            void copyText(
-              "Discord link",
-              discordMessageUrl(msg.guildId, msg.channelId, msg.id)
-            ),
-        },
-        {
-          id: "copy-message-id",
-          label: "Copy message ID",
-          onSelect: () => void copyText("Message ID", msg.id),
-        },
-        ...profileMenuItems(msg),
-      ];
+      const items: ContextMenuItem[] = [...developerMenuItems(msg)];
 
       if (isEdit) {
         items.push(
@@ -603,8 +626,19 @@ export function MessageList({
 
       return items;
     },
-    [sv, toast, reload, isEdit, isAdmin, sectionId, profileMenuItems]
+    [
+      sv,
+      toast,
+      reload,
+      isEdit,
+      isAdmin,
+      sectionId,
+      profileMenuItems,
+      developerMenuItems,
+    ]
   );
+
+  const messageHasMenu = developerOptions || isEdit;
 
   const handleMessageClick = useCallback(
     (msg: MessageDto) => {
@@ -740,10 +774,14 @@ export function MessageList({
                 "bg-[rgba(88,101,242,0.25)] ring-1 ring-[var(--discord-accent)]",
               msg.isHidden && isAdmin && "opacity-60 outline outline-1 outline-amber-500/40"
             )}
-            onContextMenu={(e) => {
-              e.preventDefault();
-              openMenu(e, msg, "message");
-            }}
+            onContextMenu={
+              messageHasMenu
+                ? (e) => {
+                    e.preventDefault();
+                    openMenu(e, msg, "message");
+                  }
+                : undefined
+            }
             onClick={
               splitActive
                 ? () => handleMessageClick(msg)
@@ -754,41 +792,53 @@ export function MessageList({
                 ? () => handleMessageHover(msg)
                 : undefined
             }
-            onTouchStart={(e) => {
-              const t = e.touches[0];
-              if (!t) return;
-              longPressTimer.current = window.setTimeout(() => {
-                openMenu({ clientX: t.clientX, clientY: t.clientY }, msg, "message");
-              }, 500);
-            }}
-            onTouchEnd={() => {
-              if (longPressTimer.current)
-                window.clearTimeout(longPressTimer.current);
-            }}
-            onTouchMove={() => {
-              if (longPressTimer.current)
-                window.clearTimeout(longPressTimer.current);
-            }}
+            onTouchStart={
+              messageHasMenu
+                ? (e) => {
+                    const t = e.touches[0];
+                    if (!t) return;
+                    longPressTimer.current = window.setTimeout(() => {
+                      openMenu(
+                        { clientX: t.clientX, clientY: t.clientY },
+                        msg,
+                        "message"
+                      );
+                    }, 500);
+                  }
+                : undefined
+            }
+            onTouchEnd={
+              messageHasMenu
+                ? () => {
+                    if (longPressTimer.current)
+                      window.clearTimeout(longPressTimer.current);
+                  }
+                : undefined
+            }
+            onTouchMove={
+              messageHasMenu
+                ? () => {
+                    if (longPressTimer.current)
+                      window.clearTimeout(longPressTimer.current);
+                  }
+                : undefined
+            }
           >
             {showHeader ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={msg.authorAvatar}
                 alt=""
-                className="w-8 h-8 sm:w-10 sm:h-10 rounded-full flex-shrink-0 mt-0.5 object-cover cursor-pointer"
-                onContextMenu={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  openMenu(e, msg, "profile");
-                }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  openMenu(
-                    { clientX: e.clientX, clientY: e.clientY },
-                    msg,
-                    "profile"
-                  );
-                }}
+                className="w-8 h-8 sm:w-10 sm:h-10 rounded-full flex-shrink-0 mt-0.5 object-cover cursor-default"
+                onContextMenu={
+                  developerOptions
+                    ? (e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        openMenu(e, msg, "profile");
+                      }
+                    : undefined
+                }
               />
             ) : (
               <div className="w-8 sm:w-10 flex-shrink-0 flex justify-center pt-0.5">
@@ -827,20 +877,16 @@ export function MessageList({
               {showHeader && (
                 <div className="flex items-baseline gap-2 mb-0.5 min-w-0">
                   <span
-                    className="font-medium text-heading hover:underline cursor-pointer truncate min-w-0"
-                    onContextMenu={(e) => {
-                      e.preventDefault();
-                      e.stopPropagation();
-                      openMenu(e, msg, "profile");
-                    }}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      openMenu(
-                        { clientX: e.clientX, clientY: e.clientY },
-                        msg,
-                        "profile"
-                      );
-                    }}
+                    className="font-medium text-heading truncate min-w-0 cursor-default"
+                    onContextMenu={
+                      developerOptions
+                        ? (e) => {
+                            e.preventDefault();
+                            e.stopPropagation();
+                            openMenu(e, msg, "profile");
+                          }
+                        : undefined
+                    }
                   >
                     {msg.authorName}
                     {msg.authorBot && (
@@ -1093,7 +1139,7 @@ export function MessageList({
               )}
             </div>
 
-            {!splitActive && (
+            {!splitActive && messageHasMenu && (
               <button
                 type="button"
                 aria-label="Message actions"
@@ -1131,14 +1177,15 @@ export function MessageList({
       </div>
     </div>
 
-    {menu && (
-      <MessageContextMenu
-        x={menu.x}
-        y={menu.y}
-        items={menuItemsFor(menu.message, menu.kind)}
-        onClose={() => setMenu(null)}
-      />
-    )}
+    {menu &&
+      menuItemsFor(menu.message, menu.kind).length > 0 && (
+        <MessageContextMenu
+          x={menu.x}
+          y={menu.y}
+          items={menuItemsFor(menu.message, menu.kind)}
+          onClose={() => setMenu(null)}
+        />
+      )}
 
     <ImageInspect image={inspectImage} onClose={() => setInspectImage(null)} />
 

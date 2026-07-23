@@ -22,7 +22,7 @@ const FAQ_ITEMS: { title: string; body: string }[] = [
   },
   {
     title: "Message menus",
-    body: "Right-click a message (or use ⋯) for Discord link/ID actions. Right-click a profile picture or name for profile image/ID actions. Admins in Editor Mode can also hide or edit message content.",
+    body: "In Editor Mode, right-click a message (or use ⋯) for character tools. Turn on Settings → Developer options for Discord link/ID and profile copy actions (hidden by default). Admins can also hide or edit message content.",
   },
   {
     title: "Images",
