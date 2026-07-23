@@ -7,6 +7,7 @@ import {
   filterAndSortMessages,
   sortSearchResults,
   discordMessageUrl,
+  resolveMessageCharacterPreset,
   type SearchableMessage,
 } from "./searchQuery";
 
@@ -154,6 +155,65 @@ const other: SearchableMessage = {
     "https://discord.com/channels/g1/c1/m1",
     "discord message url"
   );
+}
+
+console.log("resolveMessageCharacterPreset (split wins over speaker)");
+
+{
+  const speakers = [
+    {
+      discordUserId: "u1",
+      sectionId: "sec1",
+      characterPresetId: "speaker-preset",
+      characterPresetName: "SpeakerNick",
+    },
+  ];
+  const splits = [
+    {
+      sectionId: "sec1",
+      discordUserId: "u1",
+      startMessageId: "100",
+      endMessageId: "200",
+      characterPresetId: "split-preset",
+      characterPresetName: "SplitWizard",
+    },
+  ];
+
+  const inRange = resolveMessageCharacterPreset({
+    messageId: "150",
+    authorId: "u1",
+    sectionId: "sec1",
+    splits,
+    speakers,
+  });
+  assertEqual(inRange?.characterPresetId, "split-preset", "split preset in range");
+  assertEqual(inRange?.characterPresetName, "SplitWizard", "split preset name");
+
+  const outOfRange = resolveMessageCharacterPreset({
+    messageId: "50",
+    authorId: "u1",
+    sectionId: "sec1",
+    splits,
+    speakers,
+  });
+  assertEqual(
+    outOfRange?.characterPresetId,
+    "speaker-preset",
+    "speaker fallback outside split"
+  );
+
+  const q = parseSearchQuery("character:SplitWizard");
+  const msg: SearchableMessage = {
+    id: "150",
+    content: "hi",
+    createdAt: new Date(),
+    authorId: "u1",
+    authorUsername: "alice",
+    channelId: "c1",
+    characterPresetId: inRange!.characterPresetId,
+    characterPresetName: inRange!.characterPresetName,
+  };
+  assert(messageMatchesQuery(msg, q), "character: matches split-applied preset");
 }
 
 console.log(`\nsearchQuery: ${passed} passed, ${failed} failed`);

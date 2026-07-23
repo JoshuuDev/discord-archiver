@@ -325,7 +325,7 @@ export function ReaderShell({
               onClick={() => toggleSidebarHidden(false)}
               title="Show section sidebar"
               aria-label="Show section sidebar"
-              className="hidden md:inline-flex absolute left-3 top-2.5 z-20 items-center justify-center w-9 h-9 rounded-md bg-[var(--discord-sidebar)] border border-black/30 text-[var(--discord-muted)] hover:text-white hover:bg-[var(--discord-hover)] shadow-md chrome-focus"
+              className="hidden md:inline-flex absolute left-3 top-2.5 z-20 items-center justify-center w-9 h-9 rounded-md bg-[var(--discord-sidebar)] border border-black/30 text-[var(--discord-muted)] hover:text-heading hover:bg-[var(--discord-hover)] shadow-md chrome-focus"
             >
               <PanelLeft className="w-4 h-4" />
             </button>

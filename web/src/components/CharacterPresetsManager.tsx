@@ -254,7 +254,7 @@ export function CharacterPresetsManager({
       >
         <div className="flex items-center justify-between gap-2">
           <div className="flex items-center gap-2 min-w-0">
-            <h2 className="font-medium text-white">
+            <h2 className="font-medium text-heading">
               {editingId ? "Edit preset" : "Create preset"}
             </h2>
             {isUser && (
@@ -272,7 +272,7 @@ export function CharacterPresetsManager({
             <button
               type="button"
               onClick={startCreate}
-              className="text-xs text-[var(--discord-muted)] hover:text-white"
+              className="text-xs text-[var(--discord-muted)] hover:text-heading"
             >
               Cancel edit
             </button>
@@ -372,7 +372,7 @@ export function CharacterPresetsManager({
             onChange={(e) =>
               setListSort(e.target.value as "alpha" | "most_used" | "recent")
             }
-            className="bg-[var(--discord-channel)] border border-[#1e1f22] rounded-md px-2 py-1.5 text-xs text-white"
+            className="bg-[var(--discord-channel)] border border-[#1e1f22] rounded-md px-2 py-1.5 text-xs text-heading"
             aria-label="Sort presets"
           >
             <option value="alpha">A–Z</option>
@@ -412,7 +412,7 @@ export function CharacterPresetsManager({
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-medium text-white truncate">
+                  <div className="text-sm font-medium text-heading truncate">
                     {p.pinned ? "📌 " : ""}
                     {p.name}
                   </div>
@@ -468,7 +468,7 @@ export function CharacterPresetsManager({
           }}
         >
           <div className="w-full max-w-md rounded-t-xl sm:rounded-xl bg-[var(--discord-sidebar)] border border-black/30 shadow-2xl p-5 space-y-4 safe-pb">
-            <h3 className="text-lg font-semibold text-white">
+            <h3 className="text-lg font-semibold text-heading">
               Delete “{deleteTarget.name}”?
             </h3>
             <p className="text-sm text-[var(--discord-muted)]">
@@ -482,7 +482,7 @@ export function CharacterPresetsManager({
                 onChange={(e) => setRevertLinked(e.target.checked)}
                 className="mt-1"
               />
-              <span className="text-sm text-white">
+              <span className="text-sm text-heading">
                 Also revert linked archive edits
                 <span className="block text-xs text-[var(--discord-muted)]">
                   Soft-deletes speaker overrides and character splits still
@@ -494,7 +494,7 @@ export function CharacterPresetsManager({
               <button
                 type="button"
                 onClick={() => setDeleteTarget(null)}
-                className="text-sm text-[var(--discord-muted)] hover:text-white px-3 py-2"
+                className="text-sm text-[var(--discord-muted)] hover:text-heading px-3 py-2"
               >
                 Cancel
               </button>

@@ -105,7 +105,7 @@ export function UserChrome({ className, sectionId, compact }: Props) {
           {showAdminLink && (
             <Link
               href="/admin"
-              className="text-xs font-medium px-2.5 py-1.5 rounded text-[var(--discord-muted)] hover:text-white hover:bg-[var(--discord-hover)]"
+              className="text-xs font-medium px-2.5 py-1.5 rounded text-[var(--discord-muted)] hover:text-heading hover:bg-[var(--discord-hover)]"
             >
               Admin
             </Link>
@@ -115,7 +115,7 @@ export function UserChrome({ className, sectionId, compact }: Props) {
             <>
               <span
                 className={cn(
-                  "text-sm text-white truncate max-w-[140px]",
+                  "text-sm text-heading truncate max-w-[140px]",
                   compact && "max-w-[100px]"
                 )}
                 title={name}
@@ -125,7 +125,7 @@ export function UserChrome({ className, sectionId, compact }: Props) {
               <button
                 type="button"
                 onClick={() => signOut({ callbackUrl: "/" })}
-                className="text-xs text-[var(--discord-muted)] hover:text-white px-2 py-1.5 rounded hover:bg-[var(--discord-hover)]"
+                className="text-xs text-[var(--discord-muted)] hover:text-heading px-2 py-1.5 rounded hover:bg-[var(--discord-hover)]"
               >
                 Sign out
               </button>
@@ -169,7 +169,7 @@ export function UserChrome({ className, sectionId, compact }: Props) {
                 aria-expanded={menuOpen}
                 aria-haspopup="menu"
                 aria-label="Account menu"
-                className="inline-flex items-center justify-center min-w-11 min-h-11 rounded-md text-[var(--discord-muted)] hover:text-white hover:bg-[var(--discord-hover)] chrome-focus"
+                className="inline-flex items-center justify-center min-w-11 min-h-11 rounded-md text-[var(--discord-muted)] hover:text-heading hover:bg-[var(--discord-hover)] chrome-focus"
               >
                 <MoreVertical className="w-5 h-5" aria-hidden />
               </button>
@@ -179,7 +179,7 @@ export function UserChrome({ className, sectionId, compact }: Props) {
                   className="absolute right-0 top-full mt-1 z-50 min-w-[11rem] py-1.5 rounded-lg bg-[#111214] border border-black/40 shadow-xl text-sm"
                 >
                   {signedIn && (
-                    <div className="px-3 py-2 text-white font-medium truncate border-b border-black/20 max-w-[14rem]">
+                    <div className="px-3 py-2 text-heading font-medium truncate border-b border-black/20 max-w-[14rem]">
                       {name}
                     </div>
                   )}
@@ -221,7 +221,7 @@ export function UserChrome({ className, sectionId, compact }: Props) {
                         setMenuOpen(false);
                         void signOut({ callbackUrl: "/" });
                       }}
-                      className="w-full text-left px-3 py-2.5 text-[var(--discord-muted)] hover:text-white hover:bg-[var(--discord-hover)]"
+                      className="w-full text-left px-3 py-2.5 text-[var(--discord-muted)] hover:text-heading hover:bg-[var(--discord-hover)]"
                     >
                       Sign out
                     </button>
@@ -239,7 +239,7 @@ export function UserChrome({ className, sectionId, compact }: Props) {
           onClick={() => setSettingsOpen(true)}
           title={COPY.settings}
           aria-label={COPY.settings}
-          className="inline-flex items-center justify-center min-w-11 min-h-11 md:min-w-0 md:min-h-0 md:p-1.5 rounded-md text-[var(--discord-muted)] hover:text-white hover:bg-[var(--discord-hover)] chrome-focus"
+          className="inline-flex items-center justify-center min-w-11 min-h-11 md:min-w-0 md:min-h-0 md:p-1.5 rounded-md text-[var(--discord-muted)] hover:text-heading hover:bg-[var(--discord-hover)] chrome-focus"
         >
           <Settings className="w-5 h-5 md:w-4 md:h-4" />
         </button>

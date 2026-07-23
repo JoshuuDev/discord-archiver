@@ -139,7 +139,7 @@ export function SectionSidebar({
             <select
               value={chapterId ?? ""}
               onChange={(e) => onChapterChange(e.target.value)}
-              className="w-full appearance-none bg-transparent font-semibold text-white text-sm pr-6 py-2 focus:outline-none cursor-pointer truncate chrome-focus rounded"
+              className="w-full appearance-none bg-transparent font-semibold text-heading text-sm pr-6 py-2 focus:outline-none cursor-pointer truncate chrome-focus rounded"
               title={selectedChapter?.name ?? "Select chapter"}
             >
               {chapters.map((c) => (
@@ -156,7 +156,7 @@ export function SectionSidebar({
             </span>
           </label>
         ) : (
-          <span className="font-semibold text-white truncate px-1 flex-1 min-w-0">
+          <span className="font-semibold text-heading truncate px-1 flex-1 min-w-0">
             Discord Archiver Viewer
           </span>
         )}
@@ -166,7 +166,7 @@ export function SectionSidebar({
             onClick={onHideSidebar}
             title="Hide section sidebar"
             aria-label="Hide section sidebar"
-            className="hidden md:inline-flex flex-shrink-0 items-center justify-center w-9 h-9 ml-1 rounded-md text-[var(--discord-muted)] hover:text-white hover:bg-[var(--discord-hover)] chrome-focus"
+            className="hidden md:inline-flex flex-shrink-0 items-center justify-center w-9 h-9 ml-1 rounded-md text-[var(--discord-muted)] hover:text-heading hover:bg-[var(--discord-hover)] chrome-focus"
           >
             <PanelLeftClose className="w-4 h-4" />
           </button>
@@ -245,7 +245,7 @@ function SectionLink({
       onClick={() => onNavigate?.()}
       className={`flex items-center gap-2 mx-2 px-2 py-2.5 md:py-1.5 min-h-11 md:min-h-0 rounded transition-colors chrome-focus ${
         s.id === activeId
-          ? "bg-[var(--discord-hover)] text-white"
+          ? "bg-[var(--discord-hover)] text-heading"
           : "text-[var(--discord-muted)] hover:bg-[var(--discord-hover)] hover:text-[var(--discord-text)]"
       }`}
     >

@@ -125,7 +125,7 @@ export function ArchiveSearchBar({ sectionId, className }: Props) {
         <button
           type="button"
           onClick={() => setOpen(true)}
-          className="inline-flex items-center justify-center p-2 text-[var(--discord-muted)] hover:text-white flex-shrink-0 chrome-focus rounded-l-md"
+          className="inline-flex items-center justify-center p-2 text-[var(--discord-muted)] hover:text-heading flex-shrink-0 chrome-focus rounded-l-md"
           aria-label="Search archive"
           title="Search archive"
         >
@@ -142,7 +142,7 @@ export function ArchiveSearchBar({ sectionId, className }: Props) {
           onFocus={() => setOpen(true)}
           placeholder="Search…"
           className={cn(
-            "bg-transparent text-sm text-white placeholder:text-[var(--discord-muted)] outline-none min-w-0 flex-1 py-1.5 pr-1",
+            "bg-transparent text-sm text-heading placeholder:text-[var(--discord-muted)] outline-none min-w-0 flex-1 py-1.5 pr-1",
             !open && "hidden sm:block"
           )}
           aria-label="Search archive with Discord-style filters"
@@ -155,7 +155,7 @@ export function ArchiveSearchBar({ sectionId, className }: Props) {
               setResults([]);
               inputRef.current?.focus();
             }}
-            className="p-1.5 text-[var(--discord-muted)] hover:text-white flex-shrink-0"
+            className="p-1.5 text-[var(--discord-muted)] hover:text-heading flex-shrink-0"
             aria-label="Clear search"
           >
             <X className="w-3.5 h-3.5" />
@@ -215,7 +215,7 @@ export function ArchiveSearchBar({ sectionId, className }: Props) {
                 className="w-full text-left px-3 py-2.5 hover:bg-[var(--discord-hover)] border-b border-black/10 last:border-0"
               >
                 <div className="flex items-baseline gap-2 min-w-0">
-                  <span className="text-sm font-medium text-white truncate">
+                  <span className="text-sm font-medium text-heading truncate">
                     {r.authorName}
                   </span>
                   <span className="text-[10px] text-[var(--discord-muted)] flex-shrink-0">

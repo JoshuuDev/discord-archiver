@@ -437,3 +437,90 @@ export function discordMessageUrl(
   const g = guildId || "@me";
   return `https://discord.com/channels/${g}/${channelId}/${messageId}`;
 }
+
+/** Minimal split range for preset resolution (snowflake-ordered). */
+export type SplitPresetRange = {
+  sectionId: string;
+  discordUserId: string;
+  startMessageId: string;
+  endMessageId: string;
+  characterPresetId: string;
+  characterPresetName: string;
+};
+
+export type SpeakerPresetRef = {
+  discordUserId: string;
+  sectionId: string | null;
+  characterPresetId: string;
+  characterPresetName: string;
+};
+
+function compareMessageIds(a: string, b: string): number {
+  try {
+    const ba = BigInt(a);
+    const bb = BigInt(b);
+    if (ba < bb) return -1;
+    if (ba > bb) return 1;
+    return 0;
+  } catch {
+    return a < b ? -1 : a > b ? 1 : 0;
+  }
+}
+
+function messageInSplitRange(
+  messageId: string,
+  startMessageId: string,
+  endMessageId: string
+): boolean {
+  return (
+    compareMessageIds(messageId, startMessageId) >= 0 &&
+    compareMessageIds(messageId, endMessageId) <= 0
+  );
+}
+
+/**
+ * Resolve character preset for a message: active CharacterSplit wins over
+ * section/global SpeakerOverride. Used by archive search character:/preset:.
+ */
+export function resolveMessageCharacterPreset(opts: {
+  messageId: string;
+  authorId: string;
+  sectionId: string | null | undefined;
+  splits: SplitPresetRange[];
+  speakers: SpeakerPresetRef[];
+}): { characterPresetId: string; characterPresetName: string } | null {
+  const { messageId, authorId, sectionId, splits, speakers } = opts;
+
+  if (sectionId) {
+    for (const s of splits) {
+      if (s.sectionId !== sectionId) continue;
+      if (s.discordUserId !== authorId) continue;
+      if (messageInSplitRange(messageId, s.startMessageId, s.endMessageId)) {
+        return {
+          characterPresetId: s.characterPresetId,
+          characterPresetName: s.characterPresetName,
+        };
+      }
+    }
+  }
+
+  // Prefer section-scoped speaker, then global
+  let global: SpeakerPresetRef | null = null;
+  for (const sp of speakers) {
+    if (sp.discordUserId !== authorId) continue;
+    if (sectionId && sp.sectionId === sectionId) {
+      return {
+        characterPresetId: sp.characterPresetId,
+        characterPresetName: sp.characterPresetName,
+      };
+    }
+    if (sp.sectionId == null) global = sp;
+  }
+  if (global) {
+    return {
+      characterPresetId: global.characterPresetId,
+      characterPresetName: global.characterPresetName,
+    };
+  }
+  return null;
+}

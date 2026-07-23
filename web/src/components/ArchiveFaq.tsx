@@ -71,13 +71,13 @@ export function ArchiveFaq() {
           aria-label="Archive tools FAQ"
           className="absolute right-0 top-full mt-1 z-50 w-[min(22rem,calc(100vw-1.5rem))] max-h-[min(70dvh,28rem)] overflow-y-auto rounded-lg bg-[#111214] border border-black/40 shadow-2xl p-3 text-sm"
         >
-          <h3 className="text-white font-semibold text-sm mb-2 px-1">
+          <h3 className="text-heading font-semibold text-sm mb-2 px-1">
             What do these tools do?
           </h3>
           <ul className="space-y-3">
             {FAQ_ITEMS.map((item) => (
               <li key={item.title} className="px-1">
-                <div className="text-white font-medium text-xs mb-0.5">
+                <div className="text-heading font-medium text-xs mb-0.5">
                   {item.title}
                 </div>
                 <p className="text-[var(--discord-muted)] text-xs leading-relaxed">

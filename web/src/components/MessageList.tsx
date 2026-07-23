@@ -827,7 +827,7 @@ export function MessageList({
               {showHeader && (
                 <div className="flex items-baseline gap-2 mb-0.5 min-w-0">
                   <span
-                    className="font-medium text-white hover:underline cursor-pointer truncate min-w-0"
+                    className="font-medium text-heading hover:underline cursor-pointer truncate min-w-0"
                     onContextMenu={(e) => {
                       e.preventDefault();
                       e.stopPropagation();
@@ -1002,7 +1002,7 @@ export function MessageList({
                   <div key={i} className="discord-forward">
                     <div className="discord-forward-label">Forwarded</div>
                     <div className="flex items-baseline gap-2 mb-0.5">
-                      <span className="font-medium text-white text-sm">
+                      <span className="font-medium text-heading text-sm">
                         {snap.authorName}
                       </span>
                     </div>
@@ -1097,7 +1097,7 @@ export function MessageList({
               <button
                 type="button"
                 aria-label="Message actions"
-                className="absolute right-1 top-0.5 p-1 rounded opacity-0 group-hover:opacity-100 focus:opacity-100 bg-[var(--discord-sidebar)] border border-black/30 text-[var(--discord-muted)] hover:text-white"
+                className="absolute right-1 top-0.5 p-1 rounded opacity-0 group-hover:opacity-100 focus:opacity-100 bg-[var(--discord-sidebar)] border border-black/30 text-[var(--discord-muted)] hover:text-heading"
                 onClick={(e) => {
                   e.stopPropagation();
                   const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
@@ -1153,7 +1153,7 @@ export function MessageList({
         }}
       >
         <div className="w-full max-w-lg rounded-xl bg-[var(--discord-sidebar)] border border-black/30 shadow-2xl p-4 space-y-3">
-          <h3 className="text-white font-semibold text-sm">Edit message content</h3>
+          <h3 className="text-heading font-semibold text-sm">Edit message content</h3>
           <p className="text-xs text-[var(--discord-muted)]">
             Overlay edit — archive source is unchanged. Visible to everyone; hidden
             messages stay admin-only.
@@ -1162,12 +1162,12 @@ export function MessageList({
             value={editContentDraft}
             onChange={(e) => setEditContentDraft(e.target.value)}
             rows={8}
-            className="w-full rounded-md bg-[var(--discord-channel)] border border-black/30 text-sm text-white p-3 focus:outline-none focus:border-[var(--discord-accent)]"
+            className="w-full rounded-md bg-[var(--discord-channel)] border border-black/30 text-sm text-heading p-3 focus:outline-none focus:border-[var(--discord-accent)]"
           />
           <div className="flex justify-end gap-2">
             <button
               type="button"
-              className="text-sm px-3 py-1.5 rounded text-[var(--discord-muted)] hover:text-white"
+              className="text-sm px-3 py-1.5 rounded text-[var(--discord-muted)] hover:text-heading"
               onClick={() => setEditContentMsg(null)}
             >
               Cancel

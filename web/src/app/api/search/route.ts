@@ -5,7 +5,10 @@ import { getMinioUrl } from "@/lib/utils";
 import {
   parseSearchQuery,
   filterAndSortMessages,
+  resolveMessageCharacterPreset,
   type SearchableMessage,
+  type SpeakerPresetRef,
+  type SplitPresetRange,
 } from "@/lib/searchQuery";
 import { auth } from "@/lib/auth";
 import { canAccessAdmin } from "@/lib/roles";
@@ -164,27 +167,55 @@ export async function GET(req: NextRequest) {
   });
   const overrideMap = new Map(overrides.map((o) => [o.messageId, o]));
 
-  // Character preset names via speaker/split overlay (best-effort for filter)
+  // Character presets: CharacterSplit (message range) wins over SpeakerOverride
   const authorIds = [...new Set(rows.map((r) => r.authorId))];
-  const speakers = await prisma.speakerOverride.findMany({
-    where: {
-      discordUserId: { in: authorIds },
-      deletedAt: null,
-      characterPresetId: { not: null },
-    },
-    include: { characterPreset: { select: { id: true, name: true } } },
-  });
-  const speakerByUser = new Map<
-    string,
-    { id: string; name: string; sectionId: string | null }
-  >();
-  for (const s of speakers) {
+  const sectionIds = [
+    ...new Set(rows.map((r) => r.sectionId).filter(Boolean) as string[]),
+  ];
+
+  const [speakerRows, splitRows] = await Promise.all([
+    prisma.speakerOverride.findMany({
+      where: {
+        discordUserId: { in: authorIds },
+        deletedAt: null,
+        characterPresetId: { not: null },
+      },
+      include: { characterPreset: { select: { id: true, name: true } } },
+    }),
+    sectionIds.length
+      ? prisma.characterSplit.findMany({
+          where: {
+            sectionId: { in: sectionIds },
+            deletedAt: null,
+            characterPresetId: { not: null },
+            discordUserId: { in: authorIds },
+          },
+          include: { characterPreset: { select: { id: true, name: true } } },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const speakers: SpeakerPresetRef[] = [];
+  for (const s of speakerRows) {
     if (!s.characterPreset) continue;
-    const key = `${s.discordUserId}:${s.sectionId ?? "global"}`;
-    speakerByUser.set(key, {
-      id: s.characterPreset.id,
-      name: s.characterPreset.name,
+    speakers.push({
+      discordUserId: s.discordUserId,
       sectionId: s.sectionId,
+      characterPresetId: s.characterPreset.id,
+      characterPresetName: s.characterPreset.name,
+    });
+  }
+
+  const splits: SplitPresetRange[] = [];
+  for (const s of splitRows) {
+    if (!s.characterPreset) continue;
+    splits.push({
+      sectionId: s.sectionId,
+      discordUserId: s.discordUserId,
+      startMessageId: s.startMessageId,
+      endMessageId: s.endMessageId,
+      characterPresetId: s.characterPreset.id,
+      characterPresetName: s.characterPreset.name,
     });
   }
 
@@ -219,11 +250,13 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    // Prefer section-scoped speaker preset, else global
-    const secKey = `${m.authorId}:${m.sectionId ?? "global"}`;
-    const globKey = `${m.authorId}:global`;
-    const preset =
-      speakerByUser.get(secKey) || speakerByUser.get(globKey) || null;
+    const preset = resolveMessageCharacterPreset({
+      messageId: m.id,
+      authorId: m.authorId,
+      sectionId: m.sectionId,
+      splits,
+      speakers,
+    });
 
     // Mentions from raw
     const mentionUserIds: string[] = [];
@@ -265,8 +298,8 @@ export async function GET(req: NextRequest) {
       attachmentFilenames: atts.map((a) => a.filename),
       mentionUserIds: [...new Set(mentionUserIds)],
       reactionCounts,
-      characterPresetId: preset?.id ?? null,
-      characterPresetName: preset?.name ?? null,
+      characterPresetId: preset?.characterPresetId ?? null,
+      characterPresetName: preset?.characterPresetName ?? null,
       sectionId: m.sectionId,
       sectionName: m.section?.name ?? null,
       guildId: m.channel?.guildId ?? null,

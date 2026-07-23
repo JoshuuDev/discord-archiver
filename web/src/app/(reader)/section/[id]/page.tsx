@@ -66,7 +66,7 @@ export default async function SectionPage({ params }: Props) {
         <span className="text-lg opacity-60 flex-shrink-0 hidden xs:inline sm:inline">
           #
         </span>
-        <h1 className="font-semibold text-white truncate min-w-0 text-sm sm:text-base max-w-[30%] sm:max-w-[40%]">
+        <h1 className="font-semibold text-heading truncate min-w-0 text-sm sm:text-base max-w-[30%] sm:max-w-[40%]">
           {section.name}
         </h1>
         {section.description && (

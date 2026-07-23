@@ -171,7 +171,7 @@ export function CharacterPresetSelector({
             {p.name.charAt(0).toUpperCase()}
           </div>
         )}
-        <span className="text-sm text-white truncate flex-1 min-w-0">
+        <span className="text-sm text-heading truncate flex-1 min-w-0">
           {p.name}
         </span>
         {isUser && (
@@ -197,7 +197,7 @@ export function CharacterPresetSelector({
           )}
         >
           {selectedId ? (
-            <span className="text-white">
+            <span className="text-heading">
               Preset:{" "}
               <span className="font-medium">
                 {selectedName || "Selected"}
@@ -230,7 +230,7 @@ export function CharacterPresetSelector({
               value={query}
               onChange={(e) => setQuery(e.target.value)}
               placeholder="Search by name…"
-              className="w-full bg-[var(--discord-channel)] border border-[#1e1f22] rounded-md px-2.5 py-1.5 text-sm focus:outline-none focus:border-[var(--discord-accent)]"
+              className="w-full bg-[var(--discord-channel)] border border-[#1e1f22] rounded-md px-2.5 py-1.5 text-sm text-heading focus:outline-none focus:border-[var(--discord-accent)]"
             />
             <label className="flex items-center gap-2 text-[10px] text-[var(--discord-muted)]">
               <span className="shrink-0">Sort</span>
@@ -239,7 +239,7 @@ export function CharacterPresetSelector({
                 onChange={(e) =>
                   setSort(e.target.value as "alpha" | "most_used" | "recent")
                 }
-                className="flex-1 bg-[var(--discord-channel)] border border-[#1e1f22] rounded px-1.5 py-1 text-xs text-white"
+                className="flex-1 bg-[var(--discord-channel)] border border-[#1e1f22] rounded px-1.5 py-1 text-xs text-heading"
               >
                 <option value="alpha">A–Z</option>
                 <option value="most_used">Most used (you)</option>

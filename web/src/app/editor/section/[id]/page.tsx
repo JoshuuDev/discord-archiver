@@ -1,6 +1,9 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
+import type { AppRole } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { auth } from "@/lib/auth";
+import { canAccessAdmin } from "@/lib/roles";
 import { MessageList } from "@/components/MessageList";
 import { mapMessagesToDto, MESSAGE_PAGE_SIZE } from "@/lib/messages";
 import { ActiveSectionSetter } from "@/components/ActiveSectionSetter";
@@ -25,8 +28,26 @@ export default async function EditorSectionPage({ params }: Props) {
 
   if (!section) notFound();
 
+  // Non-admins never receive hidden messages (same as reader / messages API)
+  const session = await auth();
+  const role = (session?.user?.role as AppRole | null | undefined) ?? null;
+  const isAdmin = canAccessAdmin(role);
+
+  let hiddenIds: string[] = [];
+  if (!isAdmin) {
+    const allHidden = await prisma.messageContentOverride.findMany({
+      where: { hidden: true, deletedAt: null },
+      select: { messageId: true },
+      take: 20_000,
+    });
+    hiddenIds = allHidden.map((h) => h.messageId);
+  }
+
   const rows = await prisma.message.findMany({
-    where: { sectionId: id },
+    where: {
+      sectionId: id,
+      ...(hiddenIds.length ? { id: { notIn: hiddenIds } } : {}),
+    },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: MESSAGE_PAGE_SIZE + 1,
     include: {
@@ -51,7 +72,7 @@ export default async function EditorSectionPage({ params }: Props) {
           <span className="hidden sm:inline">Editor Mode</span>
         </span>
         <span className="text-lg opacity-60 flex-shrink-0 hidden sm:inline">#</span>
-        <h1 className="font-semibold text-white truncate min-w-0 flex-1 text-sm sm:text-base">
+        <h1 className="font-semibold text-heading truncate min-w-0 flex-1 text-sm sm:text-base">
           {section.name}
         </h1>
         <div className="hidden sm:block">
@@ -63,7 +84,7 @@ export default async function EditorSectionPage({ params }: Props) {
           </div>
           <Link
             href={`/section/${id}`}
-            className="hidden md:inline text-xs text-[var(--discord-muted)] hover:text-white px-2 py-1 rounded hover:bg-[var(--discord-hover)]"
+            className="hidden md:inline text-xs text-[var(--discord-muted)] hover:text-heading px-2 py-1 rounded hover:bg-[var(--discord-hover)]"
           >
             Exit
           </Link>

@@ -6,6 +6,8 @@
   --discord-channel: #1e1f22;
   --discord-hover: #35373c;
   --discord-text: #dbdee1;
+  /* Headings, author names, primary chrome labels (theme-aware) */
+  --discord-text-strong: #ffffff;
   --discord-muted: #949ba4;
   --discord-accent: #5865f2;
   --discord-message-hover: #2e3035;
@@ -13,6 +15,14 @@
   --discord-spoiler: #1e1f22;
   /* Personal (user-owned) character presets — distinct from global accent */
   --preset-user-accent: #3ba55d;
+}
+
+/* Theme-aware primary foreground for titles / author names / settings labels */
+.text-heading {
+  color: var(--discord-text-strong);
+}
+.hover\:text-heading:hover {
+  color: var(--discord-text-strong);
 }
 
 body {
@@ -613,6 +623,7 @@ html[data-theme="light"] {
   --discord-channel: #e3e5e8;
   --discord-hover: #e8eaed;
   --discord-text: #2e3338;
+  --discord-text-strong: #060607;
   --discord-muted: #5c5e66;
   --discord-accent: #5865f2;
   --discord-message-hover: #f0f1f3;
@@ -633,6 +644,7 @@ html[data-theme="oled"] {
   --discord-channel: #050505;
   --discord-hover: #141414;
   --discord-text: #f2f3f5;
+  --discord-text-strong: #ffffff;
   --discord-muted: #a3a6aa;
   --discord-accent: #6c79ff;
   --discord-message-hover: #0f0f12;

@@ -116,13 +116,13 @@ export function SettingsModal({ open, onClose }: Props) {
     >
       <div className="w-full max-w-3xl h-[min(100dvh,100%)] sm:h-auto max-h-[100dvh] sm:max-h-[min(90dvh,90vh)] rounded-t-xl sm:rounded-xl bg-[var(--discord-sidebar)] border border-black/30 shadow-2xl flex flex-col overflow-hidden safe-pb">
         <div className="flex items-center justify-between px-4 sm:px-5 py-3 sm:py-4 border-b border-black/20 flex-shrink-0 safe-pt">
-          <h2 id="settings-title" className="text-lg font-semibold text-white">
+          <h2 id="settings-title" className="text-lg font-semibold text-heading">
             Settings
           </h2>
           <button
             type="button"
             onClick={onClose}
-            className="text-[var(--discord-muted)] hover:text-white text-sm min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center chrome-focus rounded-md"
+            className="text-[var(--discord-muted)] hover:text-heading text-sm min-h-11 min-w-11 sm:min-h-0 sm:min-w-0 inline-flex items-center justify-center chrome-focus rounded-md"
           >
             Close
           </button>
@@ -142,8 +142,8 @@ export function SettingsModal({ open, onClose }: Props) {
                 className={cn(
                   "text-left text-sm px-3 py-2.5 md:py-2 rounded-md transition-colors whitespace-nowrap flex-shrink-0 min-h-11 md:min-h-0 chrome-focus",
                   category === c.id
-                    ? "bg-[var(--discord-accent)]/25 text-white font-medium"
-                    : "text-[var(--discord-muted)] hover:bg-[var(--discord-hover)] hover:text-white"
+                    ? "bg-[var(--discord-accent)]/25 text-heading font-medium"
+                    : "text-[var(--discord-muted)] hover:bg-[var(--discord-hover)] hover:text-heading"
                 )}
               >
                 {c.label}
@@ -175,7 +175,7 @@ export function SettingsModal({ open, onClose }: Props) {
                     }
                   />
                   <span>
-                    <span className="text-sm text-white block">
+                    <span className="text-sm text-heading block">
                       Compact timestamps
                     </span>
                     <span className="text-xs text-[var(--discord-muted)]">
@@ -198,7 +198,7 @@ export function SettingsModal({ open, onClose }: Props) {
                     }
                   />
                   <span>
-                    <span className="text-sm text-white block">
+                    <span className="text-sm text-heading block">
                       Show section message counts
                     </span>
                     <span className="text-xs text-[var(--discord-muted)]">
@@ -222,7 +222,7 @@ export function SettingsModal({ open, onClose }: Props) {
                     }
                   />
                   <span>
-                    <span className="text-sm text-white block">
+                    <span className="text-sm text-heading block">
                       Hide section sidebar
                     </span>
                     <span className="text-xs text-[var(--discord-muted)]">
@@ -247,7 +247,7 @@ export function SettingsModal({ open, onClose }: Props) {
                     }
                   />
                   <span>
-                    <span className="text-sm text-white block">
+                    <span className="text-sm text-heading block">
                       Show code block language labels
                     </span>
                     <span className="text-xs text-[var(--discord-muted)]">
@@ -262,7 +262,7 @@ export function SettingsModal({ open, onClose }: Props) {
             {category === "appearance" && (
               <div className="space-y-6 max-w-lg">
                 <div>
-                  <h3 className="text-sm font-semibold text-white mb-2">
+                  <h3 className="text-sm font-semibold text-heading mb-2">
                     Color theme
                   </h3>
                   <div className="space-y-2">
@@ -290,7 +290,7 @@ export function SettingsModal({ open, onClose }: Props) {
                           }
                         />
                         <span>
-                          <span className="text-sm text-white block">
+                          <span className="text-sm text-heading block">
                             {t.label}
                           </span>
                           <span className="text-xs text-[var(--discord-muted)]">
@@ -303,7 +303,7 @@ export function SettingsModal({ open, onClose }: Props) {
                 </div>
 
                 <div>
-                  <h3 className="text-sm font-semibold text-white mb-2">
+                  <h3 className="text-sm font-semibold text-heading mb-2">
                     Archive layout
                   </h3>
                   <p className="text-xs text-[var(--discord-muted)] mb-2">
@@ -340,7 +340,7 @@ export function SettingsModal({ open, onClose }: Props) {
                             }
                           />
                           <span>
-                            <span className="text-sm text-white block">
+                            <span className="text-sm text-heading block">
                               {l.label}
                               {l.desktopOnly && (
                                 <span className="ml-2 text-[10px] uppercase text-[var(--discord-muted)]">
@@ -366,7 +366,7 @@ export function SettingsModal({ open, onClose }: Props) {
             {category === "user-presets" && (
               <div className="space-y-3">
                 <div>
-                  <h3 className="text-sm font-semibold text-white">
+                  <h3 className="text-sm font-semibold text-heading">
                     Your character presets
                   </h3>
                   <p className="text-xs text-[var(--discord-muted)] mt-1">

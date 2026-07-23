@@ -77,7 +77,7 @@ export function ImageInspect({ image, onClose }: Props) {
           className="max-w-full max-h-[min(80dvh,780px)] object-contain rounded shadow-2xl"
         />
         <div className="mt-3 w-full max-w-lg rounded-lg bg-[#111214]/95 border border-white/10 px-4 py-3 text-sm text-[var(--discord-text)]">
-          <div className="font-medium text-white truncate" title={image.filename}>
+          <div className="font-medium text-heading truncate" title={image.filename}>
             {image.filename}
           </div>
           <dl className="mt-2 grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-xs text-[var(--discord-muted)]">
