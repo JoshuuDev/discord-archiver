@@ -17,6 +17,12 @@ export default async function CombinePage() {
       name: true,
       originChannelId: true,
       isCombined: true,
+      originChannel: {
+        select: {
+          guildId: true,
+          guild: { select: { name: true } },
+        },
+      },
       _count: { select: { messages: true } },
     },
   });
@@ -26,8 +32,15 @@ export default async function CombinePage() {
     select: {
       id: true,
       name: true,
+      guildId: true,
+      guild: { select: { name: true } },
       _count: { select: { messages: true } },
     },
+  });
+
+  const guilds = await prisma.guild.findMany({
+    orderBy: { name: "asc" },
+    select: { id: true, name: true },
   });
 
   return (
@@ -41,9 +54,11 @@ export default async function CombinePage() {
 
       <main className="max-w-3xl mx-auto p-6">
         <p className="text-[var(--discord-muted)] text-sm mb-6">
-          Pick an origin section and one or more source channels. The tool finds the earliest and
-          latest message times in the origin section, then moves every message from the source
-          channels that falls inside that window into the origin section.
+          Pick an origin section or an entire origin channel, then one or more
+          source channels. Messages from sources that fall inside each origin
+          section&apos;s time range are moved into that section. Filter by
+          guild/server to focus large archives. Combined sections show channel
+          names between cross-channel messages in the reader.
         </p>
 
         {sections.length === 0 ? (
@@ -51,7 +66,25 @@ export default async function CombinePage() {
             No sections yet. Create some with the TOC tool first.
           </div>
         ) : (
-          <CombineForm sections={sections} channels={channels} />
+          <CombineForm
+            sections={sections.map((s) => ({
+              id: s.id,
+              name: s.name,
+              originChannelId: s.originChannelId,
+              isCombined: s.isCombined,
+              guildId: s.originChannel.guildId,
+              guildName: s.originChannel.guild?.name ?? null,
+              _count: s._count,
+            }))}
+            channels={channels.map((c) => ({
+              id: c.id,
+              name: c.name,
+              guildId: c.guildId,
+              guildName: c.guild?.name ?? null,
+              _count: c._count,
+            }))}
+            guilds={guilds}
+          />
         )}
       </main>
     </div>

@@ -17,6 +17,8 @@ export interface DiscordMarkdownOptions {
   roleNames?: Record<string, string>;
   /** Map of channel id → display name */
   channelNames?: Record<string, string>;
+  /** Show fenced code-block language labels (settings toggle; prior default behavior) */
+  showLanguageLabels?: boolean;
 }
 
 function escapeHtml(s: string): string {
@@ -271,10 +273,18 @@ function splitFencedCode(text: string): { type: "code" | "text"; value: string; 
   return parts;
 }
 
-function renderCodeBlock(value: string, lang?: string): string {
+function renderCodeBlock(
+  value: string,
+  lang?: string,
+  showLanguageLabels?: boolean
+): string {
   const inner = highlightCode(value, lang);
   const classes = codeBlockClasses(lang);
-  return `<pre class="discord-codeblock"><code class="${classes}">${inner}</code></pre>`;
+  const langLabel =
+    showLanguageLabels && lang
+      ? `<div class="discord-codeblock-lang">${escapeHtml(lang)}</div>`
+      : "";
+  return `<pre class="discord-codeblock">${langLabel}<code class="${classes}">${inner}</code></pre>`;
 }
 
 function renderBlock(text: string, opts: DiscordMarkdownOptions): string {
@@ -283,7 +293,7 @@ function renderBlock(text: string, opts: DiscordMarkdownOptions): string {
   return parts
     .map((p) => {
       if (p.type === "code") {
-        return renderCodeBlock(p.value, p.lang);
+        return renderCodeBlock(p.value, p.lang, opts.showLanguageLabels);
       }
       return renderTextBlock(p.value, opts);
     })

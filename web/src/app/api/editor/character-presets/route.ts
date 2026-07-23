@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireEditor } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { toPresetDto } from "@/lib/characterPresets";
+import {
+  toPresetDto,
+  userUsageForPresets,
+} from "@/lib/characterPresets";
+import { sortPresets, type PresetSortMode } from "@/lib/presetSort";
 
-/** GET — list global + own user presets for the editor selector (?q= optional) */
+/** GET — list global + own user presets for the editor selector (?q= &sort=) */
 export async function GET(req: NextRequest) {
   const user = await requireEditor();
   if (!user) {
@@ -11,6 +15,11 @@ export async function GET(req: NextRequest) {
   }
 
   const q = req.nextUrl.searchParams.get("q")?.trim() || "";
+  const sortParam = (req.nextUrl.searchParams.get("sort") || "alpha") as PresetSortMode;
+  const sort: PresetSortMode =
+    sortParam === "most_used" || sortParam === "recent" || sortParam === "alpha"
+      ? sortParam
+      : "alpha";
 
   const presets = await prisma.characterPreset.findMany({
     where: {
@@ -20,18 +29,34 @@ export async function GET(req: NextRequest) {
         ? { name: { contains: q, mode: "insensitive" as const } }
         : {}),
     },
-    orderBy: [{ name: "asc" }],
   });
 
-  // Prefer user's private presets first, then global; name already asc within groups
-  const sorted = [...presets].sort((a, b) => {
-    const aUser = a.ownerId ? 0 : 1;
-    const bUser = b.ownerId ? 0 : 1;
-    if (aUser !== bUser) return aUser - bUser;
-    return a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+  const userUsage = await userUsageForPresets(
+    user.discordId,
+    presets.map((p) => p.id)
+  );
+
+  const dtos = presets.map((p) => {
+    const u = userUsage.get(p.id);
+    return toPresetDto(p, undefined, u
+      ? { useCount: u.useCount, lastUsedAt: u.lastUsedAt }
+      : { useCount: 0, lastUsedAt: null });
   });
+
+  const sorted = sortPresets(
+    dtos.map((p) => ({
+      ...p,
+      pinned: p.pinned,
+      userUseCount: p.userUseCount ?? 0,
+      userLastUsedAt: p.userLastUsedAt ?? null,
+      scope: p.scope,
+    })),
+    sort,
+    { groupByScope: true }
+  );
 
   return NextResponse.json({
-    presets: sorted.map((p) => toPresetDto(p)),
+    presets: sorted,
+    sort,
   });
 }

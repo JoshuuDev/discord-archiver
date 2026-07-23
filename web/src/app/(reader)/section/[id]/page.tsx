@@ -1,5 +1,8 @@
 import { notFound } from "next/navigation";
+import type { AppRole } from "@prisma/client";
 import { prisma } from "@/lib/db";
+import { auth } from "@/lib/auth";
+import { canAccessAdmin } from "@/lib/roles";
 import { MessageList } from "@/components/MessageList";
 import { mapMessagesToDto, MESSAGE_PAGE_SIZE } from "@/lib/messages";
 import { ActiveSectionSetter } from "@/components/ActiveSectionSetter";
@@ -22,12 +25,31 @@ export default async function SectionPage({ params }: Props) {
 
   if (!section) notFound();
 
+  // Non-admins never receive hidden messages
+  const session = await auth();
+  const role = (session?.user?.role as AppRole | null | undefined) ?? null;
+  const isAdmin = canAccessAdmin(role);
+
+  let hiddenIds: string[] = [];
+  if (!isAdmin) {
+    const allHidden = await prisma.messageContentOverride.findMany({
+      where: { hidden: true, deletedAt: null },
+      select: { messageId: true },
+      take: 20_000,
+    });
+    hiddenIds = allHidden.map((h) => h.messageId);
+  }
+
   const rows = await prisma.message.findMany({
-    where: { sectionId: id },
+    where: {
+      sectionId: id,
+      ...(hiddenIds.length ? { id: { notIn: hiddenIds } } : {}),
+    },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: MESSAGE_PAGE_SIZE + 1,
     include: {
       attachments: true,
+      channel: { select: { id: true, name: true, guildId: true } },
     },
   });
 
@@ -39,20 +61,20 @@ export default async function SectionPage({ params }: Props) {
   return (
     <>
       <ActiveSectionSetter sectionId={id} />
-      <header className="h-12 min-h-12 px-1.5 sm:px-4 flex items-center gap-1.5 sm:gap-3 shadow-md border-b border-black/20 flex-shrink-0">
+      <header className="h-12 min-h-12 px-1.5 sm:px-4 flex items-center gap-1 sm:gap-2 shadow-md border-b border-black/20 flex-shrink-0">
         <MobileNavToggle />
         <span className="text-lg opacity-60 flex-shrink-0 hidden xs:inline sm:inline">
           #
         </span>
-        <h1 className="font-semibold text-white truncate min-w-0 flex-1 text-sm sm:text-base">
+        <h1 className="font-semibold text-white truncate min-w-0 text-sm sm:text-base max-w-[30%] sm:max-w-[40%]">
           {section.name}
         </h1>
         {section.description && (
-          <span className="hidden lg:inline text-sm text-[var(--discord-muted)] truncate min-w-0 max-w-[40%]">
+          <span className="hidden xl:inline text-sm text-[var(--discord-muted)] truncate min-w-0 max-w-[20%]">
             {section.description}
           </span>
         )}
-        <div className="ml-auto flex-shrink-0">
+        <div className="ml-auto flex items-center gap-1 sm:gap-2 flex-shrink-0 min-w-0">
           <UserChrome sectionId={id} />
         </div>
       </header>

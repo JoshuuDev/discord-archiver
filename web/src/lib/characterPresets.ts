@@ -16,11 +16,15 @@ export type CharacterPresetDto = {
   note: string | null;
   ownerId: string | null;
   scope: CharacterPresetScope;
+  pinned: boolean;
   createdById: string;
   updatedById: string;
   createdAt: Date;
   updatedAt: Date;
   usageCount?: number;
+  /** Per-user usage (most used / recently used sorts) */
+  userUseCount?: number;
+  userLastUsedAt?: Date | null;
 };
 
 export function presetScope(ownerId: string | null | undefined): CharacterPresetScope {
@@ -42,12 +46,14 @@ export function toPresetDto(
     avatarKey: string | null;
     note: string | null;
     ownerId?: string | null;
+    pinned?: boolean;
     createdById: string;
     updatedById: string;
     createdAt: Date;
     updatedAt: Date;
   },
-  usageCount?: number
+  usageCount?: number,
+  userUsage?: { useCount: number; lastUsedAt: Date | null }
 ): CharacterPresetDto {
   const ownerId = p.ownerId ?? null;
   return {
@@ -58,12 +64,58 @@ export function toPresetDto(
     note: p.note,
     ownerId,
     scope: presetScope(ownerId),
+    pinned: Boolean(p.pinned),
     createdById: p.createdById,
     updatedById: p.updatedById,
     createdAt: p.createdAt,
     updatedAt: p.updatedAt,
     ...(usageCount !== undefined ? { usageCount } : {}),
+    ...(userUsage
+      ? {
+          userUseCount: userUsage.useCount,
+          userLastUsedAt: userUsage.lastUsedAt,
+        }
+      : {}),
   };
+}
+
+/** Record that a user used a preset (selector apply / speaker save). */
+export async function recordPresetUsage(
+  userId: string,
+  presetId: string
+): Promise<void> {
+  if (!userId || !presetId) return;
+  await prisma.characterPresetUsage.upsert({
+    where: {
+      userId_presetId: { userId, presetId },
+    },
+    create: {
+      userId,
+      presetId,
+      useCount: 1,
+      lastUsedAt: new Date(),
+    },
+    update: {
+      useCount: { increment: 1 },
+      lastUsedAt: new Date(),
+    },
+  });
+}
+
+/** Load per-user usage map for presets. */
+export async function userUsageForPresets(
+  userId: string,
+  presetIds: string[]
+): Promise<Map<string, { useCount: number; lastUsedAt: Date }>> {
+  const map = new Map<string, { useCount: number; lastUsedAt: Date }>();
+  if (!userId || presetIds.length === 0) return map;
+  const rows = await prisma.characterPresetUsage.findMany({
+    where: { userId, presetId: { in: presetIds } },
+  });
+  for (const r of rows) {
+    map.set(r.presetId, { useCount: r.useCount, lastUsedAt: r.lastUsedAt });
+  }
+  return map;
 }
 
 /**

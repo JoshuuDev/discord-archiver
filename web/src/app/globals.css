@@ -594,3 +594,102 @@ a {
   outline: 2px solid var(--discord-accent);
   outline-offset: 2px;
 }
+
+/* Code block language labels (settings toggle) */
+.discord-codeblock-lang {
+  font-size: 0.7rem;
+  font-family: Consolas, "Courier New", monospace;
+  color: var(--discord-muted);
+  text-transform: lowercase;
+  letter-spacing: 0.02em;
+  margin-bottom: 0.35em;
+  user-select: none;
+}
+
+/* ── Themes ─────────────────────────────────────────────────────────────── */
+html[data-theme="light"] {
+  --discord-bg: #ffffff;
+  --discord-sidebar: #f2f3f5;
+  --discord-channel: #e3e5e8;
+  --discord-hover: #e8eaed;
+  --discord-text: #2e3338;
+  --discord-muted: #5c5e66;
+  --discord-accent: #5865f2;
+  --discord-message-hover: #f0f1f3;
+  --discord-embed-bg: #f2f3f5;
+  --discord-spoiler: #e3e5e8;
+  --preset-user-accent: #248046;
+  color-scheme: light;
+}
+
+html[data-theme="light"] body {
+  background: var(--discord-bg);
+  color: var(--discord-text);
+}
+
+html[data-theme="oled"] {
+  --discord-bg: #000000;
+  --discord-sidebar: #0a0a0a;
+  --discord-channel: #050505;
+  --discord-hover: #141414;
+  --discord-text: #f2f3f5;
+  --discord-muted: #a3a6aa;
+  --discord-accent: #6c79ff;
+  --discord-message-hover: #0f0f12;
+  --discord-embed-bg: #0a0a0a;
+  --discord-spoiler: #111;
+  --preset-user-accent: #3ba55d;
+  color-scheme: dark;
+}
+
+html[data-theme="oled"] body {
+  background: #000;
+  color: var(--discord-text);
+}
+
+/* ── Desktop layouts (mobile always uses default) ───────────────────────── */
+@media (min-width: 768px) {
+  html[data-layout="compact"] .archive-message-list {
+    padding-top: 0.5rem;
+    padding-bottom: 0.5rem;
+  }
+  html[data-layout="compact"] .archive-message-list [id^="msg-"] {
+    gap: 0.5rem;
+    padding-top: 0;
+    padding-bottom: 0;
+  }
+  html[data-layout="compact"] .archive-message-list [id^="msg-"] img.rounded-full {
+    width: 1.75rem;
+    height: 1.75rem;
+  }
+  html[data-layout="compact"] .archive-message-list .text-\[15px\] {
+    font-size: 14px;
+    line-height: 1.3;
+  }
+
+  html[data-layout="wide"] .archive-message-list {
+    max-width: 56rem;
+    margin-left: auto;
+    margin-right: auto;
+    padding-left: 2rem;
+    padding-right: 2rem;
+  }
+
+  html[data-layout="journal"] .archive-message-list [id^="msg-"] {
+    background: color-mix(in srgb, var(--discord-sidebar) 70%, transparent);
+    border: 1px solid color-mix(in srgb, var(--discord-muted) 18%, transparent);
+    border-radius: 0.75rem;
+    padding: 0.75rem 1rem;
+    margin-top: 0.65rem;
+    margin-left: 0.25rem;
+    margin-right: 0.25rem;
+  }
+  html[data-layout="journal"] .archive-message-list [id^="msg-"]:hover {
+    background: color-mix(in srgb, var(--discord-hover) 80%, transparent);
+  }
+  html[data-layout="journal"] .archive-message-list {
+    max-width: 48rem;
+    margin-left: auto;
+    margin-right: auto;
+  }
+}

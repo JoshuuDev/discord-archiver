@@ -29,7 +29,10 @@ export default async function EditorSectionPage({ params }: Props) {
     where: { sectionId: id },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: MESSAGE_PAGE_SIZE + 1,
-    include: { attachments: true },
+    include: {
+      attachments: true,
+      channel: { select: { id: true, name: true, guildId: true } },
+    },
   });
 
   const hasMore = rows.length > MESSAGE_PAGE_SIZE;

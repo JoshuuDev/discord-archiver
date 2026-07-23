@@ -1,11 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import {
+  buildSectionRanges,
+  planCombineAssignments,
+} from "@/lib/combineRange";
 
 /**
- * Combine messages from other channels into an origin section.
- * Uses the origin section's first & last message timestamps (or the
- * origin channel's message range if the section has none yet).
+ * Combine messages from source channels into origin section(s).
+ *
+ * Body:
+ * - originSectionId?: string  — single-section mode (legacy)
+ * - originChannelId?: string  — multi-section: all sections on that channel
+ * - sourceChannelIds: string[]
+ * - guildId?: string — optional filter (validated against origin)
  */
 export async function POST(req: NextRequest) {
   const session = await requireAdmin();
@@ -14,101 +22,200 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json();
-  const { originSectionId, sourceChannelIds } = body as {
-    originSectionId: string;
+  const {
+    originSectionId,
+    originChannelId,
+    sourceChannelIds,
+    guildId,
+  } = body as {
+    originSectionId?: string;
+    originChannelId?: string;
     sourceChannelIds: string[];
+    guildId?: string | null;
   };
 
-  if (!originSectionId || !Array.isArray(sourceChannelIds) || sourceChannelIds.length === 0) {
+  if (
+    !Array.isArray(sourceChannelIds) ||
+    sourceChannelIds.length === 0 ||
+    (!originSectionId && !originChannelId)
+  ) {
     return NextResponse.json(
-      { error: "originSectionId and at least one sourceChannelId required" },
-      { status: 400 }
-    );
-  }
-
-  const origin = await prisma.section.findUnique({
-    where: { id: originSectionId },
-    include: {
-      messages: {
-        select: { createdAt: true },
-        orderBy: { createdAt: "asc" },
-        take: 1,
+      {
+        error:
+          "sourceChannelIds and either originSectionId or originChannelId required",
       },
-    },
-  });
-
-  if (!origin) {
-    return NextResponse.json({ error: "Origin section not found" }, { status: 404 });
-  }
-
-  // Determine time window from origin section messages
-  const first = await prisma.message.findFirst({
-    where: { sectionId: originSectionId },
-    orderBy: { createdAt: "asc" },
-    select: { createdAt: true },
-  });
-  const last = await prisma.message.findFirst({
-    where: { sectionId: originSectionId },
-    orderBy: { createdAt: "desc" },
-    select: { createdAt: true },
-  });
-
-  // Fallback: use the whole origin channel if section is empty
-  let startTime = first?.createdAt;
-  let endTime = last?.createdAt;
-
-  if (!startTime || !endTime) {
-    const channelFirst = await prisma.message.findFirst({
-      where: { channelId: origin.originChannelId },
-      orderBy: { createdAt: "asc" },
-      select: { createdAt: true },
-    });
-    const channelLast = await prisma.message.findFirst({
-      where: { channelId: origin.originChannelId },
-      orderBy: { createdAt: "desc" },
-      select: { createdAt: true },
-    });
-    startTime = channelFirst?.createdAt;
-    endTime = channelLast?.createdAt;
-  }
-
-  if (!startTime || !endTime) {
-    return NextResponse.json(
-      { error: "Could not determine time range – extract messages into the origin first" },
       { status: 400 }
     );
   }
 
-  // Pull messages from source channels inside the time window that are not already in a section
-  // (or that belong to no section). We re-assign them to the origin section.
-  const result = await prisma.message.updateMany({
+  // Resolve origin sections
+  let originSections: {
+    id: string;
+    originChannelId: string;
+  }[] = [];
+
+  if (originChannelId) {
+    const channel = await prisma.channel.findUnique({
+      where: { id: originChannelId },
+    });
+    if (!channel) {
+      return NextResponse.json(
+        { error: "Origin channel not found" },
+        { status: 404 }
+      );
+    }
+    if (guildId && channel.guildId !== guildId) {
+      return NextResponse.json(
+        { error: "Origin channel is not in the selected guild" },
+        { status: 400 }
+      );
+    }
+    originSections = await prisma.section.findMany({
+      where: {
+        originChannelId,
+        ...(guildId
+          ? { originChannel: { guildId } }
+          : {}),
+      },
+      select: { id: true, originChannelId: true },
+      orderBy: { order: "asc" },
+    });
+    if (originSections.length === 0) {
+      return NextResponse.json(
+        {
+          error:
+            "No sections on the origin channel. Create sections first (TOC) or pick a section origin.",
+        },
+        { status: 400 }
+      );
+    }
+  } else if (originSectionId) {
+    const origin = await prisma.section.findUnique({
+      where: { id: originSectionId },
+      include: { originChannel: true },
+    });
+    if (!origin) {
+      return NextResponse.json(
+        { error: "Origin section not found" },
+        { status: 404 }
+      );
+    }
+    if (guildId && origin.originChannel.guildId !== guildId) {
+      return NextResponse.json(
+        { error: "Origin section is not in the selected guild" },
+        { status: 400 }
+      );
+    }
+    originSections = [
+      { id: origin.id, originChannelId: origin.originChannelId },
+    ];
+  }
+
+  // Build time ranges from each origin section's messages
+  const messagesBySection = new Map<string, { createdAt: Date }[]>();
+  for (const s of originSections) {
+    const msgs = await prisma.message.findMany({
+      where: { sectionId: s.id },
+      select: { createdAt: true },
+      orderBy: { createdAt: "asc" },
+    });
+    if (msgs.length === 0) {
+      // Fallback: whole origin channel window for empty section (single-section only)
+      if (originSections.length === 1) {
+        const channelFirst = await prisma.message.findFirst({
+          where: { channelId: s.originChannelId },
+          orderBy: { createdAt: "asc" },
+          select: { createdAt: true },
+        });
+        const channelLast = await prisma.message.findFirst({
+          where: { channelId: s.originChannelId },
+          orderBy: { createdAt: "desc" },
+          select: { createdAt: true },
+        });
+        if (channelFirst && channelLast) {
+          messagesBySection.set(s.id, [
+            { createdAt: channelFirst.createdAt },
+            { createdAt: channelLast.createdAt },
+          ]);
+        }
+      }
+    } else {
+      messagesBySection.set(s.id, msgs);
+    }
+  }
+
+  const ranges = buildSectionRanges(originSections, messagesBySection);
+  if (ranges.length === 0) {
+    return NextResponse.json(
+      {
+        error:
+          "Could not determine time range – extract messages into the origin first",
+      },
+      { status: 400 }
+    );
+  }
+
+  const originIds = new Set(originSections.map((s) => s.id));
+  const minStart = ranges.reduce(
+    (a, r) => (r.startTime < a ? r.startTime : a),
+    ranges[0].startTime
+  );
+  const maxEnd = ranges.reduce(
+    (a, r) => (r.endTime > a ? r.endTime : a),
+    ranges[0].endTime
+  );
+
+  // Source messages in overall window
+  const sourceMessages = await prisma.message.findMany({
     where: {
       channelId: { in: sourceChannelIds },
-      createdAt: {
-        gte: startTime,
-        lte: endTime,
-      },
-      // Only touch messages that aren't already in the origin section
-      NOT: { sectionId: originSectionId },
+      createdAt: { gte: minStart, lte: maxEnd },
+      NOT: { sectionId: { in: [...originIds] } },
     },
-    data: {
-      sectionId: originSectionId,
+    select: {
+      id: true,
+      channelId: true,
+      sectionId: true,
+      createdAt: true,
     },
   });
 
-  // Mark the section as combined
-  await prisma.section.update({
-    where: { id: originSectionId },
-    data: { isCombined: true },
-  });
+  const plan = planCombineAssignments(sourceMessages, ranges, originIds);
+
+  // Group updates by target section
+  const bySection = new Map<string, string[]>();
+  for (const p of plan) {
+    const list = bySection.get(p.sectionId) || [];
+    list.push(p.messageId);
+    bySection.set(p.sectionId, list);
+  }
+
+  let total = 0;
+  for (const [sectionId, ids] of bySection) {
+    // batch in chunks
+    for (let i = 0; i < ids.length; i += 500) {
+      const chunk = ids.slice(i, i + 500);
+      const result = await prisma.message.updateMany({
+        where: { id: { in: chunk } },
+        data: { sectionId },
+      });
+      total += result.count;
+    }
+    await prisma.section.update({
+      where: { id: sectionId },
+      data: { isCombined: true },
+    });
+  }
 
   return NextResponse.json({
     ok: true,
-    assigned: result.count,
+    assigned: total,
+    sectionsTouched: bySection.size,
+    originMode: originChannelId ? "channel" : "section",
     timeRange: {
-      from: startTime.toISOString(),
-      to: endTime.toISOString(),
+      from: minStart.toISOString(),
+      to: maxEnd.toISOString(),
     },
-    message: `Moved ${result.count} messages into the origin section.`,
+    message: `Moved ${total} messages into ${bySection.size} origin section(s).`,
   });
 }

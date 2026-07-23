@@ -11,6 +11,7 @@ type Preset = {
   avatarUrl: string | null;
   note: string | null;
   usageCount?: number;
+  pinned?: boolean;
 };
 
 interface Props {
@@ -37,6 +38,9 @@ export function CharacterPresetsManager({
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState<string | null>(null);
   const [listQuery, setListQuery] = useState("");
+  const [listSort, setListSort] = useState<"alpha" | "most_used" | "recent">(
+    "alpha"
+  );
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -59,13 +63,12 @@ export function CharacterPresetsManager({
     : "bg-[var(--discord-accent)]/15 text-[#c9cdfb]";
 
   const load = useCallback(
-    async (q = "") => {
+    async (q = "", sort: typeof listSort = listSort) => {
       setLoading(true);
       try {
-        const url = q
-          ? `${apiBase}?q=${encodeURIComponent(q)}`
-          : apiBase;
-        const res = await fetch(url);
+        const params = new URLSearchParams({ sort });
+        if (q) params.set("q", q);
+        const res = await fetch(`${apiBase}?${params}`);
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Load failed");
         setPresets(data.presets || []);
@@ -75,12 +78,30 @@ export function CharacterPresetsManager({
         setLoading(false);
       }
     },
-    [apiBase]
+    [apiBase, listSort]
   );
 
   useEffect(() => {
-    void load();
-  }, [load]);
+    void load(listQuery, listSort);
+  }, [load, listQuery, listSort]);
+
+  async function togglePin(p: Preset) {
+    setLoading(true);
+    try {
+      const res = await fetch(apiBase, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ id: p.id, pinned: !p.pinned }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Pin failed");
+      await load(listQuery, listSort);
+    } catch (err) {
+      setStatus(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
     if (!file) {
@@ -342,14 +363,22 @@ export function CharacterPresetsManager({
           <input
             type="search"
             value={listQuery}
-            onChange={(e) => {
-              const v = e.target.value;
-              setListQuery(v);
-              void load(v);
-            }}
+            onChange={(e) => setListQuery(e.target.value)}
             placeholder="Filter by name…"
             className="flex-1 min-w-[10rem] bg-[var(--discord-channel)] border border-[#1e1f22] rounded-md px-2.5 py-1.5 text-sm focus:outline-none focus:border-[var(--discord-accent)]"
           />
+          <select
+            value={listSort}
+            onChange={(e) =>
+              setListSort(e.target.value as "alpha" | "most_used" | "recent")
+            }
+            className="bg-[var(--discord-channel)] border border-[#1e1f22] rounded-md px-2 py-1.5 text-xs text-white"
+            aria-label="Sort presets"
+          >
+            <option value="alpha">A–Z</option>
+            <option value="most_used">Most used (you)</option>
+            <option value="recent">Recently used (you)</option>
+          </select>
           <span className="text-xs text-[var(--discord-muted)]">
             {filteredHint}
           </span>
@@ -384,6 +413,7 @@ export function CharacterPresetsManager({
                 )}
                 <div className="min-w-0 flex-1">
                   <div className="text-sm font-medium text-white truncate">
+                    {p.pinned ? "📌 " : ""}
                     {p.name}
                   </div>
                   <div className="text-xs text-[var(--discord-muted)]">
@@ -392,6 +422,14 @@ export function CharacterPresetsManager({
                     {p.note ? ` · ${p.note}` : ""}
                   </div>
                 </div>
+                <button
+                  type="button"
+                  onClick={() => void togglePin(p)}
+                  className="text-xs text-amber-300/90 hover:text-amber-200"
+                  title={p.pinned ? "Unpin" : "Pin"}
+                >
+                  {p.pinned ? "Unpin" : "Pin"}
+                </button>
                 <button
                   type="button"
                   onClick={() => startEdit(p)}

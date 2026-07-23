@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { mapMessagesToDto, MESSAGE_PAGE_SIZE } from "@/lib/messages";
+import { auth } from "@/lib/auth";
+import { canAccessAdmin } from "@/lib/roles";
+import type { AppRole } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
@@ -22,8 +25,25 @@ export async function GET(
     return NextResponse.json({ error: "Section not found" }, { status: 404 });
   }
 
+  const session = await auth();
+  const role = (session?.user?.role as AppRole | null | undefined) ?? null;
+  const isAdmin = canAccessAdmin(role);
+
+  let hiddenIds: string[] = [];
+  if (!isAdmin) {
+    const allHidden = await prisma.messageContentOverride.findMany({
+      where: { hidden: true, deletedAt: null },
+      select: { messageId: true },
+      take: 20_000,
+    });
+    hiddenIds = allHidden.map((h: { messageId: string }) => h.messageId);
+  }
+
   const rows = await prisma.message.findMany({
-    where: { sectionId },
+    where: {
+      sectionId,
+      ...(hiddenIds.length ? { id: { notIn: hiddenIds } } : {}),
+    },
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: limit + 1,
     ...(cursor
@@ -34,6 +54,7 @@ export async function GET(
       : {}),
     include: {
       attachments: true,
+      channel: { select: { id: true, name: true, guildId: true } },
     },
   });
 

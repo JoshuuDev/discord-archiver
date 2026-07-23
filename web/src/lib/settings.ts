@@ -3,6 +3,10 @@
 export const SETTINGS_STORAGE_KEY = "archiver.settings";
 export const SETTINGS_CHANGED_EVENT = "archiver:settings-changed";
 
+export type ThemeId = "default" | "light" | "oled";
+export type LayoutId = "default" | "compact" | "wide" | "journal";
+export type PresetSortModeSetting = "alpha" | "most_used" | "recent";
+
 export interface UserSettings {
   /** Compact message timestamps */
   compactTimestamps?: boolean;
@@ -12,6 +16,17 @@ export interface UserSettings {
   showSectionMessageCounts?: boolean;
   /** Hide the left section list sidebar */
   sectionSidebarHidden?: boolean;
+  /** Show language labels on fenced code blocks (prior Discord chrome behavior) */
+  showCodeLanguageLabels?: boolean;
+  /** Color theme */
+  theme?: ThemeId;
+  /**
+   * Archive UI layout. Non-default layouts are desktop-only;
+   * mobile viewports always use default.
+   */
+  layout?: LayoutId;
+  /** How to sort character presets in selectors */
+  presetSort?: PresetSortModeSetting;
   /** Free-form future keys */
   [key: string]: unknown;
 }
@@ -21,7 +36,49 @@ export const DEFAULT_SETTINGS: UserSettings = {
   editorCoachmarkDone: false,
   showSectionMessageCounts: true,
   sectionSidebarHidden: false,
+  showCodeLanguageLabels: false,
+  theme: "default",
+  layout: "default",
+  presetSort: "alpha",
 };
+
+export const THEME_OPTIONS: { id: ThemeId; label: string; description: string }[] = [
+  { id: "default", label: "Default (Discord)", description: "Classic dark Discord-like chrome." },
+  { id: "light", label: "Light", description: "Light backgrounds for bright environments." },
+  { id: "oled", label: "OLED (Dark Contrast)", description: "True black backgrounds and high contrast." },
+];
+
+export const LAYOUT_OPTIONS: {
+  id: LayoutId;
+  label: string;
+  description: string;
+  desktopOnly: boolean;
+}[] = [
+  {
+    id: "default",
+    label: "Default",
+    description: "Discord-style message stream with sidebar.",
+    desktopOnly: false,
+  },
+  {
+    id: "compact",
+    label: "Compact",
+    description: "Denser messages, tighter gaps, narrower avatars.",
+    desktopOnly: true,
+  },
+  {
+    id: "wide",
+    label: "Wide reading",
+    description: "Centered wider column with more horizontal padding.",
+    desktopOnly: true,
+  },
+  {
+    id: "journal",
+    label: "Journal",
+    description: "Card-like messages with clearer section breaks.",
+    desktopOnly: true,
+  },
+];
 
 export function parseSettings(raw: unknown): UserSettings {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) {

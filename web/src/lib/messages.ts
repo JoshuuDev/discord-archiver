@@ -58,6 +58,14 @@ export interface MessageDto {
   isEdited: boolean;
   splitId?: string | null;
   overlayVersion?: number;
+  /** Source Discord channel (for cross-channel labels in combined sections). */
+  channelId: string;
+  channelName: string | null;
+  guildId: string | null;
+  /** Admin overlay: message hidden from non-admins */
+  isHidden?: boolean;
+  /** Admin overlay: content was overridden */
+  hasContentOverride?: boolean;
 }
 
 type RawMentions = {
@@ -91,6 +99,7 @@ type DbMessage = {
   hasEmbeds: boolean;
   replyToId: string | null;
   raw: unknown;
+  channelId: string;
   attachments: {
     id: string;
     discordUrl: string;
@@ -104,6 +113,11 @@ type DbMessage = {
     isImage: boolean;
     isSpoiler: boolean;
   }[];
+  channel?: {
+    id: string;
+    name: string;
+    guildId: string;
+  } | null;
 };
 
 /**
@@ -598,9 +612,63 @@ export async function mapMessagesToDto(
     // ignore
   }
 
+  // Message content overrides (admin hide/edit)
+  const contentOvMap = new Map<
+    string,
+    { hidden: boolean; content: string | null }
+  >();
+  try {
+    const ovs = await prisma.messageContentOverride.findMany({
+      where: {
+        messageId: { in: messages.map((m) => m.id) },
+        deletedAt: null,
+      },
+    });
+    for (const o of ovs) {
+      contentOvMap.set(o.messageId, {
+        hidden: o.hidden,
+        content: o.content,
+      });
+    }
+  } catch {
+    // table may not exist mid-migration
+  }
+
+  // Channel metadata when not already joined
+  const channelCache = new Map<
+    string,
+    { name: string; guildId: string }
+  >();
+  for (const m of messages) {
+    if (m.channel) {
+      channelCache.set(m.channelId, {
+        name: m.channel.name,
+        guildId: m.channel.guildId,
+      });
+    }
+  }
+  const missingChannelIds = [
+    ...new Set(
+      messages
+        .filter((m) => !channelCache.has(m.channelId))
+        .map((m) => m.channelId)
+    ),
+  ];
+  if (missingChannelIds.length) {
+    const chans = await prisma.channel.findMany({
+      where: { id: { in: missingChannelIds } },
+      select: { id: true, name: true, guildId: true },
+    });
+    for (const c of chans) {
+      channelCache.set(c.id, { name: c.name, guildId: c.guildId });
+    }
+  }
+
   return messages.map((m) => {
     const ov = fullOverrides.get(m.authorId);
     const split = findSplitForMessage(splits, m.authorId, m.id);
+    const contentOv = contentOvMap.get(m.id);
+    const chan = channelCache.get(m.channelId);
 
     let authorName = ov?.nickname || m.authorDisplayName || m.authorUsername;
     let avatarUrl =
@@ -642,9 +710,12 @@ export async function mapMessagesToDto(
       }))
     );
 
+    const content =
+      contentOv?.content != null ? contentOv.content : m.content;
+
     return {
       id: m.id,
-      content: m.content,
+      content,
       createdAt: m.createdAt.toISOString(),
       authorId: m.authorId,
       authorName,
@@ -663,6 +734,11 @@ export async function mapMessagesToDto(
       isEdited,
       splitId,
       overlayVersion,
+      channelId: m.channelId,
+      channelName: chan?.name ?? null,
+      guildId: chan?.guildId ?? null,
+      isHidden: contentOv?.hidden ?? false,
+      hasContentOverride: contentOv?.content != null,
     };
   });
 }

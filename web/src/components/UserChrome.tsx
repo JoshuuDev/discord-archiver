@@ -9,6 +9,8 @@ import { canAccessAdmin, canAccessEditor } from "@/lib/roles";
 import type { AppRole } from "@prisma/client";
 import { COPY } from "@/lib/copy";
 import { SettingsModal } from "./SettingsModal";
+import { ArchiveFaq } from "./ArchiveFaq";
+import { ArchiveSearchBar } from "./ArchiveSearchBar";
 import { useToast } from "./Toast";
 import { cn } from "@/lib/utils";
 
@@ -85,7 +87,7 @@ export function UserChrome({ className, sectionId, compact }: Props) {
     <>
       <div
         className={cn(
-          "flex items-center gap-1 sm:gap-2 flex-shrink-0 justify-end",
+          "flex items-center gap-1.5 sm:gap-2 flex-shrink-0 justify-end",
           className
         )}
       >
@@ -230,6 +232,8 @@ export function UserChrome({ className, sectionId, compact }: Props) {
           )}
         </div>
 
+        <ArchiveFaq />
+
         <button
           type="button"
           onClick={() => setSettingsOpen(true)}
@@ -239,6 +243,9 @@ export function UserChrome({ className, sectionId, compact }: Props) {
         >
           <Settings className="w-5 h-5 md:w-4 md:h-4" />
         </button>
+
+        {/* Far right: archive search */}
+        <ArchiveSearchBar sectionId={sectionFromPath} />
       </div>
 
       <SettingsModal

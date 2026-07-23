@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { MoreHorizontal, Pencil } from "lucide-react";
+import { useSession } from "next-auth/react";
+import { MoreHorizontal } from "lucide-react";
 import {
   formatDiscordTimestamp,
   MESSAGE_FLAG_HAS_SNAPSHOT,
@@ -16,8 +17,23 @@ import {
 } from "@/lib/discordMarkdown";
 import type { MessageDto } from "@/lib/messages";
 import { COPY } from "@/lib/copy";
+import {
+  readLocalSettings,
+  SETTINGS_CHANGED_EVENT,
+  type UserSettings,
+} from "@/lib/settings";
+import {
+  captureListScroll,
+  loadSharedSectionScroll,
+  restoreListScroll,
+  saveSharedSectionScroll,
+} from "@/lib/scrollPosition";
+import { discordMessageUrl } from "@/lib/searchQuery";
+import { canAccessAdmin } from "@/lib/roles";
+import type { AppRole } from "@prisma/client";
 import { EmbedCard, type DiscordEmbed } from "./EmbedCard";
 import { LazyImage } from "./LazyImage";
+import { ImageInspect, type InspectImageInfo } from "./ImageInspect";
 import { getGifMediaFromEmbed, isGifProviderEmbed } from "@/lib/gifEmbeds";
 import { isVideoAttachment } from "@/lib/videoEmbed";
 import {
@@ -185,6 +201,10 @@ export function MessageList({
 }: Props) {
   const router = useRouter();
   const { toast } = useToast();
+  const { data: session } = useSession();
+  const role = (session?.user?.role as AppRole | null | undefined) ?? null;
+  const isAdmin = canAccessAdmin(role);
+
   const [messages, setMessages] = useState(initialMessages);
   const [hasMore, setHasMore] = useState(initialHasMore);
   const [nextCursor, setNextCursor] = useState(initialNextCursor);
@@ -193,12 +213,20 @@ export function MessageList({
   const listRef = useRef<HTMLDivElement | null>(null);
   const loadingRef = useRef(false);
   const longPressTimer = useRef<number | null>(null);
+  const skipScrollReset = useRef(false);
+  const didRestoreScroll = useRef(false);
+
+  const [settings, setSettings] = useState<UserSettings>(readLocalSettings);
+  const [inspectImage, setInspectImage] = useState<InspectImageInfo | null>(null);
+  const [editContentMsg, setEditContentMsg] = useState<MessageDto | null>(null);
+  const [editContentDraft, setEditContentDraft] = useState("");
 
   // Editor state
   const [menu, setMenu] = useState<{
     x: number;
     y: number;
     message: MessageDto;
+    kind: "message" | "profile";
   } | null>(null);
   const [editSpeakerMsg, setEditSpeakerMsg] = useState<MessageDto | null>(null);
   const [splitOrigin, setSplitOrigin] = useState<MessageDto | null>(null);
@@ -212,14 +240,60 @@ export function MessageList({
 
   const isEdit = mode === "edit";
 
-  // Reset when section changes
+  useEffect(() => {
+    setSettings(readLocalSettings());
+    const onSettings = (e: Event) => {
+      const detail = (e as CustomEvent<UserSettings>).detail;
+      if (detail) setSettings(detail);
+      else setSettings(readLocalSettings());
+    };
+    window.addEventListener(SETTINGS_CHANGED_EVENT, onSettings);
+    return () => window.removeEventListener(SETTINGS_CHANGED_EVENT, onSettings);
+  }, []);
+
+  // Persist scroll while navigating / before unload
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const persist = () => {
+      saveSharedSectionScroll(sectionId, captureListScroll(el));
+    };
+    el.addEventListener("scroll", persist, { passive: true });
+    window.addEventListener("pagehide", persist);
+    return () => {
+      persist();
+      el.removeEventListener("scroll", persist);
+      window.removeEventListener("pagehide", persist);
+    };
+  }, [sectionId, messages.length]);
+
+  // Reset when section changes; keep scroll across editor enter/exit and edit completion
   useEffect(() => {
     setMessages(initialMessages);
     setHasMore(initialHasMore);
     setNextCursor(initialNextCursor);
     setSv(sectionVersion);
     setGv(globalVersion);
-    if (listRef.current) listRef.current.scrollTop = 0;
+
+    const el = listRef.current;
+    if (skipScrollReset.current) {
+      skipScrollReset.current = false;
+      requestAnimationFrame(() => {
+        const snap = loadSharedSectionScroll(sectionId);
+        if (el) restoreListScroll(el, snap);
+      });
+      return;
+    }
+
+    // First paint for this section: restore shared scroll if present (editor/read switch)
+    if (!didRestoreScroll.current) {
+      didRestoreScroll.current = true;
+      requestAnimationFrame(() => {
+        const snap = loadSharedSectionScroll(sectionId);
+        if (el && snap) restoreListScroll(el, snap);
+        else if (el) el.scrollTop = 0;
+      });
+    }
   }, [
     sectionId,
     initialMessages,
@@ -229,9 +303,69 @@ export function MessageList({
     globalVersion,
   ]);
 
+  // Reset restore flag when section id changes
+  useEffect(() => {
+    didRestoreScroll.current = false;
+  }, [sectionId]);
+
+  // Deep-link hash #msg-id
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    const hash = window.location.hash;
+    if (!hash.startsWith("#msg-")) return;
+    const id = hash.slice(5);
+    const t = window.setTimeout(() => {
+      const el = document.getElementById(`msg-${id}`);
+      if (el) {
+        el.scrollIntoView({ behavior: "smooth", block: "center" });
+        el.classList.add("ring-1", "ring-[var(--discord-accent)]");
+        setTimeout(() => {
+          el.classList.remove("ring-1", "ring-[var(--discord-accent)]");
+        }, 1500);
+      }
+    }, 100);
+    return () => window.clearTimeout(t);
+  }, [messages.length, sectionId]);
+
   const reload = useCallback(() => {
+    if (listRef.current) {
+      saveSharedSectionScroll(sectionId, captureListScroll(listRef.current));
+    }
+    skipScrollReset.current = true;
     router.refresh();
-  }, [router]);
+  }, [router, sectionId]);
+
+  async function copyText(label: string, value: string) {
+    try {
+      await navigator.clipboard.writeText(value);
+      toast(`${label} copied`, "success");
+    } catch {
+      toast(`Could not copy ${label}`, "error");
+    }
+  }
+
+  async function copyProfileImage(url: string) {
+    try {
+      const res = await fetch(url);
+      const blob = await res.blob();
+      if (typeof ClipboardItem !== "undefined" && navigator.clipboard?.write) {
+        await navigator.clipboard.write([
+          new ClipboardItem({ [blob.type || "image/png"]: blob }),
+        ]);
+        toast("Profile image copied", "success");
+        return;
+      }
+      await navigator.clipboard.writeText(url);
+      toast("Profile image link copied", "success");
+    } catch {
+      try {
+        await navigator.clipboard.writeText(url);
+        toast("Profile image link copied", "success");
+      } catch {
+        toast("Could not copy profile image", "error");
+      }
+    }
+  }
 
   const loadMore = useCallback(async () => {
     if (!hasMore || !nextCursor || loadingRef.current) return;
@@ -286,71 +420,205 @@ export function MessageList({
     }
   }, []);
 
-  const openMenu = useCallback((e: { clientX: number; clientY: number }, msg: MessageDto) => {
-    setMenu({ x: e.clientX, y: e.clientY, message: msg });
-  }, []);
+  const openMenu = useCallback(
+    (
+      e: { clientX: number; clientY: number },
+      msg: MessageDto,
+      kind: "message" | "profile" = "message"
+    ) => {
+      setMenu({ x: e.clientX, y: e.clientY, message: msg, kind });
+    },
+    []
+  );
 
-  const menuItemsFor = useCallback(
+  const profileMenuItems = useCallback(
     (msg: MessageDto): ContextMenuItem[] => {
-      const items: ContextMenuItem[] = [
+      return [
         {
-          id: "edit-speaker",
-          label: "Edit Character",
-          onSelect: () => setEditSpeakerMsg(msg),
+          id: "copy-profile-image",
+          label: "Copy profile image",
+          onSelect: () => void copyProfileImage(msg.authorAvatar),
         },
         {
-          id: "separate",
-          label: "Separate Character",
-          onSelect: () => {
-            setSplitOrigin(msg);
-            setEditSplitId(null);
-            setSplitActive(true);
-          },
+          id: "copy-profile-link",
+          label: "Copy link to image",
+          onSelect: () => void copyText("Image link", msg.authorAvatar),
+        },
+        {
+          id: "copy-user-id",
+          label: "Copy user ID",
+          onSelect: () => void copyText("User ID", msg.authorId),
         },
       ];
-      if (msg.splitId) {
+    },
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [toast]
+  );
+
+  const menuItemsFor = useCallback(
+    (msg: MessageDto, kind: "message" | "profile"): ContextMenuItem[] => {
+      if (kind === "profile") {
+        return profileMenuItems(msg);
+      }
+
+      const items: ContextMenuItem[] = [
+        {
+          id: "goto-discord",
+          label: "Go to message on Discord",
+          onSelect: () => {
+            const url = discordMessageUrl(msg.guildId, msg.channelId, msg.id);
+            window.open(url, "_blank", "noopener,noreferrer");
+          },
+        },
+        {
+          id: "copy-discord-link",
+          label: "Copy Discord link",
+          onSelect: () =>
+            void copyText(
+              "Discord link",
+              discordMessageUrl(msg.guildId, msg.channelId, msg.id)
+            ),
+        },
+        {
+          id: "copy-message-id",
+          label: "Copy message ID",
+          onSelect: () => void copyText("Message ID", msg.id),
+        },
+        ...profileMenuItems(msg),
+      ];
+
+      if (isEdit) {
         items.push(
           {
-            id: "edit-char",
-            label: "Edit Separated Character",
-            onSelect: () => {
-              setSplitOrigin(msg);
-              setEditSplitId(msg.splitId!);
-              setSplitActive(true);
-            },
+            id: "edit-speaker",
+            label: "Edit Character",
+            onSelect: () => setEditSpeakerMsg(msg),
           },
           {
-            id: "delete-char",
-            label: "Delete Character",
-            danger: true,
-            onSelect: async () => {
-              if (!confirm("Delete this character split and restore original speaker?"))
-                return;
-              try {
-                const res = await fetch(`/api/editor/splits/${msg.splitId}`, {
-                  method: "DELETE",
-                  headers: { "Content-Type": "application/json" },
-                  body: JSON.stringify({ baseSectionVersion: sv }),
-                });
-                const data = await res.json();
-                if (res.status === 409) {
-                  toast(COPY.conflict, "error");
-                  reload();
+            id: "separate",
+            label: "Separate Character",
+            onSelect: () => {
+              setSplitOrigin(msg);
+              setEditSplitId(null);
+              setSplitActive(true);
+            },
+          }
+        );
+        if (msg.splitId) {
+          items.push(
+            {
+              id: "edit-char",
+              label: "Edit Separated Character",
+              onSelect: () => {
+                setSplitOrigin(msg);
+                setEditSplitId(msg.splitId!);
+                setSplitActive(true);
+              },
+            },
+            {
+              id: "delete-char",
+              label: "Delete Character",
+              danger: true,
+              onSelect: async () => {
+                if (
+                  !confirm(
+                    "Delete this character split and restore original speaker?"
+                  )
+                )
                   return;
+                try {
+                  const res = await fetch(`/api/editor/splits/${msg.splitId}`, {
+                    method: "DELETE",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ baseSectionVersion: sv }),
+                  });
+                  const data = await res.json();
+                  if (res.status === 409) {
+                    toast(COPY.conflict, "error");
+                    reload();
+                    return;
+                  }
+                  if (!res.ok) throw new Error(data.error || "Delete failed");
+                  toast("Character deleted", "success");
+                  reload();
+                } catch (err) {
+                  toast(
+                    err instanceof Error ? err.message : String(err),
+                    "error"
+                  );
                 }
-                if (!res.ok) throw new Error(data.error || "Delete failed");
-                toast("Character deleted", "success");
+              },
+            }
+          );
+        }
+      }
+
+      if (isEdit && isAdmin) {
+        items.push(
+          {
+            id: "admin-hide",
+            label: msg.isHidden ? "Unhide message" : "Hide message",
+            danger: !msg.isHidden,
+            onSelect: async () => {
+              try {
+                if (msg.isHidden) {
+                  const res = await fetch("/api/editor/messages", {
+                    method: "DELETE",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      messageId: msg.id,
+                      sectionId,
+                      baseSectionVersion: sv,
+                    }),
+                  });
+                  const data = await res.json();
+                  if (res.status === 409) {
+                    toast(COPY.conflict, "error");
+                    reload();
+                    return;
+                  }
+                  if (!res.ok) throw new Error(data.error || "Failed");
+                  toast("Message unhidden", "success");
+                } else {
+                  const res = await fetch("/api/editor/messages", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      messageId: msg.id,
+                      sectionId,
+                      hidden: true,
+                      baseSectionVersion: sv,
+                    }),
+                  });
+                  const data = await res.json();
+                  if (res.status === 409) {
+                    toast(COPY.conflict, "error");
+                    reload();
+                    return;
+                  }
+                  if (!res.ok) throw new Error(data.error || "Failed");
+                  toast("Message hidden from non-admins", "success");
+                }
                 reload();
               } catch (err) {
                 toast(err instanceof Error ? err.message : String(err), "error");
               }
             },
+          },
+          {
+            id: "admin-edit",
+            label: "Edit message content",
+            onSelect: () => {
+              setEditContentMsg(msg);
+              setEditContentDraft(msg.content);
+            },
           }
         );
       }
+
       return items;
     },
-    [sv, toast, reload]
+    [sv, toast, reload, isEdit, isAdmin, sectionId, profileMenuItems]
   );
 
   const handleMessageClick = useCallback(
@@ -407,7 +675,7 @@ export function MessageList({
 
   return (
     <>
-    <div ref={listRef} className="flex-1 overflow-y-auto px-2 sm:px-4 py-3 sm:py-4">
+    <div ref={listRef} className="flex-1 overflow-y-auto px-2 sm:px-4 py-3 sm:py-4 archive-message-list">
       {messages.map((msg, idx) => {
         const prev = messages[idx - 1];
         const prevKey = prev?.effectiveAuthorKey ?? (prev ? `user:${prev.authorId}` : null);
@@ -420,11 +688,18 @@ export function MessageList({
           Boolean(msg.replyToId) ||
           Boolean(interactionInfo(msg.raw));
 
+        const showChannelDivider =
+          Boolean(msg.channelName) &&
+          (!prev ||
+            prev.channelId !== msg.channelId ||
+            prev.channelName !== msg.channelName);
+
         const mdOpts: DiscordMarkdownOptions = {
           emojiUrls: msg.emojiUrls,
           userNames: msg.mentionNames.users,
           roleNames: msg.mentionNames.roles,
           channelNames: msg.mentionNames.channels,
+          showLanguageLabels: Boolean(settings.showCodeLanguageLabels),
         };
 
         const embeds = embedsFromRaw(msg.raw);
@@ -457,23 +732,33 @@ export function MessageList({
         const isSelected = selectedIds.has(msg.id);
 
         return (
+          <div key={msg.id}>
+          {showChannelDivider && (
+            <div
+              className="flex items-center gap-2 my-3 px-1 text-xs text-[var(--discord-muted)]"
+              role="separator"
+              aria-label={`Channel ${msg.channelName}`}
+            >
+              <div className="flex-1 h-px bg-[var(--discord-muted)]/25" />
+              <span className="font-semibold tracking-wide uppercase opacity-80">
+                #{msg.channelName}
+              </span>
+              <div className="flex-1 h-px bg-[var(--discord-muted)]/25" />
+            </div>
+          )}
           <div
-            key={msg.id}
             id={`msg-${msg.id}`}
             className={cn(
               "group relative flex gap-2.5 sm:gap-4 py-0.5 px-1.5 sm:px-2 -mx-1.5 sm:-mx-2 rounded hover:bg-[var(--discord-message-hover)] transition-shadow",
               showHeader ? "mt-4" : "",
               isSelected &&
-                "bg-[rgba(88,101,242,0.25)] ring-1 ring-[var(--discord-accent)]"
+                "bg-[rgba(88,101,242,0.25)] ring-1 ring-[var(--discord-accent)]",
+              msg.isHidden && isAdmin && "opacity-60 outline outline-1 outline-amber-500/40"
             )}
-            onContextMenu={
-              isEdit
-                ? (e) => {
-                    e.preventDefault();
-                    openMenu(e, msg);
-                  }
-                : undefined
-            }
+            onContextMenu={(e) => {
+              e.preventDefault();
+              openMenu(e, msg, "message");
+            }}
             onClick={
               splitActive
                 ? () => handleMessageClick(msg)
@@ -484,40 +769,41 @@ export function MessageList({
                 ? () => handleMessageHover(msg)
                 : undefined
             }
-            onTouchStart={
-              isEdit
-                ? (e) => {
-                    const t = e.touches[0];
-                    if (!t) return;
-                    longPressTimer.current = window.setTimeout(() => {
-                      openMenu({ clientX: t.clientX, clientY: t.clientY }, msg);
-                    }, 500);
-                  }
-                : undefined
-            }
-            onTouchEnd={
-              isEdit
-                ? () => {
-                    if (longPressTimer.current)
-                      window.clearTimeout(longPressTimer.current);
-                  }
-                : undefined
-            }
-            onTouchMove={
-              isEdit
-                ? () => {
-                    if (longPressTimer.current)
-                      window.clearTimeout(longPressTimer.current);
-                  }
-                : undefined
-            }
+            onTouchStart={(e) => {
+              const t = e.touches[0];
+              if (!t) return;
+              longPressTimer.current = window.setTimeout(() => {
+                openMenu({ clientX: t.clientX, clientY: t.clientY }, msg, "message");
+              }, 500);
+            }}
+            onTouchEnd={() => {
+              if (longPressTimer.current)
+                window.clearTimeout(longPressTimer.current);
+            }}
+            onTouchMove={() => {
+              if (longPressTimer.current)
+                window.clearTimeout(longPressTimer.current);
+            }}
           >
             {showHeader ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img
                 src={msg.authorAvatar}
                 alt=""
-                className="w-8 h-8 sm:w-10 sm:h-10 rounded-full flex-shrink-0 mt-0.5 object-cover"
+                className="w-8 h-8 sm:w-10 sm:h-10 rounded-full flex-shrink-0 mt-0.5 object-cover cursor-pointer"
+                onContextMenu={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  openMenu(e, msg, "profile");
+                }}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  openMenu(
+                    { clientX: e.clientX, clientY: e.clientY },
+                    msg,
+                    "profile"
+                  );
+                }}
               />
             ) : (
               <div className="w-8 sm:w-10 flex-shrink-0 flex justify-center pt-0.5">
@@ -555,7 +841,22 @@ export function MessageList({
 
               {showHeader && (
                 <div className="flex items-baseline gap-2 mb-0.5 min-w-0">
-                  <span className="font-medium text-white hover:underline cursor-default truncate min-w-0">
+                  <span
+                    className="font-medium text-white hover:underline cursor-pointer truncate min-w-0"
+                    onContextMenu={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      openMenu(e, msg, "profile");
+                    }}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      openMenu(
+                        { clientX: e.clientX, clientY: e.clientY },
+                        msg,
+                        "profile"
+                      );
+                    }}
+                  >
                     {msg.authorName}
                     {msg.authorBot && (
                       <span className="ml-1 text-[10px] font-semibold uppercase bg-[var(--discord-accent)] text-white px-1 py-0.5 rounded align-middle">
@@ -563,12 +864,9 @@ export function MessageList({
                       </span>
                     )}
                   </span>
-                  {msg.isEdited && (
-                    <span
-                      title={COPY.editedIndicator}
-                      className="text-[var(--discord-muted)] flex-shrink-0"
-                    >
-                      <Pencil className="w-3 h-3 inline" />
+                  {msg.isHidden && isAdmin && (
+                    <span className="text-[10px] uppercase tracking-wide text-amber-400 flex-shrink-0">
+                      Hidden
                     </span>
                   )}
                   <span className="text-xs text-[var(--discord-muted)] whitespace-nowrap flex-shrink-0">
@@ -582,16 +880,32 @@ export function MessageList({
               {imageAtts.length > 0 && (
                 <div className="mt-1 flex flex-wrap gap-2">
                   {imageAtts.map((att) => (
-                    <LazyImage
+                    <button
                       key={att.id}
-                      src={att.url}
-                      alt={att.filename}
-                      width={att.width}
-                      height={att.height}
-                      isSpoiler={att.isSpoiler}
-                      href={att.url}
-                      maxHeight={320}
-                    />
+                      type="button"
+                      className="inline-block max-w-full text-left p-0 border-0 bg-transparent cursor-zoom-in"
+                      onClick={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setInspectImage({
+                          src: att.url,
+                          filename: att.filename,
+                          createdAt: msg.createdAt,
+                          width: att.width,
+                          height: att.height,
+                          size: att.size,
+                        });
+                      }}
+                    >
+                      <LazyImage
+                        src={att.url}
+                        alt={att.filename}
+                        width={att.width}
+                        height={att.height}
+                        isSpoiler={att.isSpoiler}
+                        maxHeight={320}
+                      />
+                    </button>
                   ))}
                 </div>
               )}
@@ -794,7 +1108,7 @@ export function MessageList({
               )}
             </div>
 
-            {isEdit && !splitActive && (
+            {!splitActive && (
               <button
                 type="button"
                 aria-label="Message actions"
@@ -802,12 +1116,17 @@ export function MessageList({
                 onClick={(e) => {
                   e.stopPropagation();
                   const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                  openMenu({ clientX: rect.left, clientY: rect.bottom }, msg);
+                  openMenu(
+                    { clientX: rect.left, clientY: rect.bottom },
+                    msg,
+                    "message"
+                  );
                 }}
               >
                 <MoreHorizontal className="w-4 h-4" />
               </button>
             )}
+          </div>
           </div>
         );
       })}
@@ -827,13 +1146,83 @@ export function MessageList({
       </div>
     </div>
 
-    {menu && isEdit && (
+    {menu && (
       <MessageContextMenu
         x={menu.x}
         y={menu.y}
-        items={menuItemsFor(menu.message)}
+        items={menuItemsFor(menu.message, menu.kind)}
         onClose={() => setMenu(null)}
       />
+    )}
+
+    <ImageInspect image={inspectImage} onClose={() => setInspectImage(null)} />
+
+    {editContentMsg && isAdmin && (
+      <div
+        className="fixed inset-0 z-[85] flex items-center justify-center bg-black/60 p-4"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Edit message content"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) setEditContentMsg(null);
+        }}
+      >
+        <div className="w-full max-w-lg rounded-xl bg-[var(--discord-sidebar)] border border-black/30 shadow-2xl p-4 space-y-3">
+          <h3 className="text-white font-semibold text-sm">Edit message content</h3>
+          <p className="text-xs text-[var(--discord-muted)]">
+            Overlay edit — archive source is unchanged. Visible to everyone; hidden
+            messages stay admin-only.
+          </p>
+          <textarea
+            value={editContentDraft}
+            onChange={(e) => setEditContentDraft(e.target.value)}
+            rows={8}
+            className="w-full rounded-md bg-[var(--discord-channel)] border border-black/30 text-sm text-white p-3 focus:outline-none focus:border-[var(--discord-accent)]"
+          />
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              className="text-sm px-3 py-1.5 rounded text-[var(--discord-muted)] hover:text-white"
+              onClick={() => setEditContentMsg(null)}
+            >
+              Cancel
+            </button>
+            <button
+              type="button"
+              className="text-sm px-3 py-1.5 rounded bg-[var(--discord-accent)] text-white"
+              onClick={async () => {
+                try {
+                  const res = await fetch("/api/editor/messages", {
+                    method: "POST",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({
+                      messageId: editContentMsg.id,
+                      sectionId,
+                      content: editContentDraft,
+                      hidden: editContentMsg.isHidden ?? false,
+                      baseSectionVersion: sv,
+                    }),
+                  });
+                  const data = await res.json();
+                  if (res.status === 409) {
+                    toast(COPY.conflict, "error");
+                    reload();
+                    return;
+                  }
+                  if (!res.ok) throw new Error(data.error || "Save failed");
+                  toast("Message content updated", "success");
+                  setEditContentMsg(null);
+                  reload();
+                } catch (err) {
+                  toast(err instanceof Error ? err.message : String(err), "error");
+                }
+              }}
+            >
+              Save
+            </button>
+          </div>
+        </div>
+      </div>
     )}
 
     {isEdit && (

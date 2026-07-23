@@ -132,7 +132,7 @@ export function SectionSidebar({
 
   return (
     <>
-      <div className="h-12 min-h-12 px-2 flex items-center shadow-md border-b border-black/20 gap-1 flex-shrink-0">
+      <div className="h-12 min-h-12 px-3 flex items-center shadow-md border-b border-black/20 gap-2 flex-shrink-0">
         {chapters.length > 0 ? (
           <label className="flex-1 min-w-0 relative">
             <span className="sr-only">Chapter</span>
@@ -166,7 +166,7 @@ export function SectionSidebar({
             onClick={onHideSidebar}
             title="Hide section sidebar"
             aria-label="Hide section sidebar"
-            className="hidden md:inline-flex flex-shrink-0 p-1.5 rounded text-[var(--discord-muted)] hover:text-white hover:bg-[var(--discord-hover)] chrome-focus"
+            className="hidden md:inline-flex flex-shrink-0 items-center justify-center w-9 h-9 ml-1 rounded-md text-[var(--discord-muted)] hover:text-white hover:bg-[var(--discord-hover)] chrome-focus"
           >
             <PanelLeftClose className="w-4 h-4" />
           </button>

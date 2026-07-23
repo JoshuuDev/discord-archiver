@@ -9,6 +9,7 @@ export type CharacterPresetOption = {
   avatarKey: string | null;
   avatarUrl: string | null;
   scope?: "global" | "user";
+  pinned?: boolean;
 };
 
 interface Props {
@@ -37,6 +38,7 @@ export function CharacterPresetSelector({
 }: Props) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
+  const [sort, setSort] = useState<"alpha" | "most_used" | "recent">("alpha");
   const [presets, setPresets] = useState<CharacterPresetOption[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -44,14 +46,13 @@ export function CharacterPresetSelector({
   const searchRef = useRef<HTMLInputElement>(null);
 
   const load = useCallback(
-    async (q: string) => {
+    async (q: string, sortMode: typeof sort) => {
       setLoading(true);
       setError(null);
       try {
-        const url = q
-          ? `${fetchUrl}?q=${encodeURIComponent(q)}`
-          : fetchUrl;
-        const res = await fetch(url);
+        const params = new URLSearchParams({ sort: sortMode });
+        if (q) params.set("q", q);
+        const res = await fetch(`${fetchUrl}?${params}`);
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Failed to load presets");
         setPresets(
@@ -63,11 +64,13 @@ export function CharacterPresetSelector({
               avatarUrl: string | null;
               scope?: "global" | "user";
               ownerId?: string | null;
+              pinned?: boolean;
             }) => ({
               id: p.id,
               name: p.name,
               avatarKey: p.avatarKey,
               avatarUrl: p.avatarUrl,
+              pinned: Boolean(p.pinned),
               scope:
                 p.scope ??
                 (p.ownerId ? ("user" as const) : ("global" as const)),
@@ -86,8 +89,8 @@ export function CharacterPresetSelector({
 
   useEffect(() => {
     if (!open) return;
-    void load(query);
-  }, [open, query, load]);
+    void load(query, sort);
+  }, [open, query, sort, load]);
 
   useEffect(() => {
     if (!open) return;
@@ -144,6 +147,11 @@ export function CharacterPresetSelector({
               : "bg-[var(--discord-accent)]/15")
         )}
       >
+        {p.pinned && (
+          <span className="text-[10px] text-amber-300 flex-shrink-0" title="Pinned">
+            📌
+          </span>
+        )}
         {p.avatarUrl ? (
           // eslint-disable-next-line @next/next/no-img-element
           <img
@@ -215,7 +223,7 @@ export function CharacterPresetSelector({
 
       {open && (
         <div className="absolute z-50 mt-1 w-full min-w-[16rem] rounded-lg border border-black/40 bg-[var(--discord-sidebar)] shadow-2xl overflow-hidden">
-          <div className="p-2 border-b border-black/20">
+          <div className="p-2 border-b border-black/20 space-y-1.5">
             <input
               ref={searchRef}
               type="search"
@@ -224,6 +232,20 @@ export function CharacterPresetSelector({
               placeholder="Search by name…"
               className="w-full bg-[var(--discord-channel)] border border-[#1e1f22] rounded-md px-2.5 py-1.5 text-sm focus:outline-none focus:border-[var(--discord-accent)]"
             />
+            <label className="flex items-center gap-2 text-[10px] text-[var(--discord-muted)]">
+              <span className="shrink-0">Sort</span>
+              <select
+                value={sort}
+                onChange={(e) =>
+                  setSort(e.target.value as "alpha" | "most_used" | "recent")
+                }
+                className="flex-1 bg-[var(--discord-channel)] border border-[#1e1f22] rounded px-1.5 py-1 text-xs text-white"
+              >
+                <option value="alpha">A–Z</option>
+                <option value="most_used">Most used (you)</option>
+                <option value="recent">Recently used (you)</option>
+              </select>
+            </label>
           </div>
           <div className="max-h-56 overflow-y-auto">
             {loading && (

@@ -270,6 +270,8 @@ model CharacterPreset {
   note        String?
   /// null = global admin catalog; Discord snowflake = user-private preset
   ownerId     String?
+  /// Pinned within its scope (global catalog pin or owner pin for user presets).
+  pinned      Boolean   @default(false)
   createdById String
   updatedById String
   createdAt   DateTime  @default(now())
@@ -278,11 +280,50 @@ model CharacterPreset {
 
   speakerOverrides SpeakerOverride[]
   characterSplits  CharacterSplit[]
+  usage            CharacterPresetUsage[]
 
   @@index([name])
   @@index([deletedAt])
   @@index([ownerId, deletedAt])
   @@index([ownerId, name])
+  @@index([pinned])
+}
+
+/// Per-user preset usage for "most used" / "recently used" sorts (not global).
+model CharacterPresetUsage {
+  id         String   @id @default(cuid())
+  userId     String
+  presetId   String
+  useCount   Int      @default(0)
+  lastUsedAt DateTime @default(now())
+
+  preset     CharacterPreset @relation(fields: [presetId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, presetId])
+  @@index([userId, lastUsedAt])
+  @@index([userId, useCount])
+  @@index([presetId])
+}
+
+/// Admin message hide / content override (archive tables stay immutable).
+model MessageContentOverride {
+  id            String    @id @default(cuid())
+  messageId     String    @unique
+  sectionId     String?
+  /// When true, non-admins do not receive the message body.
+  hidden        Boolean   @default(false)
+  /// null = no content override (hide-only or cleared edit)
+  content       String?   @db.Text
+  version       Int       @default(1)
+  createdById   String
+  updatedById   String
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  deletedAt     DateTime?
+
+  @@index([sectionId])
+  @@index([hidden])
+  @@index([deletedAt])
 }
 
 /// Global or per-section speaker display override (nick + avatar).

@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireEditor } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { resolveCharacterPresetId } from "@/lib/characterPresets";
+import {
+  recordPresetUsage,
+  resolveCharacterPresetId,
+} from "@/lib/characterPresets";
 import {
   bumpGlobalVersion,
   bumpSectionVersion,
@@ -182,6 +185,14 @@ export async function POST(req: NextRequest) {
   });
 
   invalidateOverlayCache();
+
+  if (presetRes.characterPresetId) {
+    try {
+      await recordPresetUsage(user.discordId, presetRes.characterPresetId);
+    } catch {
+      /* usage is best-effort */
+    }
+  }
 
   return NextResponse.json({ ok: true, override: record });
 }

@@ -88,7 +88,7 @@ console.log("discordMarkdown tests\n");
   // Content may be split by hljs spans; check pieces
   assertIncludes(html, "const", "code keyword present");
   assertIncludes(html, " x = ", "code body fragment");
-  assertNotIncludes(html, "discord-codeblock-lang", "language label not shown");
+  assertNotIncludes(html, "discord-codeblock-lang", "language label not shown by default");
   assertIncludes(html, "hljs", "hljs class present");
 }
 
@@ -97,6 +97,15 @@ console.log("discordMarkdown tests\n");
   const html = discordMarkdownToHtml("```js\nconst x = 1;\n```");
   assertIncludes(html, "hljs-keyword", "js keywords highlighted");
   assertNotIncludes(html, "discord-codeblock-lang", "no lang chrome on js");
+}
+
+// Language label when setting enabled
+{
+  const html = discordMarkdownToHtml("```js\nconst x = 1\n```", {
+    showLanguageLabels: true,
+  });
+  assertIncludes(html, "discord-codeblock-lang", "language label shown when enabled");
+  assertIncludes(html, ">js<", "lang token in label");
 }
 
 // ANSI colored code block

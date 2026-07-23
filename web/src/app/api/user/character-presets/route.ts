@@ -6,7 +6,9 @@ import {
   deleteCharacterPreset,
   toPresetDto,
   usageCountsForPresets,
+  userUsageForPresets,
 } from "@/lib/characterPresets";
+import { sortPresets, type PresetSortMode } from "@/lib/presetSort";
 
 async function requireSignedIn() {
   const session = await auth();
@@ -23,6 +25,11 @@ export async function GET(req: NextRequest) {
   }
 
   const q = req.nextUrl.searchParams.get("q")?.trim() || "";
+  const sortParam = (req.nextUrl.searchParams.get("sort") || "alpha") as PresetSortMode;
+  const sort: PresetSortMode =
+    sortParam === "most_used" || sortParam === "recent" || sortParam === "alpha"
+      ? sortParam
+      : "alpha";
 
   const presets = await prisma.characterPreset.findMany({
     where: {
@@ -32,13 +39,37 @@ export async function GET(req: NextRequest) {
         ? { name: { contains: q, mode: "insensitive" as const } }
         : {}),
     },
-    orderBy: { updatedAt: "desc" },
   });
 
   const usage = await usageCountsForPresets(presets.map((p) => p.id));
+  const userUsage = await userUsageForPresets(
+    user.discordId,
+    presets.map((p) => p.id)
+  );
+
+  const dtos = presets.map((p) => {
+    const u = userUsage.get(p.id);
+    return toPresetDto(
+      p,
+      usage.get(p.id) || 0,
+      u
+        ? { useCount: u.useCount, lastUsedAt: u.lastUsedAt }
+        : { useCount: 0, lastUsedAt: null }
+    );
+  });
+
+  const sorted = sortPresets(
+    dtos.map((p) => ({
+      ...p,
+      userUseCount: p.userUseCount ?? 0,
+      userLastUsedAt: p.userLastUsedAt ?? null,
+    })),
+    sort
+  );
 
   return NextResponse.json({
-    presets: presets.map((p) => toPresetDto(p, usage.get(p.id) || 0)),
+    presets: sorted,
+    sort,
   });
 }
 
@@ -82,11 +113,12 @@ export async function PATCH(req: NextRequest) {
   }
 
   const body = await req.json();
-  const { id, name, note, avatarKey } = body as {
+  const { id, name, note, avatarKey, pinned } = body as {
     id?: string;
     name?: string;
     note?: string | null;
     avatarKey?: string | null;
+    pinned?: boolean;
   };
 
   if (!id) {
@@ -121,6 +153,7 @@ export async function PATCH(req: NextRequest) {
       name: nextName,
       note: nextNote,
       avatarKey: nextAvatarKey,
+      ...(typeof pinned === "boolean" ? { pinned } : {}),
       updatedById: user.discordId,
     },
   });

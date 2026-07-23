@@ -4,17 +4,21 @@ import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { COPY } from "@/lib/copy";
 import {
+  LAYOUT_OPTIONS,
+  THEME_OPTIONS,
   mergeSettings,
   parseSettings,
   persistSettings,
   readLocalSettings,
+  type LayoutId,
+  type ThemeId,
   type UserSettings,
 } from "@/lib/settings";
 import { CharacterPresetsManager } from "./CharacterPresetsManager";
 import { useToast } from "./Toast";
 import { cn } from "@/lib/utils";
 
-type Category = "general" | "user-presets";
+type Category = "general" | "appearance" | "user-presets";
 
 interface Props {
   open: boolean;
@@ -92,8 +96,13 @@ export function SettingsModal({ open, onClose }: Props) {
 
   const categories: { id: Category; label: string }[] = [
     { id: "general", label: "General" },
+    { id: "appearance", label: "Theme & layout" },
     { id: "user-presets", label: "User Character Presets" },
   ];
+
+  const isMobileViewport =
+    typeof window !== "undefined" &&
+    window.matchMedia("(max-width: 767px)").matches;
 
   return (
     <div
@@ -223,6 +232,134 @@ export function SettingsModal({ open, onClose }: Props) {
                     </span>
                   </span>
                 </label>
+
+                <label className="flex items-start gap-3 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    className="mt-1"
+                    checked={Boolean(settings.showCodeLanguageLabels)}
+                    disabled={saving}
+                    onChange={(e) =>
+                      void save({
+                        ...settings,
+                        showCodeLanguageLabels: e.target.checked,
+                      })
+                    }
+                  />
+                  <span>
+                    <span className="text-sm text-white block">
+                      Show code block language labels
+                    </span>
+                    <span className="text-xs text-[var(--discord-muted)]">
+                      Display the language tag (e.g. js, python) above fenced
+                      code blocks, as in the previous archive chrome.
+                    </span>
+                  </span>
+                </label>
+              </div>
+            )}
+
+            {category === "appearance" && (
+              <div className="space-y-6 max-w-lg">
+                <div>
+                  <h3 className="text-sm font-semibold text-white mb-2">
+                    Color theme
+                  </h3>
+                  <div className="space-y-2">
+                    {THEME_OPTIONS.map((t) => (
+                      <label
+                        key={t.id}
+                        className={cn(
+                          "flex items-start gap-3 cursor-pointer rounded-lg border px-3 py-2.5",
+                          (settings.theme || "default") === t.id
+                            ? "border-[var(--discord-accent)] bg-[var(--discord-accent)]/10"
+                            : "border-black/20 hover:bg-[var(--discord-hover)]"
+                        )}
+                      >
+                        <input
+                          type="radio"
+                          name="theme"
+                          className="mt-1"
+                          checked={(settings.theme || "default") === t.id}
+                          disabled={saving}
+                          onChange={() =>
+                            void save({
+                              ...settings,
+                              theme: t.id as ThemeId,
+                            })
+                          }
+                        />
+                        <span>
+                          <span className="text-sm text-white block">
+                            {t.label}
+                          </span>
+                          <span className="text-xs text-[var(--discord-muted)]">
+                            {t.description}
+                          </span>
+                        </span>
+                      </label>
+                    ))}
+                  </div>
+                </div>
+
+                <div>
+                  <h3 className="text-sm font-semibold text-white mb-2">
+                    Archive layout
+                  </h3>
+                  <p className="text-xs text-[var(--discord-muted)] mb-2">
+                    Alternate layouts are desktop-only and blocked on mobile
+                    viewports (phones keep the default Discord-like layout).
+                  </p>
+                  <div className="space-y-2">
+                    {LAYOUT_OPTIONS.map((l) => {
+                      const blocked = l.desktopOnly && isMobileViewport;
+                      return (
+                        <label
+                          key={l.id}
+                          className={cn(
+                            "flex items-start gap-3 rounded-lg border px-3 py-2.5",
+                            blocked
+                              ? "opacity-50 cursor-not-allowed border-black/10"
+                              : "cursor-pointer",
+                            (settings.layout || "default") === l.id
+                              ? "border-[var(--discord-accent)] bg-[var(--discord-accent)]/10"
+                              : "border-black/20 hover:bg-[var(--discord-hover)]"
+                          )}
+                        >
+                          <input
+                            type="radio"
+                            name="layout"
+                            className="mt-1"
+                            checked={(settings.layout || "default") === l.id}
+                            disabled={saving || blocked}
+                            onChange={() =>
+                              void save({
+                                ...settings,
+                                layout: l.id as LayoutId,
+                              })
+                            }
+                          />
+                          <span>
+                            <span className="text-sm text-white block">
+                              {l.label}
+                              {l.desktopOnly && (
+                                <span className="ml-2 text-[10px] uppercase text-[var(--discord-muted)]">
+                                  Desktop
+                                </span>
+                              )}
+                            </span>
+                            <span className="text-xs text-[var(--discord-muted)]">
+                              {l.description}
+                              {blocked
+                                ? " — unavailable on this mobile viewport."
+                                : ""}
+                            </span>
+                          </span>
+                        </label>
+                      );
+                    })}
+                  </div>
+                </div>
               </div>
             )}
 
