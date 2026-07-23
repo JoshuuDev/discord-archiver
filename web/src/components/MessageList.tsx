@@ -561,44 +561,29 @@ export function MessageList({
             danger: !msg.isHidden,
             onSelect: async () => {
               try {
-                if (msg.isHidden) {
-                  const res = await fetch("/api/editor/messages", {
-                    method: "DELETE",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      messageId: msg.id,
-                      sectionId,
-                      baseSectionVersion: sv,
-                    }),
-                  });
-                  const data = await res.json();
-                  if (res.status === 409) {
-                    toast(COPY.conflict, "error");
-                    reload();
-                    return;
-                  }
-                  if (!res.ok) throw new Error(data.error || "Failed");
-                  toast("Message unhidden", "success");
-                } else {
-                  const res = await fetch("/api/editor/messages", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                      messageId: msg.id,
-                      sectionId,
-                      hidden: true,
-                      baseSectionVersion: sv,
-                    }),
-                  });
-                  const data = await res.json();
-                  if (res.status === 409) {
-                    toast(COPY.conflict, "error");
-                    reload();
-                    return;
-                  }
-                  if (!res.ok) throw new Error(data.error || "Failed");
-                  toast("Message hidden from non-admins", "success");
+                const res = await fetch("/api/editor/messages", {
+                  method: "POST",
+                  headers: { "Content-Type": "application/json" },
+                  body: JSON.stringify({
+                    messageId: msg.id,
+                    sectionId,
+                    hidden: !msg.isHidden,
+                    baseSectionVersion: sv,
+                  }),
+                });
+                const data = await res.json();
+                if (res.status === 409) {
+                  toast(COPY.conflict, "error");
+                  reload();
+                  return;
                 }
+                if (!res.ok) throw new Error(data.error || "Failed");
+                toast(
+                  msg.isHidden
+                    ? "Message unhidden"
+                    : "Message hidden from non-admins",
+                  "success"
+                );
                 reload();
               } catch (err) {
                 toast(err instanceof Error ? err.message : String(err), "error");
