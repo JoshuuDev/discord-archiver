@@ -155,7 +155,7 @@ services:
       - "80:80"
       - "443:443"
     environment:
-      # Production: archive.example.com (auto HTTPS). Local lab: localhost
+      # Production: <domain>.com (auto HTTPS). Local lab: localhost
       SITE_ADDRESS: ${SITE_ADDRESS:-localhost}
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile:ro

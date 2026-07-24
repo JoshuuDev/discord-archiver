@@ -1,4 +1,4 @@
-# Discord Archive
+# Discord Archiver
 
 Public web reader for archived Discord messages + admin tools for extraction, TOC-based sectioning, channel combining, and per-user nickname/avatar overrides.
 
@@ -64,13 +64,13 @@ One message belongs to exactly one section. Archive is static (manual re-extract
 
 ## Production Deployment (Caddy + HTTPS)
 
-Canonical production host: **`archive.example.com`**.
+Canonical production host: **`<domain>.com`**.
 
 | Public URL | Service |
 |------------|---------|
-| `https://archive.example.com/` | Redirect → `/archive/` |
-| `https://archive.example.com/archive` | Next.js reader + admin |
-| `https://archive.example.com/files/{bucket}/{key}` | MinIO objects (attachments, avatars) |
+| `https://<domain>.com/` | Redirect → `/archive/` |
+| `https://<domain>.com/archive` | Next.js reader + admin |
+| `https://<domain>.com/files/{bucket}/{key}` | MinIO objects (attachments, avatars) |
 
 Key points:
 - **Caddy** listens on host **80** and **443** (TLS via Let’s Encrypt when `SITE_ADDRESS` is a real domain).
@@ -83,22 +83,22 @@ Key points:
 ### Production `.env` values
 
 ```bash
-SITE_ADDRESS=archive.example.com
-NEXTAUTH_URL=https://archive.example.com/archive
-MINIO_PUBLIC_URL=https://archive.example.com/files
+SITE_ADDRESS=<domain>.com
+NEXTAUTH_URL=https://<domain>.com/archive
+MINIO_PUBLIC_URL=https://<domain>.com/files
 ```
 
 Discord OAuth2 redirect URI:
 
 ```text
-https://archive.example.com/archive/api/auth/callback/discord
+https://<domain>.com/archive/api/auth/callback/discord
 ```
 
 ### Your steps to fully introduce HTTPS
 
 These are operator steps on DNS / cloud / Discord (not done by Compose alone):
 
-1. **DNS** — Point `archive.example.com` (A/AAAA) at the server public IP. Wait until `dig archive.example.com +short` shows that IP.
+1. **DNS** — Point `<domain>.com` (A/AAAA) at the server public IP. Wait until `dig <domain>.com +short` shows that IP.
 2. **Firewall / cloud security group** — Allow inbound **22**, **80**, **443**. Do **not** expose 3000, 9000, or 9001 publicly. Port **80** is required for Let’s Encrypt HTTP-01.
 3. **Deploy** this stack with the production env values above, then:
    ```bash
@@ -106,14 +106,14 @@ These are operator steps on DNS / cloud / Discord (not done by Compose alone):
    docker compose logs caddy   # confirm certificate issuance
    ```
 4. **Discord Developer Portal** → OAuth2 → Redirects → add  
-   `https://archive.example.com/archive/api/auth/callback/discord`  
+   `https://<domain>.com/archive/api/auth/callback/discord`  
    (remove old `http://IP/...` redirects after cutover).
 5. **Smoke-test**
    ```bash
-   curl -I https://archive.example.com/          # → redirect to /archive/
-   curl -I https://archive.example.com/archive    # → 200
+   curl -I https://<domain>.com/          # → redirect to /archive/
+   curl -I https://<domain>.com/archive    # → 200
    # example object:
-   curl -I https://archive.example.com/files/attachments/...
+   curl -I https://<domain>.com/files/attachments/...
    ```
 6. **Sign in** with Discord on the HTTPS site. Optionally enable HSTS in the Caddyfile only after HTTPS is stable.
 
@@ -132,13 +132,13 @@ Local lab (HTTP, no certs): keep `SITE_ADDRESS=localhost`,
    - `ADMIN_USER_IDS` (your Discord user ID(s))
    - Strong passwords for Postgres & MinIO
    - `NEXTAUTH_SECRET` (random string)
-   - `SITE_ADDRESS` — `localhost` (lab) or `archive.example.com` (production TLS)
+   - `SITE_ADDRESS` — `localhost` (lab) or `<domain>.com` (production TLS)
    - `NEXTAUTH_URL` — **public app URL including `/archive`** (no trailing slash)
      - Local Compose → `http://localhost/archive`
-     - Production → `https://archive.example.com/archive`
+     - Production → `https://<domain>.com/archive`
    - `MINIO_PUBLIC_URL` — browser file base including `/files`
      - Local Compose → `http://localhost/files`
-     - Production → `https://archive.example.com/files`
+     - Production → `https://<domain>.com/files`
    - Discord OAuth redirect: `${NEXTAUTH_URL}/api/auth/callback/discord`
 
 2. Start everything:

@@ -157,7 +157,7 @@ export function SectionSidebar({
           </label>
         ) : (
           <span className="font-semibold text-heading truncate px-1 flex-1 min-w-0">
-            Discord Archiver Viewer
+            Discord Archiver
           </span>
         )}
         {onHideSidebar && (
