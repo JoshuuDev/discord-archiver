@@ -141,7 +141,7 @@ export function ArchiveSearchBar({ sectionId, className }: Props) {
             if (!open) setOpen(true);
           }}
           onFocus={() => setOpen(true)}
-          placeholder="Search…"
+          placeholder="Search archive…"
           className={cn(
             "bg-transparent text-sm text-heading placeholder:text-[var(--discord-muted)] outline-none min-w-0 flex-1 py-1.5 pr-1",
             !open && "hidden sm:block"
