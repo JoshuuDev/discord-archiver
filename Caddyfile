@@ -15,6 +15,11 @@
 		reverse_proxy minio:9000
 	}
 
+	# JSON access log for fail2ban (mounted to ./caddy-logs on the host)
+	log {
+		output file /var/log/caddy/access.log
+	}
+
 	header {
 		X-Content-Type-Options nosniff
 		Referrer-Policy strict-origin-when-cross-origin
