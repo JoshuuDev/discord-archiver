@@ -3,6 +3,7 @@ node_modules/
 dist/
 .next/
 *.log
+caddy-logs/
 .DS_Store
 postgres_data/
 minio_data/
