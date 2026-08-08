@@ -15,6 +15,9 @@
   --discord-spoiler: #1e1f22;
   /* Personal (user-owned) character presets — distinct from global accent */
   --preset-user-accent: #3ba55d;
+  /* Keyboard focus ring — lighter blurple so it clears 3:1 on dark chrome */
+  --discord-focus-ring: #6b7bff;
+  color-scheme: dark;
 }
 
 /* Theme-aware primary foreground for titles / author names / settings labels */
@@ -601,7 +604,7 @@ a {
 
 /* Focus ring for keyboard users on chrome controls */
 .chrome-focus:focus-visible {
-  outline: 2px solid var(--discord-accent);
+  outline: 2px solid var(--discord-focus-ring);
   outline-offset: 2px;
 }
 
@@ -626,6 +629,7 @@ html[data-theme="light"] {
   --discord-text-strong: #060607;
   --discord-muted: #5c5e66;
   --discord-accent: #5865f2;
+  --discord-focus-ring: #5865f2;
   --discord-message-hover: #f0f1f3;
   --discord-embed-bg: #f2f3f5;
   --discord-spoiler: #e3e5e8;
@@ -647,6 +651,7 @@ html[data-theme="oled"] {
   --discord-text-strong: #ffffff;
   --discord-muted: #a3a6aa;
   --discord-accent: #6c79ff;
+  --discord-focus-ring: #6c79ff;
   --discord-message-hover: #0f0f12;
   --discord-embed-bg: #0a0a0a;
   --discord-spoiler: #111;
