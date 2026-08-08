@@ -27,7 +27,10 @@ export default async function EditorHomePage() {
         </div>
         <UserChrome />
       </header>
-      <main className="flex-1 flex items-center justify-center">
+      <section
+        aria-label="Editor"
+        className="flex-1 flex items-center justify-center"
+      >
         <div className="text-center max-w-md px-6">
           <h1 className="text-xl font-bold text-white mb-2">No sections yet</h1>
           <p className="text-[var(--discord-muted)] mb-4">
@@ -40,7 +43,7 @@ export default async function EditorHomePage() {
             ← Exit Editor Mode
           </Link>
         </div>
-      </main>
+      </section>
     </>
   );
 }

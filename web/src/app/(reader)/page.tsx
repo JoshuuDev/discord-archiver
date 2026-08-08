@@ -11,7 +11,10 @@ export default function HomePage() {
         </h1>
         <UserChrome />
       </header>
-      <main className="flex-1 flex items-center justify-center px-4">
+      <section
+        aria-label="Reader"
+        className="flex-1 flex items-center justify-center px-4"
+      >
         <div className="text-center max-w-md px-2 sm:px-6">
           <h2 className="text-xl sm:text-2xl font-bold text-heading mb-2">
             Select a section
@@ -26,7 +29,7 @@ export default function HomePage() {
             </span>
           </p>
         </div>
-      </main>
+      </section>
     </>
   );
 }
