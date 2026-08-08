@@ -251,6 +251,14 @@ export function ReaderShell({
       setMobileNavOpen={setMobileNavOpen}
     >
       <div className="flex h-screen h-dvh overflow-hidden">
+        {/* Skip link — first tab stop for keyboard users */}
+        <a
+          href="#reader"
+          className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:top-2 focus:left-2 focus:px-3 focus:py-2 focus:rounded-md focus:bg-white focus:text-black focus:shadow-lg"
+        >
+          Skip to content
+        </a>
+
         {/* Mobile backdrop */}
         <button
           type="button"
@@ -266,6 +274,31 @@ export function ReaderShell({
         />
 
         {/*
+          Main content first in the DOM so keyboard focus reaches the reader
+          chrome (title, sign-in, settings, search) before the section list.
+          The sidebar and resize handle are pulled back to the left with
+          order-first, so the visual layout is unchanged.
+        */}
+        <main
+          id="reader"
+          tabIndex={-1}
+          className="flex-1 flex flex-col min-w-0 bg-[var(--discord-bg)] h-full overflow-hidden relative"
+        >
+          {sidebarHidden && (
+            <button
+              type="button"
+              onClick={() => toggleSidebarHidden(false)}
+              title="Show section sidebar"
+              aria-label="Show section sidebar"
+              className="hidden md:inline-flex absolute left-3 top-2.5 z-20 items-center justify-center w-9 h-9 rounded-md bg-[var(--discord-sidebar)] border border-black/30 text-[var(--discord-muted)] hover:text-heading hover:bg-[var(--discord-hover)] shadow-md chrome-focus"
+            >
+              <PanelLeft className="w-4 h-4" />
+            </button>
+          )}
+          {children}
+        </main>
+
+        {/*
           Sidebar:
           - Mobile: fixed off-canvas drawer (always in DOM; toggled with translate)
           - Desktop: permanent flex column with resizable width (hidden if settings)
@@ -279,7 +312,7 @@ export function ReaderShell({
             "fixed inset-y-0 left-0 z-40 w-[min(85vw,20rem)] max-w-full shadow-2xl",
             mobileNavOpen ? "translate-x-0" : "-translate-x-full",
             // Desktop column
-            "md:static md:z-auto md:translate-x-0 md:shadow-none md:max-w-none",
+            "order-first md:static md:z-auto md:translate-x-0 md:shadow-none md:max-w-none",
             "md:w-[var(--sidebar-w,240px)]",
             showDesktopSidebar
               ? "md:flex md:flex-shrink-0"
@@ -310,28 +343,13 @@ export function ReaderShell({
 
         {showDesktopSidebar && (
           <div
-            className="sidebar-resize-handle max-md:hidden"
+            className="sidebar-resize-handle order-first max-md:hidden"
             onPointerDown={onPointerDown}
             role="separator"
             aria-orientation="vertical"
             aria-label="Resize section list"
           />
         )}
-
-        <main className="flex-1 flex flex-col min-w-0 bg-[var(--discord-bg)] h-full overflow-hidden relative">
-          {sidebarHidden && (
-            <button
-              type="button"
-              onClick={() => toggleSidebarHidden(false)}
-              title="Show section sidebar"
-              aria-label="Show section sidebar"
-              className="hidden md:inline-flex absolute left-3 top-2.5 z-20 items-center justify-center w-9 h-9 rounded-md bg-[var(--discord-sidebar)] border border-black/30 text-[var(--discord-muted)] hover:text-heading hover:bg-[var(--discord-hover)] shadow-md chrome-focus"
-            >
-              <PanelLeft className="w-4 h-4" />
-            </button>
-          )}
-          {children}
-        </main>
       </div>
     </ReaderChromeProvider>
   );
