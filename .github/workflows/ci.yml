@@ -69,7 +69,7 @@ jobs:
           npx prisma generate --schema=./prisma/schema.prisma
           rm -rf ./prisma
       - name: Apply migrations (test DB)
-        run: npx prisma migrate deploy --schema=./prisma/schema.prisma
+        run: npx prisma migrate deploy --schema=../shared/prisma/schema.prisma
       - name: Typecheck
         run: npx tsc --noEmit
       - name: Unit tests
