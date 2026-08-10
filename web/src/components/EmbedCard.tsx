@@ -199,7 +199,14 @@ export function EmbedCard({ embed, mdOpts, skipImageUrls }: Props) {
           <div className="discord-embed-author">
             {authorIcon && (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={authorIcon} alt="" />
+              <img
+                src={authorIcon}
+                alt=""
+                onError={(e) => {
+                  // Hide dead icons (CDN URLs can 404) instead of a broken image
+                  e.currentTarget.style.display = "none";
+                }}
+              />
             )}
             {embed.author.url ? (
               <a href={embed.author.url} target="_blank" rel="noopener noreferrer">
@@ -254,7 +261,15 @@ export function EmbedCard({ embed, mdOpts, skipImageUrls }: Props) {
           <div className="discord-embed-footer">
             {footerIcon && (
               // eslint-disable-next-line @next/next/no-img-element
-              <img src={footerIcon} alt="" className="w-5 h-5 rounded-full" />
+              <img
+                src={footerIcon}
+                alt=""
+                className="w-5 h-5 rounded-full"
+                onError={(e) => {
+                  // Hide dead icons (CDN URLs can 404) instead of a broken image
+                  e.currentTarget.style.display = "none";
+                }}
+              />
             )}
             <span>
               {embed.footer?.text}

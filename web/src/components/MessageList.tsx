@@ -829,6 +829,19 @@ export function MessageList({
                 src={msg.authorAvatar}
                 alt=""
                 className="w-8 h-8 sm:w-10 sm:h-10 rounded-full flex-shrink-0 mt-0.5 object-cover cursor-default"
+                onError={(e) => {
+                  // Safety net: any URL that 404s (e.g. dead Discord CDN hash)
+                  // falls back to Discord's always-available default avatar.
+                  const img = e.currentTarget;
+                  if (
+                    img.src.includes("cdn.discordapp.com/embed/avatars/")
+                  ) {
+                    return;
+                  }
+                  img.src = `https://cdn.discordapp.com/embed/avatars/${Number(
+                    BigInt(msg.authorId) % BigInt(5)
+                  )}.png`;
+                }}
                 onContextMenu={
                   developerOptions
                     ? (e) => {
