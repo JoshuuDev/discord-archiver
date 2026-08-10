@@ -168,6 +168,22 @@ model EmojiCache {
   updatedAt   DateTime @updatedAt
 }
 
+/// Cached Discord avatar image (one row per user — the user's current avatar as of last fetch).
+/// Served from MinIO so archives survive Discord CDN avatar churn (old hashes 404).
+model AvatarCache {
+  userId      String   @id // Discord snowflake
+  /// Discord avatar hash the cached image corresponds to (e.g. "a_3262..." or "96a5...")
+  avatarHash  String
+  isAnimated  Boolean  @default(false)
+  /// MinIO key (null when no image could be fetched)
+  storageKey  String?
+  contentType String?
+  /// Set when fetch failed (e.g. CDN 404 / user unreachable) so we don't retry every page load
+  fetchError  String?
+  fetchedAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+}
+
 /// Legacy nickname/avatar overrides (read fallback only; new edits go to SpeakerOverride).
 model UserOverride {
   id            String   @id @default(cuid())
