@@ -33,6 +33,12 @@ export async function GET(req: NextRequest) {
     },
   });
 
+  // Prefer the cached MinIO avatar (survives Discord CDN avatar churn)
+  const cachedAvatar = await prisma.avatarCache.findUnique({
+    where: { userId },
+    select: { storageKey: true },
+  });
+
   const sections = await prisma.section.findMany({
     orderBy: { order: "asc" },
     select: { id: true, name: true },
@@ -44,7 +50,9 @@ export async function GET(req: NextRequest) {
       ? {
           username: sample.authorUsername,
           displayName: sample.authorDisplayName,
-          avatarUrl: sample.authorAvatarUrl,
+          avatarUrl:
+            getMinioUrl(cachedAvatar?.storageKey, "avatars") ||
+            sample.authorAvatarUrl,
         }
       : null,
     overrides: overrides.map((o) => ({

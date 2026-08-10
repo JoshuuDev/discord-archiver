@@ -381,6 +381,24 @@ async function loadChannelNameCache(
   return map;
 }
 
+/** userId → public MinIO URL for the cached avatar (per-user AvatarCache). */
+async function loadAvatarCacheMap(
+  userIds: string[]
+): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  const ids = [...new Set(userIds.filter(Boolean))];
+  if (ids.length === 0) return map;
+  const rows = await prisma.avatarCache.findMany({
+    where: { userId: { in: ids }, storageKey: { not: null } },
+    select: { userId: true, storageKey: true },
+  });
+  for (const r of rows) {
+    const url = getMinioUrl(r.storageKey, "avatars");
+    if (url) map.set(r.userId, url);
+  }
+  return map;
+}
+
 export async function resolveEmojiUrls(contents: string[]): Promise<Record<string, string>> {
   const ids = new Set<string>();
   for (const c of contents) {
@@ -419,6 +437,9 @@ export async function loadReplyPreviews(
     },
   });
 
+  const avatarCacheMap = await loadAvatarCacheMap(
+    parents.map((p) => p.authorId)
+  );
   const map = new Map<string, ReplyPreviewDto>();
   for (const p of parents) {
     const ov = overrideMap.get(p.authorId);
@@ -426,7 +447,10 @@ export async function loadReplyPreviews(
       id: p.id,
       authorName: ov?.nickname || p.authorDisplayName || p.authorUsername,
       authorAvatar:
-        getMinioUrl(ov?.avatarKey, "avatars") || p.authorAvatarUrl || null,
+        getMinioUrl(ov?.avatarKey, "avatars") ||
+        avatarCacheMap.get(p.authorId) ||
+        p.authorAvatarUrl ||
+        null,
       content: p.content || "",
     });
   }
@@ -566,6 +590,12 @@ export async function mapMessagesToDto(
 
   const channelDbNames = await loadChannelNameCache([...channelIdSet]);
 
+  // Cached MinIO avatars for page authors + reply parents
+  const avatarCacheMap = await loadAvatarCacheMap([
+    ...authorIds,
+    ...replyAuthorIds,
+  ]);
+
   const mentionNames = buildMentionNameMaps({
     userIds: userIdSet,
     channelIds: channelIdSet,
@@ -584,7 +614,10 @@ export async function mapMessagesToDto(
       id: p.id,
       authorName: ov?.nickname || p.authorDisplayName || p.authorUsername,
       authorAvatar:
-        getMinioUrl(ov?.avatarKey, "avatars") || p.authorAvatarUrl || null,
+        getMinioUrl(ov?.avatarKey, "avatars") ||
+        avatarCacheMap.get(p.authorId) ||
+        p.authorAvatarUrl ||
+        null,
       content: p.content || "",
     });
   }
@@ -673,6 +706,7 @@ export async function mapMessagesToDto(
     let authorName = ov?.nickname || m.authorDisplayName || m.authorUsername;
     let avatarUrl =
       getMinioUrl(ov?.avatarKey, "avatars") ||
+      avatarCacheMap.get(m.authorId) ||
       m.authorAvatarUrl ||
       `https://cdn.discordapp.com/embed/avatars/${Number(BigInt(m.authorId) % BigInt(5))}.png`;
 
