@@ -1,6 +1,6 @@
 # web/ — Next.js reader + editor
 
-Next.js 15.1.3 App Router, basePath `/archive` (next.config.ts). Reader at `/archive`, editor at `/archive/editor/…`, admin at `/archive/admin/…`. Discord OAuth via next-auth (src/lib/auth.ts), roles in src/lib/roles.ts.
+Next.js 16.3 App Router, basePath `/archive` (next.config.ts). Reader at `/archive`, editor at `/archive/editor/…`, admin at `/archive/admin/…`. Discord OAuth via next-auth (src/lib/auth.ts), roles in src/lib/roles.ts.
 
 ## Commands (run from web/)
 - `npm run dev` — next dev.
