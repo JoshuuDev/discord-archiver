@@ -104,6 +104,42 @@ export async function uploadAvatar(
   return key;
 }
 
+/**
+ * Store a Discord avatar image under a deterministic, dedupe-able key
+ * (`users/{userId}/avatars/{avatarHash}{ext}`). One object per avatar hash —
+ * re-fetching the same hash is a no-op, and a user changing their avatar
+ * simply adds a new object (the AvatarCache row points at the current one).
+ */
+export async function uploadAvatarCache(
+  buffer: Buffer,
+  userId: string,
+  avatarHash: string,
+  contentType: string | null
+): Promise<string> {
+  const ext = contentType?.includes("png")
+    ? ".png"
+    : contentType?.includes("gif")
+      ? ".gif"
+      : contentType?.includes("webp")
+        ? ".webp"
+        : ".jpg";
+  const key = `users/${userId}/avatars/${avatarHash}${ext}`;
+
+  const exists = await objectExists(config.MINIO_BUCKET_AVATARS, key);
+  if (!exists) {
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: config.MINIO_BUCKET_AVATARS,
+        Key: key,
+        Body: buffer,
+        ContentType: contentType || "image/png",
+      })
+    );
+  }
+
+  return key;
+}
+
 export async function downloadDiscordFile(
   url: string
 ): Promise<{ buffer: Buffer; contentType: string | null; size: number }> {

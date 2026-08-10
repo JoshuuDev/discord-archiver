@@ -10,6 +10,7 @@ import {
 } from "discord.js";
 import { prisma } from "./db.js";
 import { config } from "./config.js";
+import { cacheAvatarForUser } from "./avatars.js";
 import {
   downloadDiscordFile,
   uploadAttachment,
@@ -200,7 +201,8 @@ function reactionEmojiIdentity(reaction: DiscordMessageReaction): {
 }
 
 async function collectReactions(
-  msg: DiscordMessage
+  msg: DiscordMessage,
+  avatarCacheSeen: Set<string>
 ): Promise<{
   raw: ReactionSnapshot[];
   rows: ReactionRowPayload[];
@@ -229,6 +231,14 @@ async function collectReactions(
     });
 
     for (const user of users.values()) {
+      // Cache the reactor's avatar to MinIO (once per user per run)
+      if (!avatarCacheSeen.has(user.id)) {
+        avatarCacheSeen.add(user.id);
+        await cacheAvatarForUser(
+          user.id,
+          user.displayAvatarURL({ size: 128 })
+        );
+      }
       rows.push({
         messageId: msg.id,
         emojiKey: identity.emojiKey,
@@ -256,7 +266,10 @@ async function collectReactions(
   return { raw, rows, complete };
 }
 
-async function serializeMessage(msg: DiscordMessage): Promise<{
+async function serializeMessage(
+  msg: DiscordMessage,
+  avatarCacheSeen: Set<string>
+): Promise<{
   raw: Prisma.InputJsonValue;
   reactionRows: ReactionRowPayload[];
   reactionsComplete: boolean;
@@ -351,7 +364,7 @@ async function serializeMessage(msg: DiscordMessage): Promise<{
     raw: reactionSnapshots,
     rows: reactionRows,
     complete: reactionsComplete,
-  } = await collectReactions(msg);
+  } = await collectReactions(msg, avatarCacheSeen);
 
   const rawData = {
     id: msg.id,
@@ -725,6 +738,8 @@ export async function extractChannel(options: ExtractOptions): Promise<{
   const reactionResyncIds = new Set<string>();
   /** Force path: messageId → Discord attachment ids to keep (delete the rest) */
   const attachmentKeepMap = new Map<string, Set<string>>();
+  /** Users whose avatar was already cached this run (success or failure) */
+  const avatarCacheSeen = new Set<string>();
 
   const written = () => created + updated;
 
@@ -818,8 +833,14 @@ export async function extractChannel(options: ExtractOptions): Promise<{
         }
 
         const { raw, reactionRows, reactionsComplete } =
-          await serializeMessage(msg);
+          await serializeMessage(msg, avatarCacheSeen);
         const fields = messageFieldsFromDiscord(msg, channel.id, raw);
+
+        // Cache the author's avatar to MinIO (once per user per run)
+        if (!avatarCacheSeen.has(msg.author.id)) {
+          avatarCacheSeen.add(msg.author.id);
+          await cacheAvatarForUser(msg.author.id, fields.authorAvatarUrl);
+        }
 
         if (existing && force) {
           updateBuffer.push({ id: msg.id, data: fields });
