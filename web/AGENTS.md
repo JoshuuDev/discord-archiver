@@ -4,7 +4,7 @@ Next.js 15.1.3 App Router, basePath `/archive` (next.config.ts). Reader at `/arc
 
 ## Commands (run from web/)
 - `npm run dev` — next dev.
-- `npm run build` — `next build`; the real gate (embedded lint + typecheck). Standalone `npm run lint` is broken on this host under Node 24 — don't run it.
+- `npm run build` — `next build`; the real gate (typecheck only; Next 16 no longer lints in build). `npm run lint` works (flat config, eslint 9 + eslint-config-next 16) but surfaces ~43 pre-existing issues — fixing them is a separate task.
 - `npx tsc --noEmit` — typecheck.
 - Unit tests: no `npm test`. `npm run test:<toc|markdown|mentions|roles|overlay|search|scroll|combine|presets|clipboard>` — per-file tsx scripts (src/lib/*.test.ts). They import prisma, so source env first:
   `set -a; source ../.env; set +a; export DATABASE_URL="postgresql://discord:${POSTGRES_PASSWORD}@127.0.0.1:5432/discord_archive"`

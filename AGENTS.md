@@ -3,16 +3,16 @@
 Discord archive viewer behind archive.example.com. Monorepo: `bot/` (discord.js extractor), `web/` (Next.js reader/editor), `shared/` (Prisma schema + migrations). Runs as docker-compose on this host (postgres, redis, minio, bot, web, caddy).
 
 ## Stack
-- Node 22 in Docker (`node:22-alpine`). Use Node 24 on the host too.
+- Node 24 in Docker (`node:24-alpine`). Use Node 24 on the host too.
 - npm per package: `bot/` and `web/` each own package.json + lockfile. Root package.json only holds the prisma CLI. Never install at the root.
-- Next.js 15.1.3 App Router, basePath `/archive` (web/next.config.ts). Prisma 6 + Postgres 16. MinIO. discord.js 14. Caddy reverse proxy.
+- Next.js 16.3 App Router, basePath `/archive` (web/next.config.ts). Prisma 6 + Postgres 16. MinIO. discord.js 14. Caddy reverse proxy.
 
 ## Commands
 - Live system runs via docker-compose; per-package npm scripts exist for dev/typecheck only.
 - Web unit tests: no `npm test`. Per-file tsx scripts: `cd web && npm run test:<toc|markdown|mentions|roles|overlay|search|scroll|combine|presets|clipboard>`. They import prisma, so source env first:
   `set -a; source ../.env; set +a; export DATABASE_URL="postgresql://discord:${POSTGRES_PASSWORD}@127.0.0.1:5432/discord_archive"`
 - Typecheck: `cd web && npx tsc --noEmit`; `cd bot && npm run build` (bot build IS tsc).
-- The real gate is `next build` (embedded lint + typecheck). Standalone `npm run lint` is broken on this host (`ERR_MODULE_NOT_FOUND eslint-config-next/core-web-vitals` under Node 24) — pre-existing, never chase it.
+- The real gate is `next build` (typecheck only — Next 16 removed linting from the build). `npm run lint` works (flat config: eslint 9 + eslint-config-next 16) but reports a pre-existing backlog (~43 issues) — not CI-gated; fixing it is a separate task.
 - DB access: `psql` is not on the host. Query via `docker compose exec -T postgres psql -U discord -d discord_archive -c "..."`.
 
 ## Structure

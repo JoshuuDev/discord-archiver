@@ -1,4 +1,4 @@
-FROM node:22-alpine
+FROM node:24-alpine
 
 # Prisma needs these on Alpine (musl)
 RUN apk add --no-cache openssl libc6-compat
