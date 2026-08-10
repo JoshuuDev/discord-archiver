@@ -1,0 +1,48 @@
+# Discord Archiver
+
+Discord archive viewer behind archive.example.com. Monorepo: `bot/` (discord.js extractor), `web/` (Next.js reader/editor), `shared/` (Prisma schema + migrations). Runs as docker-compose on this host (postgres, redis, minio, bot, web, caddy).
+
+## Stack
+- Node 22 in Docker (`node:22-alpine`). Use Node 24 on the host too.
+- npm per package: `bot/` and `web/` each own package.json + lockfile. Root package.json only holds the prisma CLI. Never install at the root.
+- Next.js 15.1.3 App Router, basePath `/archive` (web/next.config.ts). Prisma 6 + Postgres 16. MinIO. discord.js 14. Caddy reverse proxy.
+
+## Commands
+- Live system runs via docker-compose; per-package npm scripts exist for dev/typecheck only.
+- Web unit tests: no `npm test`. Per-file tsx scripts: `cd web && npm run test:<toc|markdown|mentions|roles|overlay|search|scroll|combine|presets|clipboard>`. They import prisma, so source env first:
+  `set -a; source ../.env; set +a; export DATABASE_URL="postgresql://discord:${POSTGRES_PASSWORD}@127.0.0.1:5432/discord_archive"`
+- Typecheck: `cd web && npx tsc --noEmit`; `cd bot && npm run build` (bot build IS tsc).
+- The real gate is `next build` (embedded lint + typecheck). Standalone `npm run lint` is broken on this host (`ERR_MODULE_NOT_FOUND eslint-config-next/core-web-vitals` under Node 24) — pre-existing, never chase it.
+- DB access: `psql` is not on the host. Query via `docker compose exec -T postgres psql -U discord -d discord_archive -c "..."`.
+
+## Structure
+- `bot/` — extractor: `/extract` snapshots channel history into immutable Message rows, downloads attachments to MinIO, caches avatars/emoji. See bot/AGENTS.md.
+- `web/` — reader + editor/admin. `src/lib/messages.ts` maps Messages → DTOs (avatar/mention/attachment resolution per page load). See web/AGENTS.md.
+- `shared/prisma/` — single source of truth: `schema.prisma` + hand-written migrations, bind-mounted into both containers.
+- `docker-compose.yml` — all services; postgres on 127.0.0.1:5432; minio console on 127.0.0.1:9001 only; browsers reach objects via Caddy `/files/*` → `MINIO_PUBLIC_URL`.
+- `Caddyfile` — `{$SITE_ADDRESS}` (localhost vs archive.example.com); `/archive*` → web:3000, `/files/*` → minio:9000.
+- `.env` — real secrets (gitignored); `.env.example` documents every var. Never echo/print .env values.
+
+## Conventions
+- Archive tables are IMMUTABLE. `Message` rows only change via `/extract force`. All edits live in overlay tables (SpeakerOverride, CharacterPreset, EditEvent, …) resolved at read time. Never write archive tables from web code.
+- Migrations: hand-written SQL at `shared/prisma/migrations/<YYYYMMDDHHMMSS>_<name>/migration.sql`, prisma-generated format (`-- CreateTable` header). Apply with migrate deploy, never `migrate dev` on the live DB.
+- Never let web serve Discord CDN URLs for identity-critical images. CDN avatar URLs are hash-addressed and 404 forever once the user changes their avatar. Cache image bytes in MinIO at extraction (AvatarCache/EmojiCache/Attachment.storageKey pattern) and resolve through the cache when building DTOs.
+- MinIO keys: attachments `messages/{messageId}/{uuid}{ext}`; avatars `users/{userId}/{uuid}{ext}` (non-deterministic); emoji `emojis/{emojiId}{ext}` (deterministic, `objectExists` dedupe).
+- Commits: short plain-language titles describing the user-visible change, conventional prefixes (`fix(web): …`, `feat(bot): …`). No class names/ratios/jargon in titles.
+- Prisma client regen gotcha: `npx prisma generate --schema=../shared/prisma/schema.prisma` resolves the schema's realpath to the REPO-ROOT package.json and regenerates into root node_modules. Correct host-side regen (matches Dockerfile): `cd web && cp -r ../shared/prisma ./prisma && npx prisma generate --schema=./prisma/schema.prisma && rm -rf ./prisma` (same for bot/).
+
+## Boundaries
+- Ask first: plan + design approval before implementing non-trivial changes; explicit approval before deploying; never push commits unless asked.
+- Never: mount host node_modules over containers (stale Prisma client); run `docker compose up` in foreground (long-lived — use background=true); print .env contents; run `migrate dev` on the live DB.
+
+## Testing / Verification
+- Web logic: per-file tsx tests (Commands section) with env sourced.
+- Typecheck: web `npx tsc --noEmit`, bot `npm run build`.
+- Migrations without touching prod: `docker run --rm -d -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:16-alpine`, then `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres npx prisma migrate deploy --schema=…`, then `docker rm -f <name>`.
+- Deploy: `docker compose build bot web` (background) → `docker compose exec -T web npx prisma migrate deploy --schema=./shared/prisma/schema.prisma` → `docker compose up -d bot web` (background=true) → verify: `curl -s -o /dev/null -w '%{http_code}' https://archive.example.com/archive`, spot-check `authorAvatar` is a archive.example.com/files URL, `docker compose logs` for errors.
+- One-shot data scripts run in the container: `docker compose exec -T bot node dist/backfillAvatars.js` (rebuild the bot image first so dist/ is fresh).
+- Docker-run verification can leave root-owned `.next` → clean with `sudo rm -rf`.
+
+## Nested agents
+- `bot/AGENTS.md` — extraction bot specifics.
+- `web/AGENTS.md` — reader/editor/admin app specifics.
