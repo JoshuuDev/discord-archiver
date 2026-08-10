@@ -1,5 +1,5 @@
 # Site address from env (compose: SITE_ADDRESS).
-# Production: archive.example.com (automatic HTTPS via Let's Encrypt)
+# Production: <domain>.com (automatic HTTPS via Let's Encrypt)
 # Local lab: localhost (HTTP on :80)
 {$SITE_ADDRESS:localhost} {
 	# Temporary landing: send root to the archive reader

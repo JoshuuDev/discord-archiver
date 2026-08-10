@@ -4,7 +4,7 @@ import { Providers } from "@/components/Providers";
 import { ToastProvider } from "@/components/Toast";
 
 export const metadata: Metadata = {
-  title: "Discord Archiver Viewer",
+  title: "Discord Archiver",
   description: "Read the archived Discord Archiver campaign",
 };
 
