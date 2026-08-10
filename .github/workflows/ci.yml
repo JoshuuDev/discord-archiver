@@ -1,0 +1,108 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  bot:
+    name: bot (typecheck)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: bot
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: bot/package-lock.json
+      - run: npm ci
+      - name: Generate Prisma client (mirror Dockerfile)
+        run: |
+          cp -r ../shared/prisma ./prisma
+          npx prisma generate --schema=./prisma/schema.prisma
+          rm -rf ./prisma
+      - run: npm run build
+
+  web:
+    name: web (typecheck + tests + build)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: web
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: discord_archive
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready -U postgres
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/discord_archive
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: web/package-lock.json
+      - run: npm ci
+      - name: Generate Prisma client (mirror Dockerfile)
+        run: |
+          cp -r ../shared/prisma ./prisma
+          npx prisma generate --schema=./prisma/schema.prisma
+          rm -rf ./prisma
+      - name: Apply migrations (test DB)
+        run: npx prisma migrate deploy --schema=./prisma/schema.prisma
+      - name: Typecheck
+        run: npx tsc --noEmit
+      - name: Unit tests
+        run: |
+          for t in toc markdown mentions roles overlay search scroll combine presets clipboard; do
+            npm run "test:$t"
+          done
+      - name: Build (embedded lint + typecheck gate)
+        run: npm run build
+
+  migrations:
+    name: migrations (fresh DB validation)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: discord_archive
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready -U postgres
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      DATABASE_URL: postgresql://postgres:postgres@localhost:5432/discord_archive
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci
+      - name: Apply hand-written migrations to a fresh Postgres
+        run: npx prisma migrate deploy --schema=shared/prisma/schema.prisma
