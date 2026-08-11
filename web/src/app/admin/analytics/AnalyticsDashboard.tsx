@@ -7,6 +7,10 @@ interface AnalyticsData {
   windowDays: number;
   ingest: { filesProcessed: number; rowsInserted: number };
   daily: { day: string; views: number; visitors: number }[];
+  hourly: {
+    hourOfDay: number[];
+    last24h: { hour: string; views: number }[];
+  };
   totals: {
     views: number;
     visitors: number;
@@ -36,15 +40,15 @@ function Card({ title, children }: { title: string; children: React.ReactNode })
   );
 }
 
-function BarChart({ daily }: { daily: AnalyticsData["daily"] }) {
-  const max = Math.max(1, ...daily.map((d) => d.views));
+function BarChart({ data }: { data: { label: string; views: number }[] }) {
+  const max = Math.max(1, ...data.map((d) => d.views));
   return (
     <div className="flex items-end gap-[3px] h-28">
-      {daily.map((d) => (
+      {data.map((d) => (
         <div
-          key={d.day}
+          key={d.label}
           className="flex-1 flex flex-col justify-end items-center gap-1 h-full group"
-          title={`${d.day}: ${d.views} views`}
+          title={`${d.label}: ${d.views} views`}
         >
           <div
             className="w-full bg-[var(--discord-accent)]/70 hover:bg-[var(--discord-accent)] rounded-t transition-colors"
@@ -81,6 +85,7 @@ function RowList({ rows }: { rows: { label: string; value: number }[] }) {
 export function AnalyticsDashboard() {
   const [data, setData] = useState<AnalyticsData | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [hourMode, setHourMode] = useState<"pattern" | "recent">("pattern");
 
   useEffect(() => {
     let cancelled = false;
@@ -143,7 +148,47 @@ export function AnalyticsDashboard() {
       )}
 
       <Card title="Daily views (public, non-bot)">
-        <BarChart daily={data.daily} />
+        <BarChart data={data.daily.map((d) => ({ label: d.day, views: d.views }))} />
+      </Card>
+
+      <Card title="Views by hour">
+        <div className="flex gap-2 mb-3">
+          <button
+            onClick={() => setHourMode("pattern")}
+            className={`px-2 py-1 text-xs rounded transition-colors ${
+              hourMode === "pattern"
+                ? "bg-[var(--discord-accent)]/70 text-white"
+                : "bg-black/30 text-[var(--discord-muted)]"
+            }`}
+          >
+            Hour of day
+          </button>
+          <button
+            onClick={() => setHourMode("recent")}
+            className={`px-2 py-1 text-xs rounded transition-colors ${
+              hourMode === "recent"
+                ? "bg-[var(--discord-accent)]/70 text-white"
+                : "bg-black/30 text-[var(--discord-muted)]"
+            }`}
+          >
+            Last 24 hours
+          </button>
+        </div>
+        {hourMode === "pattern" ? (
+          <BarChart
+            data={data.hourly.hourOfDay.map((views, h) => ({
+              label: `${String(h).padStart(2, "0")}:00`,
+              views,
+            }))}
+          />
+        ) : (
+          <BarChart
+            data={data.hourly.last24h.map((b) => ({
+              label: `${b.hour.replace("T", " ")}:00`,
+              views: b.views,
+            }))}
+          />
+        )}
       </Card>
 
       <div className="grid md:grid-cols-2 gap-4">

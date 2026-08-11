@@ -7,6 +7,7 @@ import {
   parseCaddyLine,
 } from "./logParse";
 import { normalizeQuery } from "./searchEvents";
+import { computeHourly, hourKey } from "./traffic";
 
 // --- parseCaddyLine: valid line ---
 const VALID = `{"level":"info","ts":1786420816.2706532,"logger":"http.log.access.log0","msg":"handled request","request":{"remote_ip":"203.0.113.10","remote_port":"43154","client_ip":"203.0.113.10","proto":"HTTP/2.0","method":"GET","host":"archive.example.com","uri":"/archive/section/abc123?x=1","headers":{"Referer":["https://discord.com/channels/1"],"User-Agent":["Mozilla/5.0 Firefox/152.0"]}},"bytes_read":0,"user_id":"","duration":0.010702548,"size":6955,"status":200}`;
@@ -104,5 +105,46 @@ assert.equal(normalizeQuery("Hello"), "hello");
 assert.equal(normalizeQuery(""), "");
 assert.equal(normalizeQuery("   "), "");
 assert.equal(normalizeQuery("a".repeat(500)).length, 200, "capped at 200");
+
+// --- hourKey / computeHourly ---
+assert.equal(hourKey(new Date("2026-08-12T14:33:00Z")), "2026-08-12T14");
+assert.equal(hourKey(new Date("2026-08-12T00:00:00Z")), "2026-08-12T00");
+
+{
+  const now = new Date("2026-08-12T14:33:00Z"); // inside UTC hour 14
+  const h = computeHourly([], now);
+  assert.equal(h.hourOfDay.length, 24);
+  assert.ok(h.hourOfDay.every((n) => n === 0), "empty rows -> all-zero hourOfDay");
+  assert.equal(h.last24h.length, 24, "last24h zero-filled to 24 buckets");
+  assert.equal(h.last24h[0].hour, "2026-08-11T15", "oldest bucket = now - 23h");
+  assert.equal(h.last24h[23].hour, "2026-08-12T14", "newest bucket = current UTC hour");
+  assert.ok(h.last24h.every((b) => b.views === 0));
+}
+
+{
+  const now = new Date("2026-08-12T14:33:00Z");
+  const mk = (iso: string) => ({ createdAt: new Date(iso) });
+  const h = computeHourly(
+    [
+      mk("2026-08-12T14:10:00Z"), // current hour -> last24h bucket 23 + hourOfDay[14]
+      mk("2026-08-12T09:45:00Z"), // 5h back -> last24h bucket 18 + hourOfDay[9]
+      mk("2026-08-12T23:59:00Z"), // NEXT hour (future) -> hourOfDay[23] only, NOT last24h
+      mk("2026-08-11T13:00:00Z"), // exactly 25h back -> hourOfDay[13] only, NOT last24h
+      mk("2026-08-01T14:00:00Z"), // old window row -> hourOfDay[14] only
+    ],
+    now
+  );
+  assert.equal(h.hourOfDay[14], 2, "hourOfDay counts all rows in that UTC hour");
+  assert.equal(h.hourOfDay[9], 1);
+  assert.equal(h.hourOfDay[23], 1);
+  assert.equal(h.hourOfDay[13], 1);
+  assert.equal(h.last24h[23].views, 1, "current-hour row in last24h");
+  assert.equal(h.last24h[18].views, 1, "5h-back row in last24h");
+  assert.equal(
+    h.last24h.reduce((s, b) => s + b.views, 0),
+    2,
+    "future + >24h-old rows excluded from last24h"
+  );
+}
 
 console.log("analytics tests passed");

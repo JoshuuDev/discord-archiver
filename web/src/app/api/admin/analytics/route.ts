@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { ingestCaddyLogs } from "@/lib/analytics/ingest";
+import { computeHourly } from "@/lib/analytics/traffic";
 
 export const dynamic = "force-dynamic";
 
@@ -62,6 +63,8 @@ export async function GET() {
     const host = refererHost(v.referer);
     if (host) refererCounts.set(host, (refererCounts.get(host) ?? 0) + 1);
   }
+
+  const hourly = computeHourly(views, new Date());
 
   const topSectionIds = [...sectionCounts.entries()]
     .sort((a, b) => b[1] - a[1])
@@ -129,6 +132,7 @@ export async function GET() {
       views: b.views,
       visitors: b.visitors.size,
     })),
+    hourly,
     totals: {
       views: totalViews,
       visitors: totalVisitors,
