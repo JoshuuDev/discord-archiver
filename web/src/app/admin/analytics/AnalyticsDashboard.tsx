@@ -11,6 +11,11 @@ interface AnalyticsData {
     hourOfDay: number[];
     last24h: { hour: string; views: number }[];
   };
+  bots: {
+    views: number;
+    totalViews: number;
+    daily: { day: string; views: number }[];
+  };
   totals: {
     views: number;
     visitors: number;
@@ -214,6 +219,26 @@ export function AnalyticsDashboard() {
         <p className="text-xs text-[var(--discord-muted)]/70 mt-3">
           From the browser User-Agent. Views before device tracking existed
           count as unknown.
+        </p>
+      </Card>
+
+      <Card title="Bot traffic">
+        <div className="flex items-baseline gap-3 mb-3">
+          <span className="text-2xl font-bold text-white">{data.bots.views}</span>
+          <span className="text-sm text-[var(--discord-muted)]">
+            {data.bots.totalViews > 0
+              ? Math.round((data.bots.views / data.bots.totalViews) * 100)
+              : 0}
+            % of {data.bots.totalViews} public views · excluded from the cards
+            above
+          </span>
+        </div>
+        <BarChart
+          data={data.bots.daily.map((d) => ({ label: d.day, views: d.views }))}
+        />
+        <p className="text-xs text-[var(--discord-muted)]/70 mt-3">
+          Crawlers, Discord and link previews, uptime monitors, and scripts —
+          detected from the User-Agent.
         </p>
       </Card>
 

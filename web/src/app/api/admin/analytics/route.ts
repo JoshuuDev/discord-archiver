@@ -44,10 +44,11 @@ export async function GET(req: NextRequest) {
   const since = new Date(Date.now() - WINDOW_DAYS * 86_400_000);
 
   // ── Traffic (Caddy log) ────────────────────────────────────────────────
-  const views = await prisma.pageView.findMany({
+  // One pass over public routes; humans and bots are split after the query
+  // so bot traffic can be shown (and kept out of every other card).
+  const allViews = await prisma.pageView.findMany({
     where: {
       createdAt: { gte: since },
-      isBot: false,
       routeType: { in: PUBLIC_ROUTES },
     },
     select: {
@@ -57,12 +58,22 @@ export async function GET(req: NextRequest) {
       sectionId: true,
       referer: true,
       deviceType: true,
+      isBot: true,
     },
   });
+  const views = allViews.filter((v) => !v.isBot);
+  const botViews = allViews.filter((v) => v.isBot);
 
   const daily = new Map<string, { views: number; visitors: Set<string> }>();
+  const botDaily = new Map<string, number>();
   for (let i = WINDOW_DAYS - 1; i >= 0; i--) {
     daily.set(dayKey(new Date(Date.now() - i * 86_400_000)), { views: 0, visitors: new Set() });
+    botDaily.set(dayKey(new Date(Date.now() - i * 86_400_000)), 0);
+  }
+
+  for (const v of botViews) {
+    const k = dayKey(v.createdAt, timeZone);
+    if (botDaily.has(k)) botDaily.set(k, (botDaily.get(k) ?? 0) + 1);
   }
 
   const sectionCounts = new Map<string, number>();
@@ -155,6 +166,11 @@ export async function GET(req: NextRequest) {
       visitors: b.visitors.size,
     })),
     hourly,
+    bots: {
+      views: botViews.length,
+      totalViews: allViews.length,
+      daily: [...botDaily.entries()].map(([day, views]) => ({ day, views })),
+    },
     totals: {
       views: totalViews,
       visitors: totalVisitors,
