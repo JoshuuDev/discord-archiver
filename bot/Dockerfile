@@ -1,13 +1,23 @@
 FROM node:24-alpine
 
-# Prisma needs these on Alpine (musl)
-RUN apk add --no-cache openssl libc6-compat
+# Build deps for native modules + ffmpeg for image/video derivatives
+RUN apk add --no-cache --virtual .build-deps \
+    python3 \
+    make \
+    g++ \
+  && apk add --no-cache \
+    openssl \
+    libc6-compat \
+    ffmpeg \
+    python3 \
+    py3-pip
 
 WORKDIR /app
 
 # Install deps first for better caching
 COPY bot/package.json bot/package-lock.json* ./
-RUN npm install
+RUN npm install \
+  && apk del .build-deps
 
 # Copy schema under /app so Prisma finds package.json when walking up from the schema.
 # (Putting schema at /shared makes the inferred project root /, which breaks generate)
