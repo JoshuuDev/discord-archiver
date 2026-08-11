@@ -465,6 +465,9 @@ model PageView {
   /// mobile | tablet | desktop | unknown — classified from the User-Agent
   /// at ingest time. Null for rows ingested before this column existed.
   deviceType  String?
+  /// Bot name from a UA rule or published crawler IP range (null = human).
+  /// "unknown" = flagged bot with no identifiable name.
+  botName     String?
   status      Int
   durationMs  Float?
   size        Int?

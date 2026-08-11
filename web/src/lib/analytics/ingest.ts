@@ -8,9 +8,10 @@ import {
   classifyPath,
   dailySalt,
   hashIp,
-  isBotUa,
+  matchBotUa,
   parseCaddyLine,
 } from "./logParse";
+import { matchCrawlerIp } from "./botIps";
 
 /**
  * Caddy access-log ingestion (Tier 0 analytics).
@@ -85,6 +86,11 @@ export function lineToPageView(
   const cls = classifyPath(parsed.path);
   if (cls.routeType === "skip") return null;
 
+  const uaBot = matchBotUa(parsed.userAgent);
+  const ipBot = matchCrawlerIp(parsed.remoteIp);
+  // Empty/missing UA = a script (real browsers always send one).
+  const isBot = parsed.userAgent ? uaBot !== null || ipBot !== null : true;
+
   return {
     path: parsed.path,
     routeType: cls.routeType,
@@ -92,7 +98,8 @@ export function lineToPageView(
     messageId: cls.messageId,
     visitorHash: parsed.remoteIp ? hashIp(parsed.remoteIp, dailySalt(secret, parsed.ts)) : null,
     referer: parsed.referer,
-    isBot: isBotUa(parsed.userAgent),
+    isBot,
+    botName: isBot ? (uaBot ?? ipBot ?? "unknown") : null,
     deviceType: classifyDeviceType(parsed.userAgent),
     status: parsed.status,
     durationMs: parsed.durationMs,

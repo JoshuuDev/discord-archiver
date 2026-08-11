@@ -15,6 +15,7 @@ interface AnalyticsData {
     views: number;
     totalViews: number;
     daily: { day: string; views: number }[];
+    topBots: { name: string; views: number }[];
   };
   totals: {
     views: number;
@@ -236,9 +237,22 @@ export function AnalyticsDashboard() {
         <BarChart
           data={data.bots.daily.map((d) => ({ label: d.day, views: d.views }))}
         />
+        {data.bots.topBots.length > 0 && (
+          <div className="mt-4">
+            <h3 className="text-xs uppercase tracking-wide text-[var(--discord-muted)] mb-2">
+              Top bots
+            </h3>
+            <RowList
+              rows={data.bots.topBots.map((b) => ({
+                label: b.name,
+                value: b.views,
+              }))}
+            />
+          </div>
+        )}
         <p className="text-xs text-[var(--discord-muted)]/70 mt-3">
           Crawlers, Discord and link previews, uptime monitors, and scripts —
-          detected from the User-Agent.
+          detected from the User-Agent or published crawler IP ranges.
         </p>
       </Card>
 

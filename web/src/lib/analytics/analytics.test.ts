@@ -5,8 +5,10 @@ import {
   dailySalt,
   hashIp,
   isBotUa,
+  matchBotUa,
   parseCaddyLine,
 } from "./logParse";
+import { matchCrawlerIp } from "./botIps";
 import { normalizeQuery } from "./searchEvents";
 import { computeHourly, dayKey, hourKey } from "./traffic";
 
@@ -81,7 +83,57 @@ assert.equal(isBotUa("Mozilla/5.0 (X11; Linux x86_64; rv:152.0) Gecko/20100101 F
 assert.equal(isBotUa("Discordbot/2.0 (+https://discord.com)"), true);
 assert.equal(isBotUa("Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"), true);
 assert.equal(isBotUa("curl/8.5.0"), true);
-assert.equal(isBotUa(null), false);
+assert.equal(isBotUa(null), true, "missing UA counts as a bot (scripts don't send one)");
+assert.equal(isBotUa(""), true, "empty UA counts as a bot");
+
+// --- matchBotUa (named rules, first match wins) ---
+assert.equal(
+  matchBotUa("Mozilla/5.0 (compatible; GPTBot/1.2; +https://openai.com/gptbot)"),
+  "gptbot"
+);
+assert.equal(matchBotUa("Mozilla/5.0; ChatGPT-User/1.0"), "openai");
+assert.equal(
+  matchBotUa("Mozilla/5.0 (compatible; ClaudeBot/1.0; +claudebot@anthropic.com)"),
+  "claude"
+);
+assert.equal(
+  matchBotUa("Mozilla/5.0 (compatible; PerplexityBot/1.0; +https://perplexity.ai)"),
+  "perplexitybot"
+);
+assert.equal(
+  matchBotUa("Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) HeadlessChrome/120.0.0.0 Safari/537.36"),
+  "headless",
+  "headless Chrome UA"
+);
+assert.equal(matchBotUa("Discordbot/2.0 (+https://discord.com)"), "discordbot");
+assert.equal(matchBotUa("curl/8.5.0"), "curl");
+assert.equal(matchBotUa("python-requests/2.31.0"), "python-requests");
+assert.equal(matchBotUa("node-fetch/3.3.2"), "node-fetch");
+assert.equal(
+  matchBotUa("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"),
+  null,
+  "real Chrome UA is not a bot"
+);
+assert.equal(
+  matchBotUa("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"),
+  null,
+  "real iPhone Safari UA is not a bot"
+);
+assert.equal(matchBotUa(null), null);
+
+// --- matchCrawlerIp (published crawler ranges) ---
+assert.equal(matchCrawlerIp("66.249.66.1"), "googlebot", "Googlebot common range (v4)");
+assert.equal(matchCrawlerIp("157.55.39.10"), "bingbot", "Bingbot range");
+assert.equal(matchCrawlerIp("104.210.140.129"), "openai", "OpenAI searchbot range");
+assert.equal(matchCrawlerIp("17.22.237.5"), "applebot", "Applebot range");
+assert.equal(matchCrawlerIp("2001:4860:4801:10::1"), "googlebot", "Googlebot range (v6)");
+assert.equal(matchCrawlerIp("8.8.8.8"), null, "resolver IP is not a crawler");
+assert.equal(matchCrawlerIp("1.1.1.1"), null);
+assert.equal(matchCrawlerIp("2001:db8::1"), null, "unpublished v6 range");
+assert.equal(matchCrawlerIp(""), null);
+assert.equal(matchCrawlerIp("not-an-ip"), null);
+assert.equal(matchCrawlerIp("66.249.66.999"), null, "invalid octet");
+assert.equal(matchCrawlerIp(null), null);
 
 // --- classifyDeviceType ---
 assert.equal(

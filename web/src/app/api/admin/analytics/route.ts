@@ -58,6 +58,7 @@ export async function GET(req: NextRequest) {
       sectionId: true,
       referer: true,
       deviceType: true,
+      botName: true,
       isBot: true,
     },
   });
@@ -74,6 +75,12 @@ export async function GET(req: NextRequest) {
   for (const v of botViews) {
     const k = dayKey(v.createdAt, timeZone);
     if (botDaily.has(k)) botDaily.set(k, (botDaily.get(k) ?? 0) + 1);
+  }
+
+  const botCounts = new Map<string, number>();
+  for (const v of botViews) {
+    const n = v.botName ?? "unknown";
+    botCounts.set(n, (botCounts.get(n) ?? 0) + 1);
   }
 
   const sectionCounts = new Map<string, number>();
@@ -170,6 +177,7 @@ export async function GET(req: NextRequest) {
       views: botViews.length,
       totalViews: allViews.length,
       daily: [...botDaily.entries()].map(([day, views]) => ({ day, views })),
+      topBots: top(botCounts, 10).map(([name, views]) => ({ name, views })),
     },
     totals: {
       views: totalViews,

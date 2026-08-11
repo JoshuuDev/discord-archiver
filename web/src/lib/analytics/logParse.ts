@@ -132,13 +132,95 @@ export function classifyPath(path: string): PathClass {
   return { routeType: "other", sectionId: null, messageId: null };
 }
 
-/** Known crawler/bot user agents (Discord embed fetcher, search engines, uptime monitors). */
-const BOT_RE =
-  /(discordbot|googlebot|bingbot|duckduckbot|baiduspider|yandexbot|facebookexternalhit|facebot|twitterbot|linkedinbot|slackbot|telegrambot|whatsapp|applebot|semrushbot|ahrefsbot|bytespider|petalbot|exabot|ia_archiver|pingdom|uptimerobot|statuscake|headlesschrome|python-requests|go-http-client|curl\/|wget\/)/i;
+/**
+ * Named, first-match-wins bot rules. The matched rule's name is stored on the
+ * PageView row (botName) so the dashboard can break traffic down per bot.
+ * Order matters: specific crawlers before generic HTTP-client patterns, so a
+ * Googlebot request never falls through to "curl" or a generic rule.
+ *
+ * Covers: link-preview/embed fetchers, search crawlers, SEO crawlers, AI
+ * crawlers, uptime monitors, headless browsers, and HTTP client libraries.
+ */
+export interface BotRule {
+  /** Canonical bot name stored in PageView.botName. */
+  name: string;
+  /** UA pattern; the first matching rule wins. */
+  pattern: RegExp;
+}
 
+export const BOT_RULES: BotRule[] = [
+  // Link previews / embed fetchers
+  { name: "discordbot", pattern: /discordbot/i },
+  { name: "facebook", pattern: /facebookexternalhit|facebot|facebookcatalog/i },
+  { name: "twitter", pattern: /twitterbot/i },
+  { name: "linkedinbot", pattern: /linkedinbot/i },
+  { name: "slackbot", pattern: /slackbot/i },
+  { name: "telegrambot", pattern: /telegrambot/i },
+  { name: "whatsapp", pattern: /whatsapp/i },
+  // Search engine crawlers (also caught by published IP ranges — see botIps.ts)
+  { name: "googlebot", pattern: /googlebot|google-extended|adsbot-google|mediapartners-google|google-inspectiontool/i },
+  { name: "bingbot", pattern: /bingbot|bingpreview/i },
+  { name: "duckduckbot", pattern: /duckduckbot/i },
+  { name: "baiduspider", pattern: /baiduspider/i },
+  { name: "yandexbot", pattern: /yandexbot|yandeximages|yandex\.com\/bots/i },
+  { name: "applebot", pattern: /applebot/i },
+  { name: "naverbot", pattern: /naverbot/i },
+  { name: "seznambot", pattern: /seznambot|seznam/i },
+  { name: "sogou", pattern: /sogou/i },
+  // SEO / analytics crawlers
+  { name: "semrushbot", pattern: /semrushbot/i },
+  { name: "ahrefsbot", pattern: /ahrefsbot/i },
+  { name: "bytespider", pattern: /bytespider/i },
+  { name: "petalbot", pattern: /petalbot/i },
+  { name: "exabot", pattern: /exabot/i },
+  { name: "ia_archiver", pattern: /ia_archiver|archive\.org_bot/i },
+  { name: "mj12bot", pattern: /mj12bot/i },
+  { name: "dotbot", pattern: /dotbot/i },
+  // AI crawlers & assistants
+  { name: "gptbot", pattern: /gptbot/i },
+  { name: "openai", pattern: /oai-searchbot|chatgpt-user|openai-externalagent/i },
+  { name: "claude", pattern: /claudebot|claude-search|anthropic-ai/i },
+  { name: "perplexitybot", pattern: /perplexitybot|perplexity-ai/i },
+  { name: "ccbot", pattern: /ccbot|commoncrawl/i },
+  { name: "amazonbot", pattern: /amazonbot/i },
+  { name: "meta", pattern: /meta-externalagent|meta-external-fetcher|imagesiftbot/i },
+  { name: "diffbot", pattern: /diffbot/i },
+  { name: "omgili", pattern: /omgili/i },
+  { name: "ai2bot", pattern: /ai2bot|s2bot/i },
+  { name: "cohere", pattern: /cohere-ai/i },
+  { name: "youbot", pattern: /youbot/i },
+  // Uptime / monitoring
+  { name: "pingdom", pattern: /pingdom/i },
+  { name: "uptimerobot", pattern: /uptimerobot/i },
+  { name: "statuscake", pattern: /statuscake/i },
+  // Headless browsers / automation frameworks
+  { name: "headless", pattern: /headlesschrome|headless|phantomjs|puppeteer|playwright|selenium/i },
+  // HTTP client libraries / scripts
+  { name: "python-requests", pattern: /python-requests|python-urllib|aiohttp|httpx/i },
+  { name: "go-http-client", pattern: /go-http-client/i },
+  { name: "node-fetch", pattern: /node-fetch|axios|okhttp|jsoup/i },
+  { name: "curl", pattern: /curl\//i },
+  { name: "wget", pattern: /wget\//i },
+  { name: "java", pattern: /^java\//i },
+  { name: "httpclient", pattern: /apache-httpclient|libwww|lwp-request/i },
+];
+
+/** Name of the bot whose UA pattern matches, or null for human-looking UAs. */
+export function matchBotUa(userAgent: string | null): string | null {
+  if (!userAgent) return null;
+  for (const rule of BOT_RULES) {
+    if (rule.pattern.test(userAgent)) return rule.name;
+  }
+  return null;
+}
+
+/**
+ * A request counts as a bot when the UA matches a known bot rule OR is
+ * missing/empty — real browsers always send a UA; a missing one is a script.
+ */
 export function isBotUa(userAgent: string | null): boolean {
-  if (!userAgent) return false;
-  return BOT_RE.test(userAgent);
+  if (!userAgent) return true;
+  return matchBotUa(userAgent) !== null;
 }
 
 export type DeviceType = "mobile" | "tablet" | "desktop" | "unknown";
