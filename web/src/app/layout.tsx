@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
 import { ToastProvider } from "@/components/Toast";
+import { ClickTracker } from "@/components/ClickTracker";
 
 export const metadata: Metadata = {
   title: "Discord Archiver",
@@ -23,6 +24,7 @@ export default function RootLayout({
     <html lang="en">
       <body className="antialiased min-h-screen min-h-dvh">
         <Providers>
+          <ClickTracker />
           <ToastProvider>{children}</ToastProvider>
         </Providers>
       </body>

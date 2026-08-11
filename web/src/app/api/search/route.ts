@@ -12,6 +12,7 @@ import {
 } from "@/lib/searchQuery";
 import { auth } from "@/lib/auth";
 import { canAccessAdmin } from "@/lib/roles";
+import { recordSearchEvent } from "@/lib/analytics/searchEvents";
 import type { AppRole } from "@prisma/client";
 
 const MAX_SCAN = 2500;
@@ -308,6 +309,16 @@ export async function GET(req: NextRequest) {
   });
 
   const filtered = filterAndSortMessages(searchable, parsed).slice(0, limit);
+
+  // First-party analytics: record the search (query, section filter, exact
+  // result count, signed-in user). Best-effort — never fails the request.
+  await recordSearchEvent({
+    query: qRaw,
+    sectionId: sectionId ?? null,
+    resultCount: filtered.length,
+    userId: session?.user?.discordId ?? null,
+    referer: req.headers.get("referer"),
+  });
 
   return NextResponse.json({
     results: filtered.map((m) => ({

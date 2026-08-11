@@ -139,6 +139,11 @@ export default async function AdminPage() {
             description="View status of past and running /extract jobs from the bot."
             href="/admin/jobs"
           />
+          <ToolCard
+            title="Analytics"
+            description="Traffic, referrers, and search analytics from first-party logs."
+            href="/admin/analytics"
+          />
         </div>
 
         <div className="bg-[var(--discord-sidebar)] rounded-lg p-4 text-sm text-[var(--discord-muted)]">

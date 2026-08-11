@@ -1,0 +1,108 @@
+import assert from "node:assert/strict";
+import {
+  classifyPath,
+  dailySalt,
+  hashIp,
+  isBotUa,
+  parseCaddyLine,
+} from "./logParse";
+import { normalizeQuery } from "./searchEvents";
+
+// --- parseCaddyLine: valid line ---
+const VALID = `{"level":"info","ts":1786420816.2706532,"logger":"http.log.access.log0","msg":"handled request","request":{"remote_ip":"203.0.113.10","remote_port":"43154","client_ip":"203.0.113.10","proto":"HTTP/2.0","method":"GET","host":"archive.example.com","uri":"/archive/section/abc123?x=1","headers":{"Referer":["https://discord.com/channels/1"],"User-Agent":["Mozilla/5.0 Firefox/152.0"]}},"bytes_read":0,"user_id":"","duration":0.010702548,"size":6955,"status":200}`;
+
+{
+  const p = parseCaddyLine(VALID);
+  assert.ok(p, "parses valid line");
+  assert.equal(p!.path, "/archive/section/abc123", "query stripped from path");
+  assert.equal(p!.query, "x=1", "query kept");
+  assert.equal(p!.remoteIp, "203.0.113.10");
+  assert.equal(p!.referer, "https://discord.com/channels/1");
+  assert.equal(p!.userAgent, "Mozilla/5.0 Firefox/152.0");
+  assert.equal(p!.status, 200);
+  assert.equal(p!.size, 6955);
+  assert.ok(Math.abs(p!.durationMs! - 10.7) < 0.01, "duration converted to ms");
+  assert.equal(p!.ts.toISOString().slice(0, 10), "2026-08-11", "ts decoded");
+}
+
+// --- parseCaddyLine: garbage / partial lines never throw, return null ---
+assert.equal(parseCaddyLine(""), null);
+assert.equal(parseCaddyLine("   \n"), null);
+assert.equal(parseCaddyLine("not json"), null);
+assert.equal(parseCaddyLine('{"level":"info"}'), null, "missing request");
+assert.equal(parseCaddyLine('{"ts":"bad","request":{"uri":"/x"}}'), null, "bad ts");
+assert.equal(parseCaddyLine(VALID.slice(0, 60)), null, "truncated mid-line");
+{
+  const p = parseCaddyLine('{"ts":1786420816.2,"msg":"handled request","request":{"uri":"/archive"}}');
+  assert.ok(p, "tolerates missing optional fields");
+  assert.equal(p!.status, 0, "status defaults to 0");
+  assert.equal(p!.path, "/archive");
+}
+assert.equal(
+  parseCaddyLine('{"ts":1786420816.2,"msg":"NOP","request":{"uri":"/robots.txt"}}'),
+  null,
+  "NOP (no response) entries are not pageviews"
+);
+
+// --- classifyPath ---
+assert.deepEqual(classifyPath("/archive"), { routeType: "home", sectionId: null, messageId: null });
+assert.deepEqual(classifyPath("/archive/"), { routeType: "home", sectionId: null, messageId: null });
+assert.deepEqual(classifyPath("/archive/section/sec123"), {
+  routeType: "section",
+  sectionId: "sec123",
+  messageId: null,
+});
+assert.equal(classifyPath("/archive/terms").routeType, "legal");
+assert.equal(classifyPath("/archive/privacy").routeType, "legal");
+assert.equal(classifyPath("/archive/contact").routeType, "legal");
+assert.equal(classifyPath("/archive/admin/analytics").routeType, "admin");
+assert.equal(classifyPath("/archive/editor").routeType, "editor");
+assert.equal(classifyPath("/archive/api/search?q=x").routeType, "api");
+assert.equal(classifyPath("/archive/_next/static/chunks/abc.js").routeType, "skip");
+assert.deepEqual(classifyPath("/files/messages/123456789012345678/abc.png"), {
+  routeType: "file",
+  sectionId: null,
+  messageId: "123456789012345678",
+});
+assert.equal(classifyPath("/files/avatars/xyz.png").routeType, "file");
+assert.equal(classifyPath("/favicon.ico").routeType, "other");
+assert.equal(classifyPath("/").routeType, "other", "root redir is not a pageview");
+
+// RSC noise: query is stripped before classification
+{
+  const p = parseCaddyLine(VALID.replace("?x=1", "?_rsc=pfWg1qw4uMxqj7N2"));
+  assert.equal(p!.path, "/archive/section/abc123", "RSC query stripped");
+}
+
+// --- isBotUa ---
+assert.equal(isBotUa("Mozilla/5.0 (X11; Linux x86_64; rv:152.0) Gecko/20100101 Firefox/152.0"), false);
+assert.equal(isBotUa("Discordbot/2.0 (+https://discord.com)"), true);
+assert.equal(isBotUa("Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"), true);
+assert.equal(isBotUa("curl/8.5.0"), true);
+assert.equal(isBotUa(null), false);
+
+// --- dailySalt / hashIp: stable within a day, rotate across days, distinct per ip ---
+{
+  const secret = "test-secret";
+  const d1 = new Date("2026-08-11T04:00:00Z");
+  const d1b = new Date("2026-08-11T23:00:00Z");
+  const d2 = new Date("2026-08-12T01:00:00Z");
+  const s1 = dailySalt(secret, d1);
+  assert.equal(s1, dailySalt(secret, d1b), "same UTC day → same salt");
+  assert.notEqual(s1, dailySalt(secret, d2), "next UTC day → new salt");
+
+  const ip = "203.0.113.10";
+  assert.equal(hashIp(ip, s1), hashIp(ip, s1), "same ip+day → same hash");
+  assert.notEqual(hashIp(ip, s1), hashIp(ip, dailySalt(secret, d2)), "hash rotates with day");
+  assert.notEqual(hashIp(ip, s1), hashIp("8.8.8.8", s1), "different ips differ");
+  assert.match(hashIp(ip, s1), /^[0-9a-f]{32}$/, "32-hex-char hash");
+}
+
+// --- normalizeQuery ---
+assert.equal(normalizeQuery("  Hello   World  "), "hello world");
+assert.equal(normalizeQuery("Hello"), "hello");
+assert.equal(normalizeQuery(""), "");
+assert.equal(normalizeQuery("   "), "");
+assert.equal(normalizeQuery("a".repeat(500)).length, 200, "capped at 200");
+
+console.log("analytics tests passed");

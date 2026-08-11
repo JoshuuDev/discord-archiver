@@ -74,7 +74,7 @@ jobs:
         run: npx tsc --noEmit
       - name: Unit tests
         run: |
-          for t in toc markdown mentions roles overlay search scroll combine presets clipboard; do
+          for t in toc markdown mentions roles overlay search scroll combine presets clipboard contact analytics activity; do
             npm run "test:$t"
           done
       - name: Build (embedded lint + typecheck gate)

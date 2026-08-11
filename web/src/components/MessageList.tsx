@@ -693,7 +693,11 @@ export function MessageList({
 
   return (
     <>
-    <div ref={listRef} className="flex-1 overflow-y-auto px-2 sm:px-4 py-3 sm:py-4 archive-message-list">
+    <div
+      ref={listRef}
+      data-scroll-container
+      className="flex-1 overflow-y-auto px-2 sm:px-4 py-3 sm:py-4 archive-message-list"
+    >
       {messages.map((msg, idx) => {
         const prev = messages[idx - 1];
         const prevKey = prev?.effectiveAuthorKey ?? (prev ? `user:${prev.authorId}` : null);
@@ -766,6 +770,7 @@ export function MessageList({
           )}
           <div
             id={`msg-${msg.id}`}
+            data-section-id={sectionId}
             className={cn(
               "group relative flex gap-2.5 sm:gap-4 py-0.5 px-1.5 sm:px-2 -mx-1.5 sm:-mx-2 rounded hover:bg-[var(--discord-message-hover)] transition-shadow",
               showHeader ? "mt-4" : "",
@@ -926,6 +931,7 @@ export function MessageList({
                     <button
                       key={att.id}
                       type="button"
+                      data-track="attachment-open"
                       className="inline-block max-w-full text-left p-0 border-0 bg-transparent cursor-zoom-in"
                       onClick={(e) => {
                         e.preventDefault();

@@ -62,7 +62,13 @@ export default function PrivacyPage() {
           Service we may collect session tokens (cookies), basic server log
           information (such as IP address, browser, and timestamps), and your
           reader preferences, which are stored locally in your browser and
-          mirrored to your account when you are signed in.
+          mirrored to your account when you are signed in. When you are signed
+          in, we also record usage activity — which sections you view and how
+          far you scroll, search queries, settings changes, and clicks on key
+          controls — so the operator can see what has been read and improve
+          the archive. These analytics are first-party and self-hosted; we do
+          not use third-party advertising or analytics trackers, and IP
+          addresses are not stored in identifiable form.
         </LegalP>
         <LegalP>
           <strong>Contact form.</strong> If you use the contact form, we

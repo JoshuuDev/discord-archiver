@@ -1,0 +1,164 @@
+import { NextResponse } from "next/server";
+import { requireAdmin } from "@/lib/auth";
+import { prisma } from "@/lib/db";
+import { ingestCaddyLogs } from "@/lib/analytics/ingest";
+
+export const dynamic = "force-dynamic";
+
+const WINDOW_DAYS = 30;
+/** Route types that count as "public pageviews" (api/admin/editor/other are not). */
+const PUBLIC_ROUTES = ["home", "section", "legal", "file"];
+
+const dayKey = (d: Date) => d.toISOString().slice(0, 10);
+
+function refererHost(referer: string | null): string | null {
+  if (!referer) return null;
+  try {
+    return new URL(referer).host.replace(/^www\./, "");
+  } catch {
+    return null;
+  }
+}
+
+export async function GET() {
+  const session = await requireAdmin();
+  if (!session) {
+    return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  }
+
+  // Lazy catch-up: ingest anything new from the Caddy log before querying.
+  const ingest = await ingestCaddyLogs();
+
+  const since = new Date(Date.now() - WINDOW_DAYS * 86_400_000);
+
+  // ── Traffic (Caddy log) ────────────────────────────────────────────────
+  const views = await prisma.pageView.findMany({
+    where: {
+      createdAt: { gte: since },
+      isBot: false,
+      routeType: { in: PUBLIC_ROUTES },
+    },
+    select: { createdAt: true, visitorHash: true, routeType: true, sectionId: true, referer: true },
+  });
+
+  const daily = new Map<string, { views: number; visitors: Set<string> }>();
+  for (let i = WINDOW_DAYS - 1; i >= 0; i--) {
+    daily.set(dayKey(new Date(Date.now() - i * 86_400_000)), { views: 0, visitors: new Set() });
+  }
+
+  const sectionCounts = new Map<string, number>();
+  const refererCounts = new Map<string, number>();
+
+  for (const v of views) {
+    const k = dayKey(v.createdAt);
+    const bucket = daily.get(k);
+    if (bucket) {
+      bucket.views += 1;
+      if (v.visitorHash) bucket.visitors.add(v.visitorHash);
+    }
+    if (v.routeType === "section" && v.sectionId) {
+      sectionCounts.set(v.sectionId, (sectionCounts.get(v.sectionId) ?? 0) + 1);
+    }
+    const host = refererHost(v.referer);
+    if (host) refererCounts.set(host, (refererCounts.get(host) ?? 0) + 1);
+  }
+
+  const topSectionIds = [...sectionCounts.entries()]
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 10)
+    .map(([id]) => id);
+  const sections = await prisma.section.findMany({
+    where: { id: { in: topSectionIds } },
+    select: { id: true, name: true },
+  });
+  const sectionName = new Map(sections.map((s) => [s.id, s.name]));
+
+  const totalViews = views.length;
+  const totalVisitors = new Set(views.map((v) => v.visitorHash).filter(Boolean)).size;
+
+  // ── Search (SearchEvent) ───────────────────────────────────────────────
+  const searches = await prisma.searchEvent.findMany({
+    where: { createdAt: { gte: since } },
+    select: { query: true, resultCount: true, userId: true, createdAt: true },
+  });
+
+  const publicSearches = searches.filter((s) => !s.userId);
+  const signedInSearches = searches.filter((s) => !!s.userId);
+
+  const queryCounts = new Map<string, number>();
+  const missCounts = new Map<string, number>();
+  for (const s of publicSearches) {
+    queryCounts.set(s.query, (queryCounts.get(s.query) ?? 0) + 1);
+    if (s.resultCount === 0) missCounts.set(s.query, (missCounts.get(s.query) ?? 0) + 1);
+  }
+  const signedInCounts = new Map<string, number>();
+  for (const s of signedInSearches) {
+    signedInCounts.set(s.query, (signedInCounts.get(s.query) ?? 0) + 1);
+  }
+
+  const top = (m: Map<string, number>, n: number) =>
+    [...m.entries()].sort((a, b) => b[1] - a[1]).slice(0, n);
+
+  // ── Clicks + settings (UserEvent) ──────────────────────────────────────
+  const userEvents = await prisma.userEvent.findMany({
+    where: { createdAt: { gte: since } },
+    select: { type: true, key: true, userId: true },
+  });
+  const clickCounts = new Map<string, number>();
+  const settingCounts = new Map<string, { count: number; users: Set<string> }>();
+  for (const e of userEvents) {
+    if (e.type === "click" && e.key) {
+      clickCounts.set(e.key, (clickCounts.get(e.key) ?? 0) + 1);
+    } else if (e.type === "settings_change" && e.key) {
+      const agg = settingCounts.get(e.key) ?? { count: 0, users: new Set<string>() };
+      agg.count += 1;
+      if (e.userId) agg.users.add(e.userId);
+      settingCounts.set(e.key, agg);
+    }
+  }
+
+  const recent = [...searches]
+    .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+    .slice(0, 25);
+
+  return NextResponse.json({
+    windowDays: WINDOW_DAYS,
+    ingest: { filesProcessed: ingest.filesProcessed, rowsInserted: ingest.rowsInserted },
+    daily: [...daily.entries()].map(([day, b]) => ({
+      day,
+      views: b.views,
+      visitors: b.visitors.size,
+    })),
+    totals: {
+      views: totalViews,
+      visitors: totalVisitors,
+      searches: publicSearches.length,
+      zeroResultSearches: publicSearches.filter((s) => s.resultCount === 0).length,
+      signedInSearches: signedInSearches.length,
+    },
+    topSections: top(sectionCounts, 10).map(([id, views]) => ({
+      id,
+      name: sectionName.get(id) ?? id,
+      views,
+    })),
+    topReferrers: top(refererCounts, 10).map(([host, views]) => ({ host, views })),
+    topQueries: top(queryCounts, 15).map(([query, count]) => ({ query, count })),
+    topMisses: top(missCounts, 15).map(([query, count]) => ({ query, count })),
+    zeroResultRate:
+      publicSearches.length > 0
+        ? publicSearches.filter((s) => s.resultCount === 0).length / publicSearches.length
+        : 0,
+    recentSearches: recent.map((s) => ({
+      query: s.query,
+      resultCount: s.resultCount,
+      signedIn: !!s.userId,
+      at: s.createdAt.toISOString(),
+    })),
+    signedInTopQueries: top(signedInCounts, 10).map(([query, count]) => ({ query, count })),
+    topClicks: top(clickCounts, 15).map(([key, count]) => ({ key, count })),
+    settingsSummary: [...settingCounts.entries()]
+      .map(([key, agg]) => ({ key, count: agg.count, users: agg.users.size }))
+      .sort((a, b) => b.count - a.count)
+      .slice(0, 10),
+  });
+}

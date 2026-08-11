@@ -212,6 +212,8 @@ export function ArchiveSearchBar({ sectionId, className }: Props) {
                 key={r.id}
                 type="button"
                 role="option"
+                data-track="search-result"
+                data-section-id={r.sectionId ?? undefined}
                 onClick={() => goToResult(r)}
                 className="w-full text-left px-3 py-2.5 hover:bg-[var(--discord-hover)] border-b border-black/10 last:border-0"
               >

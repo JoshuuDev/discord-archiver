@@ -147,6 +147,7 @@ services:
       # - web_node_modules:/app/node_modules
       - ./shared:/shared
       - ./shared:/app/shared          # so Prisma sees schema under the project root
+      - ./caddy-logs:/caddy-logs:ro   # analytics: read Caddy access logs (root-owned; container runs as root)
 
   caddy:
     image: caddy:2-alpine

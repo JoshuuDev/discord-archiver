@@ -8,6 +8,7 @@ import { mapMessagesToDto, MESSAGE_PAGE_SIZE } from "@/lib/messages";
 import { ActiveSectionSetter } from "@/components/ActiveSectionSetter";
 import { UserChrome } from "@/components/UserChrome";
 import { MobileNavToggle } from "@/components/MobileNavToggle";
+import { SectionTracker } from "@/components/SectionTracker";
 
 export const dynamic = "force-dynamic";
 
@@ -60,6 +61,7 @@ export default async function SectionPage({ params }: Props) {
 
   return (
     <>
+      <SectionTracker sectionId={id} />
       <ActiveSectionSetter sectionId={id} />
       <header className="h-12 min-h-12 px-1.5 sm:px-4 flex items-center gap-1 sm:gap-2 shadow-md border-b border-black/20 flex-shrink-0">
         <MobileNavToggle />

@@ -426,3 +426,88 @@ model GlobalOverlayMeta {
   updatedAt DateTime @updatedAt
 }
 
+// ─── Analytics (first-party usage stats; append-only log tables) ────────────
+
+/// One row per search executed through the public search API.
+model SearchEvent {
+  id          Int       @id @default(autoincrement())
+  /// Normalized query: lowercase, collapsed whitespace, capped length.
+  query       String
+  /// Section filter used for the search (no FK — decoupled log row).
+  sectionId   String?
+  /// Result count after filtering (0 = zero-result search).
+  resultCount Int
+  /// Discord snowflake when signed in (null = anonymous visitor).
+  userId      String?
+  referer     String?
+  createdAt   DateTime  @default(now())
+
+  @@index([createdAt])
+  @@index([query])
+}
+
+/// One row per HTTP request ingested from the Caddy access log.
+model PageView {
+  id          Int       @id @default(autoincrement())
+  /// Full URI as logged, e.g. /archive/section/abc or /files/messages/... 
+  path        String
+  /// home | section | legal | admin | editor | api | file | other
+  routeType   String
+  /// Extracted from /archive/section/<id>
+  sectionId   String?
+  /// Extracted from /files/messages/<messageId>/...
+  messageId   String?
+  /// HMAC(remote_ip, daily salt) — raw IPs are never stored, and hashes
+  /// rotate daily so visitors cannot be linked across days.
+  visitorHash String?
+  referer     String?
+  isBot       Boolean   @default(false)
+  status      Int
+  durationMs  Float?
+  size        Int?
+  createdAt   DateTime  @default(now())
+
+  @@index([createdAt])
+  @@index([routeType, createdAt])
+}
+
+/// Byte-offset watermark for Caddy log ingestion (one row per file).
+model IngestState {
+  fileName   String   @id
+  byteOffset BigInt
+  updatedAt  DateTime @updatedAt
+}
+
+/// Per signed-in user × section read progress (upserted by the events beacon).
+model UserSectionView {
+  id             Int      @id @default(autoincrement())
+  userId         String
+  sectionId      String
+  viewCount      Int      @default(0)
+  firstViewedAt  DateTime @default(now())
+  lastViewedAt   DateTime @default(now())
+  /// Highest observed scroll depth, 0-100 (% of page height).
+  maxScrollDepth Int      @default(0)
+  /// Accumulated active visibility time (pauses when the tab is hidden).
+  totalSeconds   Int      @default(0)
+
+  @@unique([userId, sectionId])
+  @@index([userId, lastViewedAt])
+  @@index([sectionId])
+}
+
+/// Raw activity stream: clicks + settings changes (userId null = anonymous aggregate).
+model UserEvent {
+  id        Int       @id @default(autoincrement())
+  userId    String?
+  type      String    // click | settings_change
+  /// data-track key for clicks; setting key for settings_change.
+  key       String?
+  sectionId String?
+  detail    Json?
+  createdAt DateTime  @default(now())
+
+  @@index([userId, createdAt])
+  @@index([type, createdAt])
+  @@index([key])
+}

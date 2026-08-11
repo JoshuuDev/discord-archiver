@@ -240,6 +240,7 @@ function SectionLink({
 }) {
   return (
     <Link
+      data-track="section-nav"
       data-section-id={s.id}
       href={`/section/${s.id}`}
       onClick={() => onNavigate?.()}
