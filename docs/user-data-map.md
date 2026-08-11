@@ -4,6 +4,11 @@ Where data about a person lives in the Discord Archiver stack, and how to retrie
 delete it. Written 2026-08-11 to support contact-form personal-data and
 deletion requests. Everything below keys on the **Discord user ID (snowflake)**.
 
+> **There is a script for this now:** `docs/user-data.sh <discordId>` exports
+> everything about a user; `docs/user-data.sh <discordId> --delete` removes
+> their data (same rules as below: overlay/account data deleted in one
+> transaction, archive + audit trails kept, MinIO avatars best-effort).
+
 ## Storage locations
 
 | Store | Where | Contents |
@@ -93,6 +98,14 @@ load, so changes apply immediately.
 The contact form's "Request Personal Data" / "Delete My Data" types require
 Discord sign-in and email the operator the visitor's Discord ID, username,
 display name, email, and role alongside the message (see
-`web/src/lib/contact.ts`). The operator then runs the queries above. Emails
-are the only copy of the request — keep them for the response SLA; they are
-not stored in the database.
+`web/src/lib/contact.ts`). The operator then runs `docs/user-data.sh
+<discordId>` to export, or `<discordId> --delete` to delete. Emails are the
+only copy of the request — keep them for the response SLA; they are not
+stored in the database.
+
+## Raw SQL gotcha
+
+Prisma's `@updatedAt` columns have **no SQL default** — a raw `INSERT` into
+`AppUser`, `CharacterPreset`, `SpeakerOverride`, `CharacterSplit`,
+`UserOverride`, or `AvatarCache` must supply `"updatedAt"` explicitly
+(e.g. `now()`), or the insert fails with a NOT NULL violation.
