@@ -129,7 +129,12 @@ export default function TermsPage() {
         <LegalP>
           If you believe archived content infringes your copyright, you may
           submit a takedown request via the{" "}
-          <Link href="/contact">contact form</Link>, and the operators will
+          <Link
+            href="/contact"
+            className="text-[#00a8fc] underline underline-offset-2 hover:text-[#5cb8ff]"
+          >
+            contact form
+          </Link>, and the operators will
           review it in good faith.
         </LegalP>
       </LegalSection>
@@ -253,14 +258,24 @@ export default function TermsPage() {
           the operator of the Service is established, without regard to
           conflict-of-law principles. You agree to resolve any disputes
           arising under these Terms informally with the operators first, via
-          the <Link href="/contact">contact form</Link>.
+          the <Link
+                href="/contact"
+                className="text-[#00a8fc] underline underline-offset-2 hover:text-[#5cb8ff]"
+              >
+                contact form
+              </Link>.
         </LegalP>
       </LegalSection>
 
       <LegalSection title="17. Contact">
         <LegalP>
           Questions about these Terms can be sent via the{" "}
-          <Link href="/contact">contact form</Link>.
+          <Link
+            href="/contact"
+            className="text-[#00a8fc] underline underline-offset-2 hover:text-[#5cb8ff]"
+          >
+            contact form
+          </Link>.
         </LegalP>
       </LegalSection>
     </LegalPage>

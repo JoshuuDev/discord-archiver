@@ -163,7 +163,12 @@ export default function PrivacyPage() {
         <LegalP>
           You may request access to, correction of, or deletion of the
           personal information we hold about you via the{" "}
-          <Link href="/contact">contact form</Link>. We will respond to
+          <Link
+            href="/contact"
+            className="text-[#00a8fc] underline underline-offset-2 hover:text-[#5cb8ff]"
+          >
+            contact form
+          </Link>. We will respond to
           reasonable requests in a timely manner.
         </LegalP>
         <LegalP>
@@ -187,7 +192,12 @@ export default function PrivacyPage() {
           Discord&apos;s minimum age. We do not knowingly collect personal
           information from children under 13. If you believe a child under 13
           has provided us personal information, please contact us via the{" "}
-          <Link href="/contact">contact form</Link> and we will take
+          <Link
+            href="/contact"
+            className="text-[#00a8fc] underline underline-offset-2 hover:text-[#5cb8ff]"
+          >
+            contact form
+          </Link> and we will take
           reasonable steps to remove it.
         </LegalP>
       </LegalSection>
@@ -214,7 +224,12 @@ export default function PrivacyPage() {
       <LegalSection title="11. Contact">
         <LegalP>
           Questions or requests about this Privacy Policy can be sent via the{" "}
-          <Link href="/contact">contact form</Link>.
+          <Link
+            href="/contact"
+            className="text-[#00a8fc] underline underline-offset-2 hover:text-[#5cb8ff]"
+          >
+            contact form
+          </Link>.
         </LegalP>
       </LegalSection>
     </LegalPage>

@@ -6,7 +6,6 @@ import { withBasePath } from "@/lib/basePath";
 import {
   CONTACT_TYPE_LABELS,
   CONTACT_TYPES,
-  isLegalType,
   requiresLogin,
   type ContactType,
 } from "@/lib/contact";
@@ -136,12 +135,6 @@ export function ContactForm() {
             </button>
           </div>
         ))}
-
-      {isLegalType(type) && (
-        <p className="text-sm text-[var(--discord-muted)]">
-          This message will be marked as an urgent legal request.
-        </p>
-      )}
 
       <div>
         <label
