@@ -1,8 +1,10 @@
 import NextAuth from "next-auth";
 import Discord from "next-auth/providers/discord";
+import { redirect } from "next/navigation";
 import type { AppRole } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { AUTH_BASE_PATH, BASE_PATH } from "@/lib/basePath";
+import { isLocalAdminGranted, isLocalRequest } from "@/lib/localAccess";
 import {
   canAccessAdmin,
   hasMinRole,
@@ -271,7 +273,17 @@ export async function requireRole(minRole: AppRole) {
 
 /** Admin panel: Dungeon Master or higher. */
 export async function requireAdmin() {
-  return requireRole("DUNGEON_MASTER");
+  const user = await requireRole("DUNGEON_MASTER");
+  if (user) return user;
+
+  // Local connections (loopback only — see isLocalRequest) get an automatic
+  // Local Admin session for testing, once per browser. External requests can
+  // never present a loopback real client address, so they never reach here.
+  // Note: redirect() auto-prefixes the Next.js basePath (/archive).
+  if ((await isLocalRequest()) && !(await isLocalAdminGranted())) {
+    redirect("/api/admin/local-login");
+  }
+  return null;
 }
 
 /** Editor Mode: Trusted or higher. */

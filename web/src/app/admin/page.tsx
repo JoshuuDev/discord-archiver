@@ -1,12 +1,24 @@
 import { auth, signIn } from "@/lib/auth";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { canAccessAdmin } from "@/lib/roles";
+import { isLocalAdminGranted, isLocalRequest } from "@/lib/localAccess";
 import type { AppRole } from "@prisma/client";
 
 export default async function AdminPage() {
   const session = await auth();
 
   if (!session?.user) {
+    const local = await isLocalRequest();
+    const localGranted = await isLocalAdminGranted();
+
+    // Local testing: auto-grant the Local Admin session on first visit (once
+    // per browser). After sign-out the granted cookie persists, so the Discord
+    // sign-in below stays testable from local connections too.
+    if (local && !localGranted) {
+      redirect(`/api/admin/local-login?next=${encodeURIComponent("/archive/admin")}`);
+    }
+
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--discord-bg)]">
         <div className="bg-[var(--discord-sidebar)] p-8 rounded-lg shadow-xl max-w-md w-full text-center">
@@ -28,6 +40,14 @@ export default async function AdminPage() {
               Sign in with Discord
             </button>
           </form>
+          {local && (
+            <Link
+              href="/api/admin/local-login?next=%2Farchive%2Fadmin"
+              className="block mt-4 text-sm text-[var(--discord-accent)] hover:underline"
+            >
+              Sign in as Local Admin (this device)
+            </Link>
+          )}
           <Link
             href="/"
             className="block mt-4 text-sm text-[var(--discord-muted)] hover:underline"
