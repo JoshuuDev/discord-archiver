@@ -59,6 +59,7 @@ export async function GET(req: NextRequest) {
       referer: true,
       deviceType: true,
       botName: true,
+      networkType: true,
       isBot: true,
     },
   });
@@ -86,6 +87,7 @@ export async function GET(req: NextRequest) {
   const sectionCounts = new Map<string, number>();
   const refererCounts = new Map<string, number>();
   const deviceCounts = new Map<string, number>();
+  const networkCounts = new Map<string, number>();
 
   for (const v of views) {
     const k = dayKey(v.createdAt, timeZone);
@@ -101,6 +103,8 @@ export async function GET(req: NextRequest) {
     if (host) refererCounts.set(host, (refererCounts.get(host) ?? 0) + 1);
     const device = v.deviceType ?? "unknown";
     deviceCounts.set(device, (deviceCounts.get(device) ?? 0) + 1);
+    const network = v.networkType ?? "unknown";
+    networkCounts.set(network, (networkCounts.get(network) ?? 0) + 1);
   }
 
   const hourly = computeHourly(views, new Date(), timeZone);
@@ -196,6 +200,12 @@ export async function GET(req: NextRequest) {
       type,
       views: deviceCounts.get(type) ?? 0,
     })),
+    networks: (["residential", "hosting", "proxy", "tor", "unknown"] as const).map(
+      (type) => ({
+        type,
+        views: networkCounts.get(type) ?? 0,
+      })
+    ),
     topQueries: top(queryCounts, 15).map(([query, count]) => ({ query, count })),
     topMisses: top(missCounts, 15).map(([query, count]) => ({ query, count })),
     zeroResultRate:

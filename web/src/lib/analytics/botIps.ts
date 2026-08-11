@@ -1,3 +1,5 @@
+import { compileRanges, matchIp } from "./cidr";
+
 /**
  * Snapshot of operator-published crawler IP ranges used to classify requests
  * that send real browser User-Agents (e.g. ChatGPT-User browsing, Google's
@@ -29,84 +31,15 @@ export const CRAWLER_IP_RANGES: CrawlerIpRange[] = [
   { name: "ahrefsbot", ipv4: ["5.39.1.224/27", "5.39.109.160/27", "15.235.27.0/24", "15.235.96.0/24", "15.235.98.0/24", "37.59.204.128/27", "51.68.247.192/27", "51.75.236.128/27", "51.89.129.0/24", "51.161.37.0/24", "51.161.65.0/24", "51.195.183.0/24", "51.195.215.0/24", "51.195.244.0/24", "51.222.95.0/24", "51.222.168.0/24", "51.222.253.0/26", "54.36.148.0/23", "54.37.118.64/27", "54.38.147.0/24", "54.39.0.0/24", "54.39.6.0/24", "54.39.89.0/24", "54.39.136.0/24", "54.39.203.0/24", "54.39.210.0/24", "92.222.104.192/27", "92.222.108.96/27", "94.23.188.192/27", "142.44.220.0/24", "142.44.225.0/24", "142.44.228.0/24", "142.44.233.0/24", "148.113.128.0/24", "148.113.130.0/24", "167.114.139.0/24", "168.100.149.0/24", "176.31.139.0/27", "198.244.168.0/24", "198.244.183.0/24", "198.244.186.193/32", "198.244.186.194/31", "198.244.186.196/30", "198.244.186.200/31", "198.244.186.202/32", "198.244.226.0/24", "198.244.240.0/24", "198.244.242.0/24", "202.8.40.0/22", "202.94.84.110/31", "202.94.84.112/31"], ipv6: [] },
 ];
 
-
-/** Numeric form of an IPv4 address (big-endian uint32). */
-function ipv4ToInt(ip: string): number | null {
-  const parts = ip.split(".");
-  if (parts.length !== 4) return null;
-  let n = 0;
-  for (const p of parts) {
-    const b = Number(p);
-    if (!Number.isInteger(b) || b < 0 || b > 255) return null;
-    n = n * 256 + b;
-  }
-  return n >>> 0;
-}
-
-/** Numeric form of an IPv6 address (128-bit BigInt). */
-function ipv6ToBigInt(ip: string): bigint | null {
-  const m = ip.match(/^([0-9a-f:]+)(?:%[0-9a-z]+)?$/i);
-  if (!m) return null;
-  let v = m[1].toLowerCase();
-  if (v === "::") return BigInt(0);
-  const dbl = v.indexOf("::");
-  if (dbl !== -1) {
-    const left = dbl === 0 ? [] : v.slice(0, dbl).split(":");
-    const right = dbl === v.length - 2 ? [] : v.slice(dbl + 2).split(":");
-    const missing = 8 - left.length - right.length;
-    if (missing < 1) return null;
-    v = [...left, ...Array(missing).fill("0"), ...right].join(":");
-  }
-  const parts = v.split(":");
-  if (parts.length !== 8) return null;
-  let n = BigInt(0);
-  for (const p of parts) {
-    if (!/^[0-9a-f]{1,4}$/.test(p)) return null;
-    n = (n << BigInt(16)) + BigInt(parseInt(p, 16));
-  }
-  return n;
-}
-
-interface CompiledRange {
-  name: string;
-  base: bigint;
-  mask: bigint;
-}
-
-const v4Ranges: CompiledRange[] = [];
-const v6Ranges: CompiledRange[] = [];
-
-for (const group of CRAWLER_IP_RANGES) {
-  for (const cidr of group.ipv4) {
-    const [ip, bitsStr] = cidr.split("/");
-    const base = ipv4ToInt(ip);
-    const bits = Number(bitsStr);
-    if (base === null || !Number.isInteger(bits) || bits < 0 || bits > 32) continue;
-    v4Ranges.push({ name: group.name, base: BigInt(base), mask: (BigInt(0xffffffff) << BigInt(32 - bits)) & BigInt(0xffffffff) });
-  }
-  for (const cidr of group.ipv6) {
-    const [ip, bitsStr] = cidr.split("/");
-    const base = ipv6ToBigInt(ip);
-    const bits = Number(bitsStr);
-    if (base === null || !Number.isInteger(bits) || bits < 0 || bits > 128) continue;
-    v6Ranges.push({ name: group.name, base, mask: bits === 0 ? BigInt(0) : ((BigInt(1) << BigInt(128)) - BigInt(1)) ^ ((BigInt(1) << BigInt(128 - bits)) - BigInt(1)) });
-  }
-}
+// Compiled once at module load (a few thousand ranges — trivial).
+const compiled = compileRanges(
+  CRAWLER_IP_RANGES.map((g) => ({ name: g.name, cidrs: [...g.ipv4, ...g.ipv6] }))
+);
 
 /**
  * Operator name for `ip` if it falls inside a published crawler range, else null.
- * IPv4 and IPv6 supported; masks are applied as integer bitwise ops.
+ * IPv4 and IPv6 supported.
  */
 export function matchCrawlerIp(ip: string | null | undefined): string | null {
-  if (!ip) return null;
-  if (ip.includes(":")) {
-    const n = ipv6ToBigInt(ip);
-    if (n === null) return null;
-    for (const r of v6Ranges) if ((n & r.mask) === r.base) return r.name;
-    return null;
-  }
-  const n = ipv4ToInt(ip);
-  if (n === null) return null;
-  for (const r of v4Ranges) if ((BigInt(n) & r.mask) === r.base) return r.name;
-  return null;
+  return matchIp(ip, compiled);
 }

@@ -9,6 +9,8 @@ import {
   parseCaddyLine,
 } from "./logParse";
 import { matchCrawlerIp } from "./botIps";
+import { classifyNetwork } from "./networkType";
+import { cidrToRange, ipv4ToInt, ipv6ToBigInt } from "./cidr";
 import { normalizeQuery } from "./searchEvents";
 import { computeHourly, dayKey, hourKey } from "./traffic";
 
@@ -134,6 +136,31 @@ assert.equal(matchCrawlerIp(""), null);
 assert.equal(matchCrawlerIp("not-an-ip"), null);
 assert.equal(matchCrawlerIp("66.249.66.999"), null, "invalid octet");
 assert.equal(matchCrawlerIp(null), null);
+
+// --- cidr.ts primitives ---
+assert.equal(ipv4ToInt("66.249.66.1"), 1123631617, "v4 to uint32 (0x42F94201)");
+assert.equal(ipv4ToInt("256.1.1.1"), null, "octet overflow");
+assert.equal(ipv6ToBigInt("::1"), BigInt(1), "v6 ::1");
+assert.equal(ipv6ToBigInt("2001:db8::1") !== null, true, "v6 compressed parse");
+assert.equal(ipv6ToBigInt("garbage"), null);
+{
+  const r = cidrToRange("10.0.0.0/8");
+  assert.ok(r, "cidr parses");
+  assert.equal(r!.start, BigInt(0x0a000000), "cidr start");
+  assert.equal(r!.end, BigInt(0x0affffff), "cidr end (10.255.255.255)");
+}
+assert.equal(cidrToRange("no-slash"), null);
+assert.equal(cidrToRange("1.2.3.4/33"), null, "bits > 32 rejected");
+
+// --- classifyNetwork (snapshot lists; example IPs from the 2026-08-11 snapshot) ---
+assert.equal(classifyNetwork("102.130.113.9"), "tor", "Tor exit example from snapshot");
+assert.equal(classifyNetwork("102.128.164.5"), "proxy", "VPN range example (102.128.164.0/23)");
+assert.equal(classifyNetwork("3.0.0.1"), "hosting", "ipcat datacenter range example (3.0.0.0-3.1.255.255)");
+assert.equal(classifyNetwork("8.8.8.8"), "residential", "non-listed IP defaults to residential");
+assert.equal(classifyNetwork("2001:db8::1"), "residential", "unlisted v6 defaults to residential");
+assert.equal(classifyNetwork(""), null, "empty IP unclassified");
+assert.equal(classifyNetwork(null), null);
+assert.equal(classifyNetwork("not-an-ip"), null, "invalid IP unclassified");
 
 // --- classifyDeviceType ---
 assert.equal(

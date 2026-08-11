@@ -468,6 +468,9 @@ model PageView {
   /// Bot name from a UA rule or published crawler IP range (null = human).
   /// "unknown" = flagged bot with no identifiable name.
   botName     String?
+  /// tor | proxy | hosting | residential — network class of the visitor IP
+  /// (snapshot lists). Null for missing IP or pre-migration rows.
+  networkType String?
   status      Int
   durationMs  Float?
   size        Int?

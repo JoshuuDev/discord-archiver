@@ -12,6 +12,7 @@ import {
   parseCaddyLine,
 } from "./logParse";
 import { matchCrawlerIp } from "./botIps";
+import { classifyNetwork } from "./networkType";
 
 /**
  * Caddy access-log ingestion (Tier 0 analytics).
@@ -101,6 +102,7 @@ export function lineToPageView(
     isBot,
     botName: isBot ? (uaBot ?? ipBot ?? "unknown") : null,
     deviceType: classifyDeviceType(parsed.userAgent),
+    networkType: classifyNetwork(parsed.remoteIp),
     status: parsed.status,
     durationMs: parsed.durationMs,
     size: parsed.size,

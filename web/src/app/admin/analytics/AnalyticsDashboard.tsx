@@ -27,6 +27,7 @@ interface AnalyticsData {
   topSections: { id: string; name: string; views: number }[];
   topReferrers: { host: string; views: number }[];
   devices: { type: string; views: number }[];
+  networks: { type: string; views: number }[];
   topQueries: { query: string; count: number }[];
   topMisses: { query: string; count: number }[];
   zeroResultRate: number;
@@ -220,6 +221,22 @@ export function AnalyticsDashboard() {
         <p className="text-xs text-[var(--discord-muted)]/70 mt-3">
           From the browser User-Agent. Views before device tracking existed
           count as unknown.
+        </p>
+      </Card>
+
+      <Card title="Visitors by network">
+        <RowList
+          rows={data.networks.map((d) => ({
+            label: d.type.charAt(0).toUpperCase() + d.type.slice(1),
+            value: d.views,
+            pct:
+              totals.views > 0 ? Math.round((d.views / totals.views) * 100) : 0,
+          }))}
+        />
+        <p className="text-xs text-[var(--discord-muted)]/70 mt-3">
+          From the visitor IP: Tor exits, known VPN/proxy ranges, and datacenter
+          blocks. Residential means no proxy signal — residential VPN services
+          stay invisible.
         </p>
       </Card>
 
