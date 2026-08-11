@@ -1,9 +1,11 @@
 "use client";
+import Link from "next/link";
 import { withBasePath } from "@/lib/basePath";
 
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { COPY } from "@/lib/copy";
+import { OPERATOR_NAME } from "@/lib/legal";
 import {
   LAYOUT_OPTIONS,
   THEME_OPTIONS,
@@ -19,7 +21,7 @@ import { CharacterPresetsManager } from "./CharacterPresetsManager";
 import { useToast } from "./Toast";
 import { cn } from "@/lib/utils";
 
-type Category = "general" | "appearance" | "user-presets";
+type Category = "general" | "appearance" | "user-presets" | "about";
 
 interface Props {
   open: boolean;
@@ -97,8 +99,9 @@ export function SettingsModal({ open, onClose }: Props) {
 
   const categories: { id: Category; label: string }[] = [
     { id: "general", label: "General" },
-    { id: "appearance", label: "Theme & layout" },
+    { id: "appearance", label: "Theme & Layout" },
     { id: "user-presets", label: "User Character Presets" },
+    { id: "about", label: "About the Archive" },
   ];
 
   const isMobileViewport =
@@ -132,7 +135,7 @@ export function SettingsModal({ open, onClose }: Props) {
         <div className="flex flex-col md:flex-row flex-1 min-h-0">
           {/* Categories: horizontal tabs on mobile, side nav on desktop */}
           <nav
-            className="flex-shrink-0 border-b md:border-b-0 md:border-r border-black/20 bg-[var(--discord-channel)]/40 p-2 md:w-52 md:space-y-0.5 overflow-x-auto md:overflow-y-auto flex md:flex-col gap-1"
+            className="flex-shrink-0 border-b md:border-b-0 md:border-r border-black/20 bg-[var(--discord-channel)]/40 p-2 md:w-52 overflow-x-auto md:overflow-y-auto flex md:flex-col gap-1"
             aria-label="Settings categories"
           >
             {categories.map((c) => (
@@ -150,6 +153,32 @@ export function SettingsModal({ open, onClose }: Props) {
                 {c.label}
               </button>
             ))}
+
+            {/* Footer links: pinned below the categories on desktop, trailing
+                the tab strip on mobile */}
+            <div className="md:mt-auto flex md:flex-col gap-1 md:gap-0.5 border-l md:border-l-0 border-t-0 md:border-t border-black/20 pl-1 md:pl-0 md:pt-2">
+              <Link
+                href="/terms"
+                data-track="setting-link:terms"
+                className="text-left text-sm px-3 py-2.5 md:py-2 rounded-md transition-colors whitespace-nowrap flex-shrink-0 min-h-11 md:min-h-0 chrome-focus text-[var(--discord-muted)] hover:bg-[var(--discord-hover)] hover:text-heading"
+              >
+                Terms of Service
+              </Link>
+              <Link
+                href="/privacy"
+                data-track="setting-link:privacy"
+                className="text-left text-sm px-3 py-2.5 md:py-2 rounded-md transition-colors whitespace-nowrap flex-shrink-0 min-h-11 md:min-h-0 chrome-focus text-[var(--discord-muted)] hover:bg-[var(--discord-hover)] hover:text-heading"
+              >
+                Privacy Policy
+              </Link>
+              <Link
+                href="/contact"
+                data-track="setting-link:contact"
+                className="text-left text-sm px-3 py-2.5 md:py-2 rounded-md transition-colors whitespace-nowrap flex-shrink-0 min-h-11 md:min-h-0 chrome-focus text-[var(--discord-muted)] hover:bg-[var(--discord-hover)] hover:text-heading"
+              >
+                Contact
+              </Link>
+            </div>
           </nav>
 
           {/* Content */}
@@ -295,6 +324,7 @@ export function SettingsModal({ open, onClose }: Props) {
                     {THEME_OPTIONS.map((t) => (
                       <label
                         key={t.id}
+                        data-track={`setting-theme:${t.id}`}
                         className={cn(
                           "flex items-start gap-3 cursor-pointer rounded-lg border px-3 py-2.5",
                           (settings.theme || "default") === t.id
@@ -414,6 +444,41 @@ export function SettingsModal({ open, onClose }: Props) {
                     variant="user"
                   />
                 )}
+              </div>
+            )}
+
+            {category === "about" && (
+              <div className="space-y-5 max-w-lg">
+                <div>
+                  <h3 className="text-sm font-semibold text-heading mb-1">
+                    About the project
+                  </h3>
+                  <p className="text-sm leading-relaxed">
+                    Discord Archiver is a read-only archive of Discord server history.
+                    Messages, attachments, and media are preserved as a
+                    browsable, searchable record. The original messages are
+                    never rewritten — display edits made in Editor Mode are
+                    layered on top of the archive.
+                  </p>
+                </div>
+
+                <div>
+                  <h3 className="text-sm font-semibold text-heading mb-1">
+                    Authors
+                  </h3>
+                  <p className="text-sm">{OPERATOR_NAME}</p>
+                </div>
+
+                <div>
+                  <h3 className="text-sm font-semibold text-heading mb-1">
+                    Project started
+                  </h3>
+                  <p className="text-sm">July 20, 2026</p>
+                </div>
+
+                <footer className="pt-3 border-t border-black/20 text-xs text-[var(--discord-muted)]">
+                  © {new Date().getFullYear()} Discord Archiver. All rights reserved.
+                </footer>
               </div>
             )}
           </div>
