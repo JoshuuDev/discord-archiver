@@ -66,9 +66,11 @@ export default function PrivacyPage() {
         </LegalP>
         <LegalP>
           <strong>Contact form.</strong> If you use the contact form, we
-          receive the name, email address, and message you submit. Messages
-          are transmitted to a third-party email provider and are not stored
-          on our servers.
+          receive the name, email address, message type, and message you
+          submit. When you are signed in with Discord and request personal
+          data or deletion, we also include your Discord identity so the
+          request can be acted on. Messages are transmitted to a third-party
+          email provider and are not stored on our servers.
         </LegalP>
       </LegalSection>
 

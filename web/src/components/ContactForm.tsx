@@ -1,7 +1,15 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { signIn, useSession } from "next-auth/react";
 import { withBasePath } from "@/lib/basePath";
+import {
+  CONTACT_TYPE_LABELS,
+  CONTACT_TYPES,
+  isLegalType,
+  requiresLogin,
+  type ContactType,
+} from "@/lib/contact";
 
 const inputClass =
   "w-full rounded-md bg-[var(--discord-channel)] border border-black/30 text-sm p-3 focus:outline-none focus:border-[var(--discord-accent)]";
@@ -9,6 +17,10 @@ const inputClass =
 type Status = "idle" | "sending" | "sent" | "error";
 
 export function ContactForm() {
+  const { data: session, status: sessionStatus } = useSession();
+  const signedIn = !!session?.user?.discordId;
+
+  const [type, setType] = useState<ContactType>("general");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [message, setMessage] = useState("");
@@ -17,15 +29,18 @@ export function ContactForm() {
   const [status, setStatus] = useState<Status>("idle");
   const [error, setError] = useState<string | null>(null);
 
+  const needsLogin = requiresLogin(type) && !signedIn;
+
   async function onSubmit(e: FormEvent) {
     e.preventDefault();
+    if (needsLogin || status === "sending") return;
     setStatus("sending");
     setError(null);
     try {
       const res = await fetch(withBasePath("/api/contact"), {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name, email, message, website }),
+        body: JSON.stringify({ type, name, email, message, website }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         error?: string;
@@ -77,6 +92,56 @@ export function ContactForm() {
           onChange={(e) => setWebsite(e.target.value)}
         />
       </div>
+
+      <div>
+        <label
+          htmlFor="contact-type"
+          className="mb-1 block text-sm text-[var(--discord-muted)]"
+        >
+          Message type
+        </label>
+        <select
+          id="contact-type"
+          value={type}
+          onChange={(e) => setType(e.target.value as ContactType)}
+          className={inputClass}
+        >
+          {CONTACT_TYPES.map((t) => (
+            <option key={t} value={t}>
+              {CONTACT_TYPE_LABELS[t]}
+            </option>
+          ))}
+        </select>
+      </div>
+
+      {requiresLogin(type) &&
+        (signedIn ? (
+          <p className="text-sm text-[var(--discord-muted)]">
+            Your Discord identity will be attached to this request so it can
+            be acted on.
+          </p>
+        ) : (
+          <div className="space-y-3 rounded-lg border border-black/30 bg-[var(--discord-sidebar)] p-4 text-sm">
+            <p className="leading-relaxed">
+              You need to sign in with Discord to submit a personal-data
+              request, so we can verify your identity.
+            </p>
+            <button
+              type="button"
+              onClick={() => signIn("discord", { callbackUrl: "/contact" })}
+              disabled={sessionStatus === "loading"}
+              className="rounded bg-[var(--discord-accent)] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#4752c4] disabled:opacity-50"
+            >
+              Sign in with Discord
+            </button>
+          </div>
+        ))}
+
+      {isLegalType(type) && (
+        <p className="text-sm text-[var(--discord-muted)]">
+          This message will be marked as an urgent legal request.
+        </p>
+      )}
 
       <div>
         <label
@@ -139,7 +204,7 @@ export function ContactForm() {
 
       <button
         type="submit"
-        disabled={status === "sending"}
+        disabled={status === "sending" || needsLogin}
         className="rounded bg-[var(--discord-accent)] px-4 py-2 text-sm font-medium text-white hover:opacity-90 disabled:opacity-50"
       >
         {status === "sending" ? "Sending…" : "Send message"}

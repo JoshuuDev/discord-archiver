@@ -1,9 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
+import { auth } from "@/lib/auth";
 import {
   contactSchema,
   createRateLimiter,
   isSpam,
+  requiresLogin,
   sendContactEmail,
+  type SessionIdentity,
 } from "@/lib/contact";
 
 // Per-IP sliding window: 3 messages per hour. In-memory is fine — the web
@@ -46,8 +49,27 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true });
   }
 
+  // Data-privacy requests need the sender's identity: require sign-in.
+  const session = await auth();
+  if (requiresLogin(parsed.data.type) && !session?.user?.discordId) {
+    return NextResponse.json(
+      { error: "Please sign in with Discord to submit this request." },
+      { status: 401 }
+    );
+  }
+
+  const identity: SessionIdentity | null = session?.user?.discordId
+    ? {
+        discordId: session.user.discordId,
+        username: session.user.username ?? null,
+        name: session.user.name ?? null,
+        email: session.user.email ?? null,
+        role: session.user.role ?? null,
+      }
+    : null;
+
   try {
-    await sendContactEmail(parsed.data);
+    await sendContactEmail(parsed.data, identity);
   } catch (err) {
     // Log for the operator; keep the visitor-facing message generic.
     console.error("Contact form: failed to send message", err);
