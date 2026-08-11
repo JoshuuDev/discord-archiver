@@ -50,7 +50,14 @@ export async function GET(req: NextRequest) {
       isBot: false,
       routeType: { in: PUBLIC_ROUTES },
     },
-    select: { createdAt: true, visitorHash: true, routeType: true, sectionId: true, referer: true },
+    select: {
+      createdAt: true,
+      visitorHash: true,
+      routeType: true,
+      sectionId: true,
+      referer: true,
+      deviceType: true,
+    },
   });
 
   const daily = new Map<string, { views: number; visitors: Set<string> }>();
@@ -60,6 +67,7 @@ export async function GET(req: NextRequest) {
 
   const sectionCounts = new Map<string, number>();
   const refererCounts = new Map<string, number>();
+  const deviceCounts = new Map<string, number>();
 
   for (const v of views) {
     const k = dayKey(v.createdAt, timeZone);
@@ -73,6 +81,8 @@ export async function GET(req: NextRequest) {
     }
     const host = refererHost(v.referer);
     if (host) refererCounts.set(host, (refererCounts.get(host) ?? 0) + 1);
+    const device = v.deviceType ?? "unknown";
+    deviceCounts.set(device, (deviceCounts.get(device) ?? 0) + 1);
   }
 
   const hourly = computeHourly(views, new Date(), timeZone);
@@ -158,6 +168,10 @@ export async function GET(req: NextRequest) {
       views,
     })),
     topReferrers: top(refererCounts, 10).map(([host, views]) => ({ host, views })),
+    devices: (["desktop", "mobile", "tablet", "unknown"] as const).map((type) => ({
+      type,
+      views: deviceCounts.get(type) ?? 0,
+    })),
     topQueries: top(queryCounts, 15).map(([query, count]) => ({ query, count })),
     topMisses: top(missCounts, 15).map(([query, count]) => ({ query, count })),
     zeroResultRate:

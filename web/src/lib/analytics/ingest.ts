@@ -4,6 +4,7 @@ import path from "node:path";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import {
+  classifyDeviceType,
   classifyPath,
   dailySalt,
   hashIp,
@@ -92,6 +93,7 @@ export function lineToPageView(
     visitorHash: parsed.remoteIp ? hashIp(parsed.remoteIp, dailySalt(secret, parsed.ts)) : null,
     referer: parsed.referer,
     isBot: isBotUa(parsed.userAgent),
+    deviceType: classifyDeviceType(parsed.userAgent),
     status: parsed.status,
     durationMs: parsed.durationMs,
     size: parsed.size,

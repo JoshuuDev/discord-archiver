@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import {
+  classifyDeviceType,
   classifyPath,
   dailySalt,
   hashIp,
@@ -81,6 +82,61 @@ assert.equal(isBotUa("Discordbot/2.0 (+https://discord.com)"), true);
 assert.equal(isBotUa("Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)"), true);
 assert.equal(isBotUa("curl/8.5.0"), true);
 assert.equal(isBotUa(null), false);
+
+// --- classifyDeviceType ---
+assert.equal(
+  classifyDeviceType("Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.5 Mobile/15E148 Safari/604.1"),
+  "mobile",
+  "iPhone Safari"
+);
+assert.equal(
+  classifyDeviceType("Mozilla/5.0 (Linux; Android 13; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0.0.0 Mobile Safari/537.36"),
+  "mobile",
+  "Android phone"
+);
+assert.equal(
+  classifyDeviceType("Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Mobile Safari/537.36"),
+  "mobile",
+  "Android in-app browser (Discord) carries Mobile"
+);
+assert.equal(
+  classifyDeviceType("Mozilla/5.0 (Windows Phone 10.0; Android 6.0.1; Microsoft; Lumia 950) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/52.0.2743.116 Mobile Safari/537.36 Edge/15.15063"),
+  "mobile",
+  "Windows Phone"
+);
+assert.equal(
+  classifyDeviceType("Mozilla/5.0 (iPad; CPU OS 17_4 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1"),
+  "tablet",
+  "iPad classic UA"
+);
+assert.equal(
+  classifyDeviceType("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Mobile/15E148 Safari/604.1"),
+  "tablet",
+  "iPadOS 13+ default UA (Mac-signed with Mobile token, no iPad string)"
+);
+assert.equal(
+  classifyDeviceType("Mozilla/5.0 (Linux; Android 13; SM-X700) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"),
+  "tablet",
+  "Android tablet (no Mobile token)"
+);
+assert.equal(
+  classifyDeviceType("Mozilla/5.0 (X11; Linux x86_64; rv:152.0) Gecko/20100101 Firefox/152.0"),
+  "desktop",
+  "desktop Firefox"
+);
+assert.equal(
+  classifyDeviceType("Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"),
+  "desktop",
+  "desktop Chrome"
+);
+assert.equal(
+  classifyDeviceType("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.4 Safari/604.1"),
+  "desktop",
+  "desktop Safari has no Mobile token"
+);
+assert.equal(classifyDeviceType("curl/8.5.0"), "desktop", "non-browser clients fall to desktop");
+assert.equal(classifyDeviceType(null), "unknown", "missing UA");
+assert.equal(classifyDeviceType(""), "unknown", "empty UA");
 
 // --- dailySalt / hashIp: stable within a day, rotate across days, distinct per ip ---
 {

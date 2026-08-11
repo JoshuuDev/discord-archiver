@@ -20,6 +20,7 @@ interface AnalyticsData {
   };
   topSections: { id: string; name: string; views: number }[];
   topReferrers: { host: string; views: number }[];
+  devices: { type: string; views: number }[];
   topQueries: { query: string; count: number }[];
   topMisses: { query: string; count: number }[];
   zeroResultRate: number;
@@ -60,7 +61,11 @@ function BarChart({ data }: { data: { label: string; views: number }[] }) {
   );
 }
 
-function RowList({ rows }: { rows: { label: string; value: number }[] }) {
+function RowList({
+  rows,
+}: {
+  rows: { label: string; value: number; pct?: number }[];
+}) {
   const max = Math.max(1, ...rows.map((r) => r.value));
   return (
     <ul className="space-y-1.5">
@@ -68,7 +73,10 @@ function RowList({ rows }: { rows: { label: string; value: number }[] }) {
         <li key={r.label} className="text-sm">
           <div className="flex justify-between gap-3 mb-0.5">
             <span className="truncate text-[var(--discord-text)]">{r.label}</span>
-            <span className="text-[var(--discord-muted)] shrink-0">{r.value}</span>
+            <span className="text-[var(--discord-muted)] shrink-0">
+              {r.pct !== undefined && <span className="mr-2">{r.pct}%</span>}
+              {r.value}
+            </span>
           </div>
           <div className="h-1.5 bg-black/30 rounded overflow-hidden">
             <div
@@ -192,6 +200,21 @@ export function AnalyticsDashboard() {
             }))}
           />
         )}
+      </Card>
+
+      <Card title="Visitors by device">
+        <RowList
+          rows={data.devices.map((d) => ({
+            label: d.type.charAt(0).toUpperCase() + d.type.slice(1),
+            value: d.views,
+            pct:
+              totals.views > 0 ? Math.round((d.views / totals.views) * 100) : 0,
+          }))}
+        />
+        <p className="text-xs text-[var(--discord-muted)]/70 mt-3">
+          From the browser User-Agent. Views before device tracking existed
+          count as unknown.
+        </p>
       </Card>
 
       <div className="grid md:grid-cols-2 gap-4">

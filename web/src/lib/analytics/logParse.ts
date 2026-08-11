@@ -141,6 +141,36 @@ export function isBotUa(userAgent: string | null): boolean {
   return BOT_RE.test(userAgent);
 }
 
+export type DeviceType = "mobile" | "tablet" | "desktop" | "unknown";
+
+/**
+ * Tablet first: iPad UAs are macOS-signed but carry a `Mobile/` token, so the
+ * tablet check must win over the mobile one. Android tablets are the
+ * `android` token without `mobi`.
+ */
+const TABLET_RE = /(ipad|tablet|playbook|silk)|android(?!.*mobi)/i;
+const MOBILE_RE =
+  /mobi|iphone|ipod|blackberry|iemobile|opera m(?:obi|ini)|kindle|windows phone|(?:hpw|web)os/i;
+
+/**
+ * Visitor device bucket from the User-Agent. Anything that is not a
+ * recognized mobile/tablet signature falls back to "desktop" (bots are
+ * filtered separately via isBot); a missing UA is "unknown".
+ *
+ * Tablet first: iPad UAs are macOS-signed but carry a `Mobile/` token, so the
+ * tablet check must win over the mobile one. Android tablets are the
+ * `android` token without `mobi`.
+ */
+export function classifyDeviceType(userAgent: string | null): DeviceType {
+  if (!userAgent) return "unknown";
+  if (TABLET_RE.test(userAgent)) return "tablet";
+  // iPadOS 13+ ships a Mac-signed UA with a Mobile/ token and no "iPad"
+  // string (e.g. "Mozilla/5.0 (Macintosh; ...) ... Version/17.4 Mobile/15E148").
+  if (/macintosh/i.test(userAgent) && /mobile\//i.test(userAgent)) return "tablet";
+  if (MOBILE_RE.test(userAgent)) return "mobile";
+  return "desktop";
+}
+
 /** Daily-rotating salt: HMAC(secret, "analytics-salt:" + UTC day). */
 export function dailySalt(secret: string, date: Date): string {
   const day = date.toISOString().slice(0, 10);
