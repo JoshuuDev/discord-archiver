@@ -41,6 +41,7 @@ Discord archive viewer behind archive.example.com. Monorepo: `bot/` (discord.js 
 - Migrations without touching prod: `docker run --rm -d -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:16-alpine`, then `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres npx prisma migrate deploy --schema=…`, then `docker rm -f <name>`.
 - Deploy: `docker compose build bot web` (background) → `docker compose exec -T web npx prisma migrate deploy --schema=./shared/prisma/schema.prisma` → `docker compose up -d bot web` (background=true) → verify: `curl -s -o /dev/null -w '%{http_code}' https://archive.example.com/archive`, spot-check `authorAvatar` is a archive.example.com/files URL, `docker compose logs` for errors.
 - One-shot data scripts run in the container: `docker compose exec -T bot node dist/backfillAvatars.js` (rebuild the bot image first so dist/ is fresh).
+- Web iteration without containers: host dev server at http://127.0.0.1:3000/archive against prod DB + bot API (hot reload, no rebuilds) — full recipe + env overrides in web/AGENTS.md ("Test site" section). No second docker stack (hardcoded published ports collide, one Discord token can't run two sessions, fresh DB is empty).
 - Docker-run verification can leave root-owned `.next` → clean with `sudo rm -rf`.
 
 ## Nested agents

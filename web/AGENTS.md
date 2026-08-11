@@ -9,6 +9,24 @@ Next.js 16.3 App Router, basePath `/archive` (next.config.ts). Reader at `/archi
 - Unit tests: no `npm test`. `npm run test:<toc|markdown|mentions|roles|overlay|search|scroll|combine|presets|clipboard>` — per-file tsx scripts (src/lib/*.test.ts). They import prisma, so source env first:
   `set -a; source ../.env; set +a; export DATABASE_URL="postgresql://discord:${POSTGRES_PASSWORD}@127.0.0.1:5432/discord_archive"`
 
+## Test site (host dev server — no containers)
+Sanctioned web iteration loop: `next dev` ON THE HOST against the PROD DB + bot API — Turbopack hot reload, zero container churn. Do NOT spin up a second docker stack (decided 2026-08: hardcoded published ports collide, one Discord token can't run two sessions, fresh DB is empty — see root AGENTS.md). From the repo root:
+
+```bash
+cd web
+export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh" >/dev/null; nvm use 24 >/dev/null
+set -a; source ../.env; set +a
+export DATABASE_URL="postgresql://discord:${POSTGRES_PASSWORD}@127.0.0.1:5432/discord_archive"
+export NEXTAUTH_URL="http://localhost:3000/archive"
+npm run dev -- -H 127.0.0.1 -p 3000
+```
+
+- Site: http://127.0.0.1:3000/archive (bind `-H 127.0.0.1` — this host is public).
+- `NEXTAUTH_URL` must match the dev origin or Discord OAuth redirects break.
+- Dev login requires `http://localhost:3000/archive/api/auth/callback/discord` in the Discord app's registered redirect URIs (one-time, user-side).
+- The dev server reads AND WRITES the prod DB — not sandboxed.
+- Sanity check: `/archive` → 200, `/archive/admin` → 307 (sign-in).
+
 ## Structure
 - `src/lib/messages.ts` — Message → DTO mapping; avatar/mention/attachment resolution happens here per page load. Most logic lives in src/lib/*.ts with a matching *.test.ts.
 - `src/app/api/` — route handlers: `/api/sections/[id]/messages` (public reads), `/api/editor/*`, `/api/admin/*`, `/api/search`, `/api/settings`, `/api/user/*`. Path alias `@/*` → `./src/*`.

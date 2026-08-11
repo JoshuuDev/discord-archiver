@@ -182,6 +182,30 @@ Local lab (HTTP, no certs): keep `SITE_ADDRESS=localhost`,
    Root **http://localhost/** redirects to `/archive/`.  
    (Bare `cd web && npm run dev` serves at `http://localhost:3000/archive` without MinIO path proxy.)
 
+## Test site (host dev server — no containers)
+
+Iterate on the web app without touching the Docker stack: `next dev` on the host, pointed at the **production DB and bot API** (Turbopack hot reload, no rebuilds, no container churn). This is the sanctioned workflow on this host — there is deliberately no second Docker stack (hardcoded published ports collide, one Discord token can't run two sessions, and a fresh DB is empty).
+
+From the repo root:
+
+```bash
+cd web
+export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh" >/dev/null; nvm use 24 >/dev/null
+set -a; source ../.env; set +a
+export DATABASE_URL="postgresql://discord:${POSTGRES_PASSWORD}@127.0.0.1:5432/discord_archive"
+export NEXTAUTH_URL="http://localhost:3000/archive"
+npm run dev -- -H 127.0.0.1 -p 3000
+```
+
+Open http://127.0.0.1:3000/archive. Notes:
+
+- **Bind localhost** (`-H 127.0.0.1`) — this server is internet-facing; never expose the dev server.
+- **`NEXTAUTH_URL`** must match the dev origin or Discord OAuth redirects break.
+- **Dev sign-in** needs `http://localhost:3000/archive/api/auth/callback/discord` registered in the Discord app's OAuth2 redirects (one-time addition alongside the prod URL).
+- **It reads AND writes the production database** — not sandboxed. Edits land in prod.
+- Sanity check: `/archive` → 200, `/archive/admin` → 307 (sign-in).
+- Same recipe, agent-facing: `web/AGENTS.md` → "Test site" section.
+
 ## Project Layout
 
 ```
