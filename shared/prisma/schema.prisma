@@ -425,3 +425,4 @@ model GlobalOverlayMeta {
   version   Int      @default(0)
   updatedAt DateTime @updatedAt
 }
+
