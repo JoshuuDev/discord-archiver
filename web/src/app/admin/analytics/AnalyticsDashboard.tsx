@@ -91,7 +91,10 @@ export function AnalyticsDashboard() {
     let cancelled = false;
     (async () => {
       try {
-        const res = await fetch(withBasePath("/api/admin/analytics"));
+        const tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        const res = await fetch(
+          withBasePath(`/api/admin/analytics?tz=${encodeURIComponent(tz)}`)
+        );
         const json = await res.json();
         if (!res.ok) throw new Error(json.error || "Failed to load analytics");
         if (!cancelled) setData(json);

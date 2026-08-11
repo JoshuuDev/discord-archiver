@@ -7,7 +7,7 @@ import {
   parseCaddyLine,
 } from "./logParse";
 import { normalizeQuery } from "./searchEvents";
-import { computeHourly, hourKey } from "./traffic";
+import { computeHourly, dayKey, hourKey } from "./traffic";
 
 // --- parseCaddyLine: valid line ---
 const VALID = `{"level":"info","ts":1786420816.2706532,"logger":"http.log.access.log0","msg":"handled request","request":{"remote_ip":"203.0.113.10","remote_port":"43154","client_ip":"203.0.113.10","proto":"HTTP/2.0","method":"GET","host":"archive.example.com","uri":"/archive/section/abc123?x=1","headers":{"Referer":["https://discord.com/channels/1"],"User-Agent":["Mozilla/5.0 Firefox/152.0"]}},"bytes_read":0,"user_id":"","duration":0.010702548,"size":6955,"status":200}`;
@@ -145,6 +145,46 @@ assert.equal(hourKey(new Date("2026-08-12T00:00:00Z")), "2026-08-12T00");
     2,
     "future + >24h-old rows excluded from last24h"
   );
+}
+
+// --- timezone-aware bucketing ---
+assert.equal(
+  hourKey(new Date("2026-08-12T14:33:00Z"), "America/New_York"),
+  "2026-08-12T10",
+  "EDT = UTC-4"
+);
+assert.equal(
+  hourKey(new Date("2026-01-12T14:33:00Z"), "America/New_York"),
+  "2026-01-12T09",
+  "EST = UTC-5"
+);
+assert.equal(
+  dayKey(new Date("2026-08-12T02:00:00Z"), "Pacific/Kiritimati"),
+  "2026-08-12",
+  "+14 offset flips to next day"
+);
+assert.equal(
+  dayKey(new Date("2026-08-12T02:00:00Z"), "America/New_York"),
+  "2026-08-11",
+  "NY is still the previous day"
+);
+assert.equal(
+  hourKey(new Date("2026-03-08T07:30:00Z"), "America/New_York"),
+  "2026-03-08T03",
+  "DST spring-forward: 07:30Z = 03:30 EDT, h23 must not emit 24"
+);
+assert.equal(
+  hourKey(new Date("2026-11-01T06:30:00Z"), "America/New_York"),
+  "2026-11-01T01",
+  "DST fall-back: 06:30Z = 01:30 EST"
+);
+
+{
+  const now = new Date("2026-08-12T14:33:00Z");
+  const mk = (iso: string) => ({ createdAt: new Date(iso) });
+  const h = computeHourly([mk("2026-08-12T14:10:00Z")], now, "America/New_York");
+  assert.equal(h.hourOfDay[10], 1, "14:10Z = 10:10 EDT -> hourOfDay[10]");
+  assert.equal(h.last24h[23].hour, "2026-08-12T10", "current local hour is the newest bucket");
 }
 
 console.log("analytics tests passed");

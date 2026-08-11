@@ -1,8 +1,8 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { ingestCaddyLogs } from "@/lib/analytics/ingest";
-import { computeHourly } from "@/lib/analytics/traffic";
+import { computeHourly, dayKey } from "@/lib/analytics/traffic";
 
 export const dynamic = "force-dynamic";
 
@@ -10,7 +10,16 @@ const WINDOW_DAYS = 30;
 /** Route types that count as "public pageviews" (api/admin/editor/other are not). */
 const PUBLIC_ROUTES = ["home", "section", "legal", "file"];
 
-const dayKey = (d: Date) => d.toISOString().slice(0, 10);
+/** Validates an IANA timezone name; returns undefined for missing/invalid. */
+function validTimeZone(tz: string | null): string | undefined {
+  if (!tz) return undefined;
+  try {
+    new Intl.DateTimeFormat("en-US", { timeZone: tz });
+    return tz;
+  } catch {
+    return undefined;
+  }
+}
 
 function refererHost(referer: string | null): string | null {
   if (!referer) return null;
@@ -21,11 +30,13 @@ function refererHost(referer: string | null): string | null {
   }
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
   const session = await requireAdmin();
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const timeZone = validTimeZone(req.nextUrl.searchParams.get("tz")) ?? "UTC";
 
   // Lazy catch-up: ingest anything new from the Caddy log before querying.
   const ingest = await ingestCaddyLogs();
@@ -51,7 +62,7 @@ export async function GET() {
   const refererCounts = new Map<string, number>();
 
   for (const v of views) {
-    const k = dayKey(v.createdAt);
+    const k = dayKey(v.createdAt, timeZone);
     const bucket = daily.get(k);
     if (bucket) {
       bucket.views += 1;
@@ -64,7 +75,7 @@ export async function GET() {
     if (host) refererCounts.set(host, (refererCounts.get(host) ?? 0) + 1);
   }
 
-  const hourly = computeHourly(views, new Date());
+  const hourly = computeHourly(views, new Date(), timeZone);
 
   const topSectionIds = [...sectionCounts.entries()]
     .sort((a, b) => b[1] - a[1])
@@ -126,6 +137,7 @@ export async function GET() {
 
   return NextResponse.json({
     windowDays: WINDOW_DAYS,
+    timeZone,
     ingest: { filesProcessed: ingest.filesProcessed, rowsInserted: ingest.rowsInserted },
     daily: [...daily.entries()].map(([day, b]) => ({
       day,

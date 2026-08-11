@@ -2,6 +2,7 @@ import { requireAdmin } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
+import { LocalTime } from "@/components/LocalTime";
 
 export default async function JobsPage() {
   const session = await requireAdmin();
@@ -53,7 +54,7 @@ export default async function JobsPage() {
                     </td>
                     <td className="p-3">{j.processedCount.toLocaleString()}</td>
                     <td className="p-3 text-[var(--discord-muted)]">
-                      {j.startedAt?.toLocaleString() ?? "—"}
+                      <LocalTime iso={j.startedAt?.toISOString()} />
                     </td>
                   </tr>
                 ))}
