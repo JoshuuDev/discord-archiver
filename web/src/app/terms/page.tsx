@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import {
-  CONTACT_EMAIL,
   LEGAL_EFFECTIVE_DATE,
   OPERATOR_NAME,
   SITE_DOMAIN,
@@ -128,7 +128,8 @@ export default function TermsPage() {
         </LegalP>
         <LegalP>
           If you believe archived content infringes your copyright, you may
-          submit a takedown request to {CONTACT_EMAIL}, and the operators will
+          submit a takedown request via the{" "}
+          <Link href="/contact">contact form</Link>, and the operators will
           review it in good faith.
         </LegalP>
       </LegalSection>
@@ -251,14 +252,15 @@ export default function TermsPage() {
           These Terms are governed by the laws of the jurisdiction in which
           the operator of the Service is established, without regard to
           conflict-of-law principles. You agree to resolve any disputes
-          arising under these Terms informally with the operators first, by
-          contacting {CONTACT_EMAIL}.
+          arising under these Terms informally with the operators first, via
+          the <Link href="/contact">contact form</Link>.
         </LegalP>
       </LegalSection>
 
       <LegalSection title="17. Contact">
         <LegalP>
-          Questions about these Terms can be sent to {CONTACT_EMAIL}.
+          Questions about these Terms can be sent via the{" "}
+          <Link href="/contact">contact form</Link>.
         </LegalP>
       </LegalSection>
     </LegalPage>

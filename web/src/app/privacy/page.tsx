@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
+import Link from "next/link";
 import {
-  CONTACT_EMAIL,
   LEGAL_EFFECTIVE_DATE,
   OPERATOR_NAME,
   SITE_DOMAIN,
@@ -64,6 +64,12 @@ export default function PrivacyPage() {
           reader preferences, which are stored locally in your browser and
           mirrored to your account when you are signed in.
         </LegalP>
+        <LegalP>
+          <strong>Contact form.</strong> If you use the contact form, we
+          receive the name, email address, and message you submit. Messages
+          are transmitted to a third-party email provider and are not stored
+          on our servers.
+        </LegalP>
       </LegalSection>
 
       <LegalSection title="3. How We Use Information">
@@ -95,6 +101,11 @@ export default function PrivacyPage() {
               <strong>Service infrastructure.</strong> The Service runs on
               our own hosting infrastructure (databases, object storage, and
               servers we control).
+            </>,
+            <>
+              <strong>Email provider.</strong> Contact form messages are
+              delivered to the operators through a third-party email service
+              (Resend).
             </>,
             <>
               <strong>Legal obligations.</strong> We may disclose information
@@ -149,9 +160,9 @@ export default function PrivacyPage() {
       <LegalSection title="7. Your Rights and Choices">
         <LegalP>
           You may request access to, correction of, or deletion of the
-          personal information we hold about you by contacting us at{" "}
-          {CONTACT_EMAIL}. We will respond to reasonable requests in a timely
-          manner.
+          personal information we hold about you via the{" "}
+          <Link href="/contact">contact form</Link>. We will respond to
+          reasonable requests in a timely manner.
         </LegalP>
         <LegalP>
           You can stop signing in at any time. Deleting your Discord account
@@ -173,8 +184,9 @@ export default function PrivacyPage() {
           The Service is not directed at children under 13, in line with
           Discord&apos;s minimum age. We do not knowingly collect personal
           information from children under 13. If you believe a child under 13
-          has provided us personal information, please contact us at{" "}
-          {CONTACT_EMAIL} and we will take reasonable steps to remove it.
+          has provided us personal information, please contact us via the{" "}
+          <Link href="/contact">contact form</Link> and we will take
+          reasonable steps to remove it.
         </LegalP>
       </LegalSection>
 
@@ -199,8 +211,8 @@ export default function PrivacyPage() {
 
       <LegalSection title="11. Contact">
         <LegalP>
-          Questions or requests about this Privacy Policy can be sent to{" "}
-          {CONTACT_EMAIL}.
+          Questions or requests about this Privacy Policy can be sent via the{" "}
+          <Link href="/contact">contact form</Link>.
         </LegalP>
       </LegalSection>
     </LegalPage>

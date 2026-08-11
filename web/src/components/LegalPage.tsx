@@ -12,7 +12,7 @@ export function LegalPage({
   children,
 }: {
   title: string;
-  updated: string;
+  updated?: string;
   children: ReactNode;
 }) {
   return (
@@ -30,9 +30,11 @@ export function LegalPage({
           <h1 className="mt-4 text-3xl font-bold text-[var(--discord-text-strong)]">
             {title}
           </h1>
-          <p className="mt-2 text-sm text-[var(--discord-muted)]">
-            Last updated: {updated}
-          </p>
+          {updated ? (
+            <p className="mt-2 text-sm text-[var(--discord-muted)]">
+              Last updated: {updated}
+            </p>
+          ) : null}
         </header>
         <div className="space-y-8">{children}</div>
       </div>

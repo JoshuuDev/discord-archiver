@@ -12,7 +12,4 @@ export const SITE_URL = `https://${SITE_DOMAIN}/archive`;
 /** TODO: confirm the operator name that should appear in the legal pages. */
 export const OPERATOR_NAME = "Discord Archiver";
 
-/** TODO: confirm this mailbox exists (or replace with a real address). */
-export const CONTACT_EMAIL = "contact@archive.example.com";
-
-export const LEGAL_EFFECTIVE_DATE = "August 10, 2026";
+export const LEGAL_EFFECTIVE_DATE = "August 11, 2026";
