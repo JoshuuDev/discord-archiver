@@ -177,7 +177,8 @@ export default function TermsPage() {
         <LegalP>
           Your use of the Service is subject to our Privacy Policy, which
           explains what information we collect and how we use it. Please read
-          it before using the Service.
+          it before using the Service. {OPERATOR_NAME} does not sell, rent,
+          or monetize your data or personal information.
         </LegalP>
       </LegalSection>
 
@@ -254,16 +255,16 @@ export default function TermsPage() {
 
       <LegalSection title="16. Governing Law">
         <LegalP>
-          These Terms are governed by the laws of the jurisdiction in which
-          the operator of the Service is established, without regard to
-          conflict-of-law principles. You agree to resolve any disputes
-          arising under these Terms informally with the operators first, via
-          the <Link
-                href="/contact"
-                className="text-[#00a8fc] underline underline-offset-2 hover:text-[#5cb8ff]"
-              >
-                contact form
-              </Link>.
+          These Terms are governed by the laws of the place where
+          the operators are based, without regard to conflict-of-law principles. You
+          agree to resolve any disputes arising under these Terms informally
+          with {OPERATOR_NAME} first, via the{" "}
+          <Link
+            href="/contact"
+            className="text-[#00a8fc] underline underline-offset-2 hover:text-[#5cb8ff]"
+          >
+            contact form
+          </Link>.
         </LegalP>
       </LegalSection>
 

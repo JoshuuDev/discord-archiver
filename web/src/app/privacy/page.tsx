@@ -88,9 +88,10 @@ export default function PrivacyPage() {
 
       <LegalSection title="4. Sharing and Disclosure">
         <LegalP>
-          We do not sell your personal information and we do not use
-          third-party advertising or analytics trackers. We may share
-          information only in the following circumstances:
+          We do not sell, rent, or monetize your data or personal
+          information, and we do not use third-party advertising or
+          analytics trackers. We may share information only in the
+          following circumstances:
         </LegalP>
         <LegalList
           items={[
@@ -155,6 +156,11 @@ export default function PrivacyPage() {
               <strong>Edit events and the audit trail</strong> are retained
               so that edits can be reviewed and rolled back.
             </>,
+            <>
+              <strong>Temporary caches</strong> (such as search and
+              quota data) are retained only as long as needed to operate the
+              Service.
+            </>,
           ]}
         />
       </LegalSection>
@@ -205,7 +211,7 @@ export default function PrivacyPage() {
       <LegalSection title="9. Third-Party Links and Services">
         <LegalP>
           The Service integrates with Discord (authentication and the
-          platforms where the bot runs). Your use of that platform is governed by
+          platforms where the bot runs). Your use of those platforms is governed by
           their own terms and privacy policies, which we encourage you to
           review.
         </LegalP>

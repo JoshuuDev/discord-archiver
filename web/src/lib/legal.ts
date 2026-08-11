@@ -9,7 +9,7 @@ export const SITE_NAME = "Discord Archiver";
 export const SITE_DOMAIN = "archive.example.com";
 export const SITE_URL = `https://${SITE_DOMAIN}/archive`;
 
-/** TODO: confirm the operator name that should appear in the legal pages. */
-export const OPERATOR_NAME = "Discord Archiver";
+/** Operator of the service, as named in the legal pages. */
+export const OPERATOR_NAME = "Discord Archiver Team";
 
 export const LEGAL_EFFECTIVE_DATE = "August 11, 2026";
