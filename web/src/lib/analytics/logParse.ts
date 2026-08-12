@@ -25,6 +25,12 @@ export interface ParsedLogLine {
   status: number;
   durationMs: number | null;
   size: number | null;
+  /**
+   * True when the request is a Next.js <Link> prefetch
+   * (Next-Router-Prefetch: 1). Prefetches are cache-warming RSC requests,
+   * not pageviews — one page load fires one per visible link.
+   */
+  isPrefetch: boolean;
 }
 
 export type RouteType =
@@ -91,6 +97,7 @@ export function parseCaddyLine(line: string): ParsedLogLine | null {
     status: typeof obj.status === "number" ? obj.status : 0,
     durationMs: typeof obj.duration === "number" ? obj.duration * 1000 : null,
     size: typeof obj.size === "number" ? obj.size : null,
+    isPrefetch: hdr("Next-Router-Prefetch") === "1",
   };
 }
 

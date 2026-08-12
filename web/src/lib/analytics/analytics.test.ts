@@ -13,6 +13,7 @@ import { classifyNetwork } from "./networkType";
 import { cidrToRange, ipv4ToInt, ipv6ToBigInt } from "./cidr";
 import { normalizeQuery } from "./searchEvents";
 import { computeHourly, dayKey, hourKey } from "./traffic";
+import { lineToPageView } from "./ingest";
 
 // --- parseCaddyLine: valid line ---
 const VALID = `{"level":"info","ts":1786420816.2706532,"logger":"http.log.access.log0","msg":"handled request","request":{"remote_ip":"203.0.113.10","remote_port":"43154","client_ip":"203.0.113.10","proto":"HTTP/2.0","method":"GET","host":"archive.example.com","uri":"/archive/section/abc123?x=1","headers":{"Referer":["https://discord.com/channels/1"],"User-Agent":["Mozilla/5.0 Firefox/152.0"]}},"bytes_read":0,"user_id":"","duration":0.010702548,"size":6955,"status":200}`;
@@ -78,6 +79,40 @@ assert.equal(classifyPath("/").routeType, "other", "root redir is not a pageview
 {
   const p = parseCaddyLine(VALID.replace("?x=1", "?_rsc=pfWg1qw4uMxqj7N2"));
   assert.equal(p!.path, "/archive/section/abc123", "RSC query stripped");
+}
+
+// --- Prefetch detection: Next.js <Link> prefetches are NOT pageviews ---
+const PREFETCH = VALID.replace(
+  `"headers":{"Referer"`,
+  `"headers":{"Next-Router-Prefetch":["1"],"Referer"`
+);
+{
+  const p = parseCaddyLine(PREFETCH);
+  assert.equal(p!.isPrefetch, true, "Next-Router-Prefetch: 1 detected");
+  assert.equal(
+    lineToPageView(PREFETCH, "test-secret"),
+    null,
+    "prefetch request never becomes a PageView row"
+  );
+  assert.equal(parseCaddyLine(VALID)!.isPrefetch, false, "no header -> not a prefetch");
+}
+{
+  // Real client-side navigation (RSC request WITHOUT Next-Router-Prefetch)
+  // must still count — the header is the precise prefetch signal.
+  const nav = VALID.replace(
+    `"headers":{"Referer"`,
+    `"headers":{"Rsc":["1"],"Sec-Fetch-Dest":["empty"],"Referer"`
+  );
+  assert.equal(parseCaddyLine(nav)!.isPrefetch, false, "RSC navigation is not a prefetch");
+  const row = lineToPageView(nav, "test-secret");
+  assert.ok(row, "real RSC navigation still becomes a PageView row");
+  assert.equal(row!.routeType, "section");
+}
+{
+  // Plain document load stays a view.
+  const row = lineToPageView(VALID, "test-secret");
+  assert.ok(row, "plain navigation becomes a PageView row");
+  assert.equal(row!.routeType, "section");
 }
 
 // --- isBotUa ---

@@ -86,6 +86,11 @@ export function lineToPageView(
   if (!parsed) return null;
   const cls = classifyPath(parsed.path);
   if (cls.routeType === "skip") return null;
+  // Next.js <Link> prefetches (Next-Router-Prefetch: 1) are cache-warming
+  // RSC requests: one page load fires one per visible section/legal link,
+  // which would otherwise count dozens of fake "views" per real visit.
+  // Real navigations (incl. client-side RSC) do NOT send that header.
+  if (parsed.isPrefetch) return null;
 
   const uaBot = matchBotUa(parsed.userAgent);
   const ipBot = matchCrawlerIp(parsed.remoteIp);
