@@ -140,8 +140,18 @@ async function runIngest(): Promise<IngestResult> {
   };
 
   for (const fileName of [...archives, LIVE_FILE]) {
-    // Archives: ingest exactly once. Live file: tail from the watermark.
-    const start = fileName === LIVE_FILE ? stateMap.get(LIVE_FILE) ?? 0 : -1;
+    // Archives: ingest each rotated file exactly once, from byte 0 (the
+    // state row for its name marks it done). A day whose rows were already
+    // consumed via the live tail (dashboard viewed before rotation) re-adds
+    // them — acceptable duplication at this scale vs. the old behavior of
+    // silently losing every un-viewed day at rotation. Live file: tail
+    // from the watermark.
+    const start =
+      fileName === LIVE_FILE
+        ? stateMap.get(LIVE_FILE) ?? 0
+        : stateMap.has(fileName)
+          ? -1
+          : 0;
     if (start === -1) continue;
 
     const chunk = await readLogChunk(fileName, start);
