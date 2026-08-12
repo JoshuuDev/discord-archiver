@@ -6,7 +6,8 @@ import { ClickTracker } from "@/components/ClickTracker";
 
 export const metadata: Metadata = {
   title: "Discord Archiver",
-  description: "Read the archived Discord Archiver campaign",
+  description:
+    "Discord Archiver is a read-only archive of Discord server history. Browse chapters and sections, search every message, and relive the Discord Archiver campaign.",
 };
 
 export const viewport: Viewport = {
