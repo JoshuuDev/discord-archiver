@@ -13,7 +13,7 @@ import { classifyNetwork } from "./networkType";
 import { cidrToRange, ipv4ToInt, ipv6ToBigInt } from "./cidr";
 import { normalizeQuery } from "./searchEvents";
 import { computeHourly, dayKey, hourKey } from "./traffic";
-import { lineToPageView } from "./ingest";
+import { ingestStartFor, lineToPageView } from "./ingest";
 
 // --- parseCaddyLine: valid line ---
 const VALID = `{"level":"info","ts":1786420816.2706532,"logger":"http.log.access.log0","msg":"handled request","request":{"remote_ip":"203.0.113.10","remote_port":"43154","client_ip":"203.0.113.10","proto":"HTTP/2.0","method":"GET","host":"archive.example.com","uri":"/archive/section/abc123?x=1","headers":{"Referer":["https://discord.com/channels/1"],"User-Agent":["Mozilla/5.0 Firefox/152.0"]}},"bytes_read":0,"user_id":"","duration":0.010702548,"size":6955,"status":200}`;
@@ -113,6 +113,18 @@ const PREFETCH = VALID.replace(
   const row = lineToPageView(VALID, "test-secret");
   assert.ok(row, "plain navigation becomes a PageView row");
   assert.equal(row!.routeType, "section");
+}
+
+// --- ingestStartFor: archives once from 0, live file tailed from watermark ---
+{
+  const state = new Map<string, number>([
+    ["access.log", 1234],
+    ["access.log.1.gz", 99],
+  ]);
+  assert.equal(ingestStartFor("access.log", state), 1234, "live tails from its watermark");
+  assert.equal(ingestStartFor("access.log", new Map()), 0, "live first run starts at 0");
+  assert.equal(ingestStartFor("access.log.1.gz", state), -1, "already-ingested archive skipped");
+  assert.equal(ingestStartFor("access.log.2.gz", state), 0, "unseen archive ingested from 0");
 }
 
 // --- isBotUa ---

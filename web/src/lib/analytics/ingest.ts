@@ -77,6 +77,23 @@ async function readLogChunk(
   }
 }
 
+/**
+ * Start byte for a log file on ingest. Archives: 0 unless their name is
+ * already tracked (ingested exactly once, from the top); -1 = skip. Live
+ * file: the stored watermark, or 0 on first run.
+ *
+ * NOTE: an archive whose rows were already consumed via the live tail
+ * (dashboard viewed before rotation) re-adds them — acceptable duplication
+ * at this scale vs. silently losing every un-viewed day at rotation.
+ */
+export function ingestStartFor(
+  fileName: string,
+  state: ReadonlyMap<string, number>
+): number {
+  if (fileName === LIVE_FILE) return state.get(LIVE_FILE) ?? 0;
+  return state.has(fileName) ? -1 : 0;
+}
+
 /** One parsed log line → a PageView row (null for garbage/skipped paths). */
 export function lineToPageView(
   line: string,
@@ -140,18 +157,7 @@ async function runIngest(): Promise<IngestResult> {
   };
 
   for (const fileName of [...archives, LIVE_FILE]) {
-    // Archives: ingest each rotated file exactly once, from byte 0 (the
-    // state row for its name marks it done). A day whose rows were already
-    // consumed via the live tail (dashboard viewed before rotation) re-adds
-    // them — acceptable duplication at this scale vs. the old behavior of
-    // silently losing every un-viewed day at rotation. Live file: tail
-    // from the watermark.
-    const start =
-      fileName === LIVE_FILE
-        ? stateMap.get(LIVE_FILE) ?? 0
-        : stateMap.has(fileName)
-          ? -1
-          : 0;
+    const start = ingestStartFor(fileName, stateMap);
     if (start === -1) continue;
 
     const chunk = await readLogChunk(fileName, start);
