@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { promises as fs } from "node:fs";
 import { gunzipSync } from "node:zlib";
 import path from "node:path";
@@ -20,8 +21,10 @@ import { classifyNetwork } from "./networkType";
  * Reads the host-mounted log dir (/caddy-logs) — rotated daily by host
  * logrotate into access.log.N.gz archives — and appends one PageView row
  * per request, tracking a byte-offset watermark per file in IngestState so
- * re-runs only process new bytes. Archives are ingested once, in rotation
- * order; the live file is tailed from its stored offset.
+ * re-runs only process new bytes. Archives are identified by CONTENT hash
+ * (logrotate recycles names nightly, so names are not stable identity);
+ * the live file is tailed from its stored offset, restarting at 0 when
+ * logrotate's copytruncate empties it overnight.
  *
  * Runs lazily from the admin analytics API (catch-up on dashboard view), so
  * no cron/container/deps are needed.
@@ -78,20 +81,38 @@ async function readLogChunk(
 }
 
 /**
- * Start byte for a log file on ingest. Archives: 0 unless their name is
- * already tracked (ingested exactly once, from the top); -1 = skip. Live
- * file: the stored watermark, or 0 on first run.
+ * Start byte for a log file on ingest.
  *
- * NOTE: an archive whose rows were already consumed via the live tail
- * (dashboard viewed before rotation) re-adds them — acceptable duplication
- * at this scale vs. silently losing every un-viewed day at rotation.
+ * Live file: the stored watermark, or 0 on first run. logrotate's
+ * copytruncate empties the live file in place every night, so a watermark
+ * past EOF means "rotated since last read" → restart from 0.
+ *
+ * Archives: skip only when the same NAME holds the same SIZE as last time.
+ * logrotate recycles archive names nightly (.1 → .2, …), so a name match
+ * alone is NOT identity — a recycled name carrying different bytes is
+ * re-read, and the content-hash dedup in runIngest decides whether the
+ * bytes are actually new.
  */
 export function ingestStartFor(
   fileName: string,
-  state: ReadonlyMap<string, number>
+  state: ReadonlyMap<string, number>,
+  fileSize: number
 ): number {
-  if (fileName === LIVE_FILE) return state.get(LIVE_FILE) ?? 0;
-  return state.has(fileName) ? -1 : 0;
+  if (fileName === LIVE_FILE) {
+    const watermark = state.get(LIVE_FILE) ?? 0;
+    return fileSize < watermark ? 0 : watermark;
+  }
+  const seen = state.get(fileName);
+  return seen !== undefined && seen === fileSize ? -1 : 0;
+}
+
+/** Content hashes of every archive already ingested (under any name). */
+export function seenArchiveHashes(
+  states: readonly { contentHash: string | null }[]
+): Set<string> {
+  return new Set(
+    states.map((s) => s.contentHash).filter((h): h is string => h !== null)
+  );
 }
 
 /** One parsed log line → a PageView row (null for garbage/skipped paths). */
@@ -144,6 +165,7 @@ async function runIngest(): Promise<IngestResult> {
 
   const states = await prisma.ingestState.findMany();
   const stateMap = new Map(states.map((s) => [s.fileName, Number(s.byteOffset)]));
+  const seenHashes = seenArchiveHashes(states);
 
   let filesProcessed = 0;
   let rowsInserted = 0;
@@ -157,12 +179,34 @@ async function runIngest(): Promise<IngestResult> {
   };
 
   for (const fileName of [...archives, LIVE_FILE]) {
-    const start = ingestStartFor(fileName, stateMap);
+    const stat = await fs
+      .stat(path.join(/*turbopackIgnore: true*/ LOG_DIR, fileName))
+      .catch(() => null);
+    if (!stat) continue;
+
+    const start = ingestStartFor(fileName, stateMap, stat.size);
     if (start === -1) continue;
 
     const chunk = await readLogChunk(fileName, start);
     if (!chunk || !chunk.text) continue;
     filesProcessed += 1;
+
+    // Archives are identified by CONTENT, not name: logrotate recycles
+    // names nightly, so a rotated-in file may carry bytes already ingested
+    // under an older name. Skip those (record the name so the size fast
+    // path covers it on the next run).
+    let contentHash: string | null = null;
+    if (fileName !== LIVE_FILE) {
+      contentHash = createHash("sha256").update(chunk.text).digest("hex");
+      if (seenHashes.has(contentHash)) {
+        await prisma.ingestState.upsert({
+          where: { fileName },
+          create: { fileName, byteOffset: BigInt(chunk.nextOffset), contentHash },
+          update: { byteOffset: BigInt(chunk.nextOffset), contentHash, updatedAt: new Date() },
+        });
+        continue;
+      }
+    }
 
     for (const line of chunk.text.split("\n")) {
       const row = lineToPageView(line, secret);
@@ -172,11 +216,12 @@ async function runIngest(): Promise<IngestResult> {
       }
     }
     await flush();
+    if (contentHash) seenHashes.add(contentHash);
 
     await prisma.ingestState.upsert({
       where: { fileName },
-      create: { fileName, byteOffset: BigInt(chunk.nextOffset) },
-      update: { byteOffset: BigInt(chunk.nextOffset), updatedAt: new Date() },
+      create: { fileName, byteOffset: BigInt(chunk.nextOffset), contentHash },
+      update: { byteOffset: BigInt(chunk.nextOffset), contentHash, updatedAt: new Date() },
     });
   }
 

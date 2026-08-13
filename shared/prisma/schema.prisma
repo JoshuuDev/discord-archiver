@@ -482,9 +482,10 @@ model PageView {
 
 /// Byte-offset watermark for Caddy log ingestion (one row per file).
 model IngestState {
-  fileName   String   @id
-  byteOffset BigInt
-  updatedAt  DateTime @updatedAt
+  fileName    String   @id
+  byteOffset  BigInt
+  contentHash String?
+  updatedAt   DateTime @updatedAt
 }
 
 /// Per signed-in user × section read progress (upserted by the events beacon).
