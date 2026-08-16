@@ -3,12 +3,12 @@ import type { AppRole } from "@prisma/client";
 /** Guest is absence of session — not stored in DB. */
 export type SessionRole = AppRole | null;
 
-const RANK: Record<AppRole, number> = {
+const RANK = {
   USER: 1,
   TRUSTED: 2,
   DUNGEON_MASTER: 3,
   ADMINISTRATOR: 4,
-};
+} satisfies Record<AppRole, number>;
 
 export const APP_ROLES: AppRole[] = [
   "USER",
@@ -17,20 +17,20 @@ export const APP_ROLES: AppRole[] = [
   "ADMINISTRATOR",
 ];
 
-export const ROLE_LABELS: Record<AppRole, string> = {
+export const ROLE_LABELS = {
   USER: "User",
   TRUSTED: "Trusted",
   DUNGEON_MASTER: "Dungeon Master",
   ADMINISTRATOR: "Administrator",
-};
+} satisfies Record<AppRole, string>;
 
-export const ROLE_TOOLTIPS: Record<AppRole, string> = {
+export const ROLE_TOOLTIPS = {
   USER: "Can browse the public archive while signed in.",
   TRUSTED: "Can open Editor Mode and propose archive display edits.",
   DUNGEON_MASTER: "Trusted tools plus Admin Panel (TOC, combine, jobs, roles).",
   ADMINISTRATOR:
     "Full admin access; also assigned automatically from server config.",
-};
+} satisfies Record<AppRole, string>;
 
 export function roleRank(role: SessionRole): number {
   if (!role) return 0;
@@ -49,10 +49,8 @@ export function canAccessEditor(role: SessionRole): boolean {
   return hasMinRole(role, "TRUSTED");
 }
 
-export function parseAppRole(value: unknown): AppRole | null {
-  if (typeof value !== "string") return null;
-  if ((APP_ROLES as string[]).includes(value)) return value as AppRole;
-  return null;
+export function parseAppRole(value: string): AppRole | null {
+  return APP_ROLES.find((role) => role === value) ?? null;
 }
 
 export function adminUserIdsFromEnv(): string[] {

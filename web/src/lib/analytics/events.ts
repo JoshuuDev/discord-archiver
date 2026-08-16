@@ -76,6 +76,13 @@ async function recordSectionProgress(
   const depth = Math.max(existing?.maxScrollDepth ?? 0, evt.depth ?? 0);
   const seconds = evt.durationMs ? Math.round(evt.durationMs / 1000) : 0;
 
+  const update: Prisma.UserSectionViewUpdateInput = {
+    lastViewedAt: new Date(),
+    maxScrollDepth: Math.max(existing?.maxScrollDepth ?? 0, evt.depth ?? 0),
+    totalSeconds: { increment: seconds },
+  };
+  if (evt.type === "view") update.viewCount = { increment: 1 };
+
   await prisma.userSectionView.upsert({
     where,
     create: {
@@ -85,12 +92,7 @@ async function recordSectionProgress(
       maxScrollDepth: depth,
       totalSeconds: seconds,
     },
-    update: {
-      ...(evt.type === "view" ? { viewCount: { increment: 1 } } : {}),
-      lastViewedAt: new Date(),
-      maxScrollDepth: Math.max(existing?.maxScrollDepth ?? 0, evt.depth ?? 0),
-      totalSeconds: { increment: seconds },
-    },
+    update,
   });
 }
 
@@ -135,10 +137,22 @@ export interface SettingsDiffEntry {
   after: unknown;
 }
 
+/** Recursive JSON value schema — settings values are stored in a DB Json column. */
+const jsonValueSchema: z.ZodType<Prisma.InputJsonValue | null> = z.lazy(() =>
+  z.union([
+    z.string(),
+    z.number(),
+    z.boolean(),
+    z.null(),
+    z.array(jsonValueSchema),
+    z.record(z.string(), jsonValueSchema),
+  ])
+);
+
 /** Pure: list keys whose value changed between two settings objects. */
-export function settingsDiff(
-  before: Record<string, unknown>,
-  after: Record<string, unknown>
+export function settingsDiff<T>(
+  before: Record<string, T>,
+  after: Record<string, T>
 ): SettingsDiffEntry[] {
   const keys = new Set([...Object.keys(before), ...Object.keys(after)]);
   const out: SettingsDiffEntry[] = [];
@@ -161,17 +175,20 @@ export async function recordSettingsChanges(
 ): Promise<void> {
   if (diffs.length === 0) return;
   try {
-    await prisma.userEvent.createMany({
-      data: diffs.map((d) => ({
+    const rows: Prisma.UserEventCreateManyInput[] = [];
+    for (const d of diffs) {
+      const before = jsonValueSchema.safeParse(d.before);
+      const after = jsonValueSchema.safeParse(d.after);
+      if (!before.success || !after.success) continue;
+      rows.push({
         userId,
         type: "settings_change",
         key: d.key,
-        detail: {
-          before: d.before as Prisma.InputJsonValue,
-          after: d.after as Prisma.InputJsonValue,
-        },
-      })),
-    });
+        detail: { before: before.data, after: after.data },
+      });
+    }
+    if (rows.length === 0) return;
+    await prisma.userEvent.createMany({ data: rows });
   } catch {
     // best-effort
   }

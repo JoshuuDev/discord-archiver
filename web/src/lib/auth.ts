@@ -170,6 +170,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   callbacks: {
     async jwt({ token, profile, trigger }) {
       if (profile && profile.id) {
+        // SAFETY: Discord's OAuth profile always carries `id` plus optional
+        // display fields; every read below is optional-chained or fallbacked.
         const p = profile as {
           id: string;
           username?: string;
@@ -188,6 +190,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           console.error("[auth] upsertAppUser failed", err);
           token.discordId = String(p.id);
           token.role = isEnvAdmin(String(p.id)) ? "ADMINISTRATOR" : "USER";
+          // SAFETY: role was just assigned the ADMINISTRATOR/USER fallback,
+          // both valid AppRole values.
           token.isAdmin = canAccessAdmin(token.role as AppRole);
         }
       } else if (trigger === "update" && token.discordId) {
@@ -208,7 +212,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     },
     async session({ session, token }) {
       if (session.user) {
+        // SAFETY: discordId/role/username on the token are written by the jwt
+        // callback from String(p.id), the DB AppRole enum, and p.username, so
+        // the casts only bridge next-auth's string-typed token fields.
         session.user.discordId = token.discordId as string | undefined;
+        // SAFETY: token.role is written from the DB AppRole enum (or the
+        // ADMINISTRATOR/USER fallback) in the jwt callback.
         let role = (token.role as SessionRole) ?? null;
         // Backward-compat: older tokens only had isAdmin
         if (!role && token.isAdmin) role = "ADMINISTRATOR";
@@ -216,7 +225,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           role = "ADMINISTRATOR";
         }
         session.user.role = role;
+        // SAFETY: username is written from p.username in the jwt callback,
+        // whose value is string, null, or absent.
         session.user.username = (token.username as string | null) ?? null;
+        // SAFETY: next-auth's Session user type doesn't declare isAdmin; the
+        // property is additive and read only via optional access elsewhere.
         (session.user as { isAdmin?: boolean }).isAdmin = canAccessAdmin(role);
       }
       return session;
@@ -236,7 +249,9 @@ export async function getSessionUser() {
   if (!session?.user?.discordId) return null;
   return {
     session,
-    discordId: session.user.discordId as string,
+    discordId: session.user.discordId,
+    // SAFETY: session.user.role is set from the DB AppRole enum in the
+    // session callback (or the ADMINISTRATOR fallback above).
     role: (session.user.role as SessionRole) ?? null,
     name: session.user.name ?? session.user.username ?? null,
     image: session.user.image ?? null,

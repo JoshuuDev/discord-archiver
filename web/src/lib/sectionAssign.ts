@@ -8,6 +8,7 @@
  * Display order (Section.order) is never derived here.
  */
 
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { snowflakeCompare } from "@/lib/toc";
 
@@ -16,6 +17,9 @@ export interface AssignableSection {
   startMessageId: string;
   name?: string;
 }
+
+/** Result of a Prisma updateMany (rows affected). */
+type UpdateCount = { count: number };
 
 export interface SectionAssignResult {
   sectionId: string;
@@ -58,16 +62,17 @@ export async function assignMessagesForChannelSections(
       });
     }
 
-    let result: { count: number };
+    let result: UpdateCount;
     if (startMsg && (endMsg || !next)) {
       // Prefer timestamp range – more reliable if messages were extracted out of order
+      const createdAtFilter: Prisma.DateTimeFilter = { gte: startMsg.createdAt };
+      if (endMsg) {
+        createdAtFilter.lt = endMsg.createdAt;
+      }
       result = await prisma.message.updateMany({
         where: {
           channelId,
-          createdAt: {
-            gte: startMsg.createdAt,
-            ...(endMsg ? { lt: endMsg.createdAt } : {}),
-          },
+          createdAt: createdAtFilter,
         },
         data: { sectionId: current.id },
       });

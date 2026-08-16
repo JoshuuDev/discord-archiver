@@ -13,7 +13,7 @@ export function cn(...inputs: ClassValue[]) {
 
 /** Discord-style compact timestamp to avoid wrapping / height jump. */
 export function formatDiscordTimestamp(date: Date | string): string {
-  const d = typeof date === "string" ? new Date(date) : date;
+  const d = date instanceof Date ? date : new Date(date);
   const time = format(d, "h:mm a");
   if (isToday(d)) return `Today at ${time}`;
   if (isYesterday(d)) return `Yesterday at ${time}`;

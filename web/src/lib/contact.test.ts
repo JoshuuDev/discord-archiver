@@ -18,7 +18,7 @@ const config: ContactConfig = {
   from: "operator@example.com",
 };
 
-function validInput(overrides: Record<string, unknown> = {}): ContactInput {
+function validInput(overrides: Partial<ContactInput> = {}): ContactInput {
   return {
     type: "general",
     name: "Ada Lovelace",
@@ -27,7 +27,7 @@ function validInput(overrides: Record<string, unknown> = {}): ContactInput {
       "Hello! I found a typo in the archive and wanted to report it to you.",
     website: "",
     ...overrides,
-  } as ContactInput;
+  };
 }
 
 // --- schema: valid input passes ---
@@ -39,7 +39,13 @@ assert.equal(
   true
 );
 assert.equal(
-  contactSchema.safeParse(validInput({ type: "not-a-type" })).success,
+  contactSchema.safeParse({
+    type: "not-a-type",
+    name: "Ada",
+    email: "ada@example.com",
+    message: "Hello, this is a valid-length message.",
+    website: "",
+  }).success,
   false
 );
 {

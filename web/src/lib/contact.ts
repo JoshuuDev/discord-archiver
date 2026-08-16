@@ -17,14 +17,14 @@ export const CONTACT_TYPES = [
 
 export type ContactType = (typeof CONTACT_TYPES)[number];
 
-export const CONTACT_TYPE_LABELS: Record<ContactType, string> = {
+export const CONTACT_TYPE_LABELS = {
   general: "General Message",
   suggestion: "Suggestion",
   personal_data_request: "Request Personal Data",
   delete_my_data: "Delete My Data",
   dmca_takedown: "DMCA Takedown",
   legal: "Legal Request",
-};
+} satisfies Record<ContactType, string>;
 
 /** Data-privacy types need the sender's identity — sign-in is required. */
 export function requiresLogin(type: ContactType): boolean {
@@ -133,18 +133,21 @@ export function getContactConfig(): ContactConfig {
   };
 }
 
-/** Pure: build the Resend API request body (testable without the network). */
-export function buildResendPayload(
-  input: ContactInput,
-  config: ContactConfig,
-  identity: SessionIdentity | null = null
-): {
+/** Resend API request body. */
+export interface ResendPayload {
   from: string;
   to: string;
   reply_to: string;
   subject: string;
   text: string;
-} {
+}
+
+/** Pure: build the Resend API request body (testable without the network). */
+export function buildResendPayload(
+  input: ContactInput,
+  config: ContactConfig,
+  identity: SessionIdentity | null = null
+): ResendPayload {
   const header = isLegalType(input.type)
     ? `[URGENT LEGAL REQUEST] Message type: ${CONTACT_TYPE_LABELS[input.type]}`
     : `Message type: ${CONTACT_TYPE_LABELS[input.type]}`;

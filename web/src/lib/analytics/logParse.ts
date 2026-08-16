@@ -1,4 +1,5 @@
 import { createHmac } from "node:crypto";
+import { z } from "zod";
 
 /**
  * Pure parsing/classification helpers for the Caddy JSON access log.
@@ -50,53 +51,72 @@ export interface PathClass {
   messageId: string | null;
 }
 
+/** A parsed Caddy log entry, represented as an open string→value dictionary. */
+const caddyRecordSchema = z.record(z.string(), z.unknown());
+
 /** Tolerantly parse one Caddy JSON access-log line; null on garbage/partial lines. */
 export function parseCaddyLine(line: string): ParsedLogLine | null {
   const trimmed = line.trim();
   if (!trimmed) return null;
 
-  let obj: Record<string, unknown>;
+  let raw: unknown;
   try {
-    obj = JSON.parse(trimmed) as Record<string, unknown>;
+    raw = JSON.parse(trimmed);
   } catch {
     return null;
   }
+  const objResult = caddyRecordSchema.safeParse(raw);
+  if (!objResult.success) return null;
+  const obj = objResult.data;
 
   // Only completed requests are pageviews; Caddy also logs "NOP" entries
   // (no response served — probes, unmatched TLS, etc.) without a status.
   if (obj.msg !== "handled request") return null;
 
-  const req = obj.request;
-  if (!req || typeof req !== "object") return null;
-  const r = req as Record<string, unknown>;
+  const reqResult = caddyRecordSchema.safeParse(obj.request);
+  if (!reqResult.success) return null;
+  const r = reqResult.data;
 
-  const uri = typeof r.uri === "string" ? r.uri : "";
+  const uriResult = z.string().safeParse(r.uri);
+  const uri = uriResult.success ? uriResult.data : "";
   const qIdx = uri.indexOf("?");
   const path = qIdx === -1 ? uri : uri.slice(0, qIdx);
 
-  const headers = (r.headers ?? {}) as Record<string, unknown>;
+  const headersResult = caddyRecordSchema.safeParse(r.headers ?? {});
+  const headers = headersResult.success ? headersResult.data : {};
   const hdr = (name: string): string | null => {
     const v = headers[name];
-    if (Array.isArray(v) && v.length > 0 && typeof v[0] === "string") return v[0];
-    if (typeof v === "string") return v;
-    return null;
+    if (Array.isArray(v)) {
+      const first = v[0];
+      const firstResult = first === undefined ? null : z.string().safeParse(first);
+      return firstResult !== null && firstResult.success ? firstResult.data : null;
+    }
+    const strResult = z.string().safeParse(v);
+    return strResult.success ? strResult.data : null;
   };
 
-  const ts = typeof obj.ts === "number" ? new Date(obj.ts * 1000) : null;
+  const tsResult = z.number().safeParse(obj.ts);
+  const ts = tsResult.success ? new Date(tsResult.data * 1000) : null;
   if (!ts || Number.isNaN(ts.getTime())) return null;
+
+  const methodResult = z.string().safeParse(r.method);
+  const remoteIpResult = z.string().safeParse(r.remote_ip);
+  const statusResult = z.number().safeParse(obj.status);
+  const durationResult = z.number().safeParse(obj.duration);
+  const sizeResult = z.number().safeParse(obj.size);
 
   return {
     ts,
-    method: typeof r.method === "string" ? r.method : "",
+    method: methodResult.success ? methodResult.data : "",
     uri,
     path,
     query: qIdx === -1 ? "" : uri.slice(qIdx + 1),
-    remoteIp: typeof r.remote_ip === "string" ? r.remote_ip : "",
+    remoteIp: remoteIpResult.success ? remoteIpResult.data : "",
     referer: hdr("Referer"),
     userAgent: hdr("User-Agent"),
-    status: typeof obj.status === "number" ? obj.status : 0,
-    durationMs: typeof obj.duration === "number" ? obj.duration * 1000 : null,
-    size: typeof obj.size === "number" ? obj.size : null,
+    status: statusResult.success ? statusResult.data : 0,
+    durationMs: durationResult.success ? durationResult.data * 1000 : null,
+    size: sizeResult.success ? sizeResult.data : null,
     isPrefetch: hdr("Next-Router-Prefetch") === "1",
   };
 }

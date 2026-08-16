@@ -3,6 +3,7 @@ import {
   captureListScroll,
   restoreListScroll,
   type ScrollSnapshot,
+  type ScrollableElement,
 } from "./scrollPosition";
 
 let passed = 0;
@@ -62,7 +63,7 @@ console.log("scrollPosition");
         }),
       };
     },
-  } as unknown as HTMLElement;
+  };
 
   // Patch scrollTop property
   Object.defineProperty(listEl, "scrollTop", {
@@ -74,7 +75,7 @@ console.log("scrollPosition");
   });
 
   const snap = captureListScroll(listEl);
-  assert(typeof snap.scrollTop === "number", "capture has scrollTop");
+  assert(Number.isFinite(snap.scrollTop), "capture has scrollTop");
   assert(snap.scrollTop === 50, "captured scrollTop 50");
 
   // Restore with scrollTop only
@@ -85,7 +86,9 @@ console.log("scrollPosition");
 }
 
 {
-  assert(restoreListScroll({} as HTMLElement, null) === false, "null snapshot no-op");
+  // SAFETY: the snapshot is null, so restoreListScroll returns false before it
+  // ever dereferences the (empty) list element.
+  assert(restoreListScroll({} as ScrollableElement, null) === false, "null snapshot no-op");
 }
 
 console.log(`\nscrollPosition: ${passed} passed, ${failed} failed`);

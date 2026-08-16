@@ -1,3 +1,5 @@
+import type { Prisma } from "@prisma/client";
+import { z } from "zod";
 import { withBasePath } from "@/lib/basePath";
 /** Shared user preference shape (guest localStorage + signed-in DB). */
 
@@ -33,8 +35,6 @@ export interface UserSettings {
   layout?: LayoutId;
   /** How to sort character presets in selectors */
   presetSort?: PresetSortModeSetting;
-  /** Free-form future keys */
-  [key: string]: unknown;
 }
 
 export const DEFAULT_SETTINGS: UserSettings = {
@@ -87,15 +87,33 @@ export const LAYOUT_OPTIONS: {
   },
 ];
 
-export function parseSettings(raw: unknown): UserSettings {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
-    return { ...DEFAULT_SETTINGS };
-  }
-  return { ...DEFAULT_SETTINGS, ...(raw as UserSettings) };
+const userSettingsSchema = z
+  .object({
+    compactTimestamps: z.boolean().optional(),
+    editorCoachmarkDone: z.boolean().optional(),
+    showSectionMessageCounts: z.boolean().optional(),
+    sectionSidebarHidden: z.boolean().optional(),
+    showCodeLanguageLabels: z.boolean().optional(),
+    developerOptions: z.boolean().optional(),
+    theme: z.enum(["default", "light", "oled"]).optional(),
+    layout: z.enum(["default", "compact", "wide", "journal"]).optional(),
+    presetSort: z.enum(["alpha", "most_used", "recent"]).optional(),
+  })
+  .passthrough();
+
+export function parseSettings(raw: Prisma.JsonValue | undefined): UserSettings {
+  const parsed = userSettingsSchema.safeParse(raw);
+  if (!parsed.success) return { ...DEFAULT_SETTINGS };
+  return { ...DEFAULT_SETTINGS, ...parsed.data };
+}
+
+/** True in the browser (a `window` global exists); false during SSR. */
+function isBrowser(): boolean {
+  return globalThis.window !== undefined;
 }
 
 export function readLocalSettings(): UserSettings {
-  if (typeof window === "undefined") return { ...DEFAULT_SETTINGS };
+  if (!isBrowser()) return { ...DEFAULT_SETTINGS };
   try {
     const raw = localStorage.getItem(SETTINGS_STORAGE_KEY);
     if (!raw) return { ...DEFAULT_SETTINGS };
@@ -106,7 +124,7 @@ export function readLocalSettings(): UserSettings {
 }
 
 export function writeLocalSettings(settings: UserSettings): void {
-  if (typeof window === "undefined") return;
+  if (!isBrowser()) return;
   try {
     localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
   } catch {
@@ -124,7 +142,7 @@ export function mergeSettings(
 
 /** Notify client listeners (ReaderShell, etc.) that prefs changed. */
 export function broadcastSettingsChanged(settings: UserSettings): void {
-  if (typeof window === "undefined") return;
+  if (!isBrowser()) return;
   window.dispatchEvent(
     new CustomEvent(SETTINGS_CHANGED_EVENT, { detail: settings })
   );

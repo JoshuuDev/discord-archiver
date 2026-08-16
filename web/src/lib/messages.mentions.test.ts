@@ -22,7 +22,7 @@ function assert(cond: boolean, name: string, detail?: string) {
   }
 }
 
-function assertEq(actual: unknown, expected: unknown, name: string) {
+function assertEq<T>(actual: T, expected: T, name: string) {
   assert(
     actual === expected,
     name,

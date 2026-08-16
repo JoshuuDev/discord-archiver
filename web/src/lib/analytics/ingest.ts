@@ -158,7 +158,7 @@ let ingestLock: Promise<IngestResult> | null = null;
 
 async function runIngest(): Promise<IngestResult> {
   const secret = process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET ?? "analytics";
-  const entries = await fs.readdir(/*turbopackIgnore: true*/ LOG_DIR).catch(() => [] as string[]);
+  const entries = await fs.readdir(/*turbopackIgnore: true*/ LOG_DIR).catch((): string[] => []);
   const archives = entries
     .filter((f) => /^access\.log\.\d+\.gz$/.test(f))
     .sort((a, b) => archiveNum(a) - archiveNum(b));

@@ -19,7 +19,7 @@ function urlsFromEmbed(embed: DiscordEmbed): string[] {
  * True for Tenor / Giphy / Klipy (and similar) GIF embeds Discord unfurls from links.
  */
 export function isGifProviderEmbed(embed: DiscordEmbed): boolean {
-  const type = (embed as DiscordEmbed & { type?: string }).type?.toLowerCase();
+  const type = embed.type?.toLowerCase();
   if (type === "gifv" || type === "image") {
     // gifv/image from known hosts, or with a GIF provider name
     const name = (embed.provider?.name || "").toLowerCase();

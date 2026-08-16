@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { getMinioUrl } from "@/lib/utils";
 import { collectEmojiIds } from "@/lib/discordMarkdown";
@@ -68,18 +69,79 @@ export interface MessageDto {
   hasContentOverride?: boolean;
 }
 
-type RawMentions = {
-  users?:
-    | {
-        id: string;
-        username?: string;
-        globalName?: string | null;
-        nickname?: string | null;
-      }[]
-    | string[];
-  roles?: { id: string; name?: string }[] | string[];
-  channels?: { id: string; name?: string | null }[] | string[];
-};
+// Raw Discord mention payloads. Legacy extracts stored bare snowflake strings;
+// we normalize them to `{ id }` at parse time so callers never branch on `typeof`.
+const rawUserMentionSchema = z.object({
+  id: z.string(),
+  username: z.string().optional(),
+  globalName: z.string().nullable().optional(),
+  nickname: z.string().nullable().optional(),
+});
+type RawUserMention = z.infer<typeof rawUserMentionSchema>;
+
+const rawRoleMentionSchema = z.object({
+  id: z.string(),
+  name: z.string().optional(),
+});
+type RawRoleMention = z.infer<typeof rawRoleMentionSchema>;
+
+const rawChannelMentionSchema = z.object({
+  id: z.string(),
+  name: z.string().nullable().optional(),
+});
+type RawChannelMention = z.infer<typeof rawChannelMentionSchema>;
+
+const rawMentionsSchema = z.object({
+  users: z
+    .array(
+      z.union([
+        z.string().transform((id): RawUserMention => ({ id })),
+        rawUserMentionSchema,
+      ])
+    )
+    .optional(),
+  roles: z
+    .array(
+      z.union([
+        z.string().transform((id): RawRoleMention => ({ id })),
+        rawRoleMentionSchema,
+      ])
+    )
+    .optional(),
+  channels: z
+    .array(
+      z.union([
+        z.string().transform((id): RawChannelMention => ({ id })),
+        rawChannelMentionSchema,
+      ])
+    )
+    .optional(),
+});
+
+/** Mentions as supplied by callers (legacy string ids still allowed). */
+type RawMentions = z.input<typeof rawMentionsSchema>;
+/** Mentions after normalization (string ids collapsed to `{ id }`). */
+type NormalizedMentions = z.infer<typeof rawMentionsSchema>;
+
+const rawEmbedSchema = z.object({
+  title: z.string().optional(),
+  description: z.string().optional(),
+  fields: z
+    .array(z.object({ name: z.string().optional(), value: z.string().optional() }))
+    .optional(),
+});
+
+/** Lenient parse of a stored Discord message `raw` JSON blob. */
+const rawMessageSchema = z
+  .object({
+    author: z.object({ bot: z.boolean().optional() }).optional(),
+    mentions: rawMentionsSchema.optional(),
+    embeds: z.array(rawEmbedSchema).optional(),
+  })
+  .catch(() => ({}));
+type RawMessage = z.infer<typeof rawMessageSchema>;
+
+const EMPTY_RAW: RawMessage = {};
 
 type AuthorNameCache = Map<
   string,
@@ -147,26 +209,22 @@ export function dedupeAttachments(
   return out;
 }
 
-function isBotFromRaw(raw: unknown): boolean {
-  if (raw && typeof raw === "object" && "author" in raw) {
-    const author = (raw as { author?: { bot?: boolean } }).author;
-    return Boolean(author?.bot);
-  }
-  return false;
+function isBotFromRaw(raw: RawMessage): boolean {
+  return Boolean(raw.author?.bot);
 }
 
-function getRawMentions(raw: unknown): RawMentions | null {
-  if (!raw || typeof raw !== "object") return null;
-  const mentions = (raw as { mentions?: RawMentions }).mentions;
-  return mentions ?? null;
+function getRawMentions(raw: RawMessage): NormalizedMentions | null {
+  return raw.mentions ?? null;
 }
 
-/** Collect user/channel/role snowflakes from Discord content tokens. */
-export function collectMentionIdsFromText(text: string): {
+export interface MentionIds {
   userIds: string[];
   channelIds: string[];
   roleIds: string[];
-} {
+}
+
+/** Collect user/channel/role snowflakes from Discord content tokens. */
+export function collectMentionIdsFromText(text: string): MentionIds {
   const userIds: string[] = [];
   const channelIds: string[] = [];
   const roleIds: string[] = [];
@@ -178,16 +236,12 @@ export function collectMentionIdsFromText(text: string): {
   return { userIds, channelIds, roleIds };
 }
 
-function textsFromRaw(raw: unknown): string[] {
+function textsFromRaw(raw: RawMessage): string[] {
   const out: string[] = [];
-  if (!raw || typeof raw !== "object") return out;
-  const r = raw as {
-    embeds?: { description?: string; title?: string; fields?: { name?: string; value?: string }[] }[];
-  };
-  for (const e of r.embeds || []) {
+  for (const e of raw.embeds ?? []) {
     if (e.title) out.push(e.title);
     if (e.description) out.push(e.description);
-    for (const f of e.fields || []) {
+    for (const f of e.fields ?? []) {
       if (f.name) out.push(f.name);
       if (f.value) out.push(f.value);
     }
@@ -263,12 +317,8 @@ export function buildMentionNameMaps(input: {
 
   for (const mentions of input.rawMentionsList) {
     if (!mentions) continue;
-    for (const u of mentions.users || []) {
-      if (typeof u === "string") {
-        // Legacy: only know the id — do not treat snowflake as a display name
-        if (!rawUsers.has(u)) rawUsers.set(u, {});
-        continue;
-      }
+    const norm = rawMentionsSchema.parse(mentions);
+    for (const u of norm.users ?? []) {
       const prev = rawUsers.get(u.id);
       rawUsers.set(u.id, {
         nickname: u.nickname ?? prev?.nickname ?? null,
@@ -276,19 +326,11 @@ export function buildMentionNameMaps(input: {
         username: u.username ?? prev?.username,
       });
     }
-    for (const c of mentions.channels || []) {
-      if (typeof c === "string") {
-        if (!rawChannels.has(c)) rawChannels.set(c, null);
-        continue;
-      }
+    for (const c of norm.channels ?? []) {
       if (c.name) rawChannels.set(c.id, c.name);
       else if (!rawChannels.has(c.id)) rawChannels.set(c.id, null);
     }
-    for (const r of mentions.roles || []) {
-      if (typeof r === "string") {
-        if (!rawRoles.has(r)) rawRoles.set(r, null);
-        continue;
-      }
+    for (const r of norm.roles ?? []) {
       if (r.name) rawRoles.set(r.id, r.name);
       else if (!rawRoles.has(r.id)) rawRoles.set(r.id, null);
     }
@@ -422,7 +464,7 @@ export async function loadReplyPreviews(
   replyToIds: (string | null | undefined)[],
   overrideMap: Map<string, { nickname: string | null; avatarKey: string | null }>
 ): Promise<Map<string, ReplyPreviewDto>> {
-  const ids = [...new Set(replyToIds.filter(Boolean) as string[])];
+  const ids = [...new Set(replyToIds.filter((id): id is string => Boolean(id)))];
   if (ids.length === 0) return new Map();
 
   const parents = await prisma.message.findMany({
@@ -513,7 +555,9 @@ export async function mapMessagesToDto(
   sectionId: string
 ): Promise<MessageDto[]> {
   const authorIds = [...new Set(messages.map((m) => m.authorId))];
-  const parentIds = messages.map((m) => m.replyToId).filter(Boolean) as string[];
+  const parentIds = messages
+    .map((m) => m.replyToId)
+    .filter((id): id is string => Boolean(id));
 
   // Load reply parents early so we can collect mention ids + authors from them
   type ParentRow = {
@@ -544,7 +588,11 @@ export async function mapMessagesToDto(
   const userIdSet = new Set<string>();
   const channelIdSet = new Set<string>();
   const roleIdSet = new Set<string>();
-  const rawMentionsList: (RawMentions | null)[] = [];
+  const rawMentionsList: (NormalizedMentions | null)[] = [];
+  const parsedRaw = new Map<string, RawMessage>();
+  for (const m of messages) {
+    parsedRaw.set(m.id, rawMessageSchema.parse(m.raw));
+  }
 
   const ingestText = (text: string) => {
     const ids = collectMentionIdsFromText(text);
@@ -554,9 +602,10 @@ export async function mapMessagesToDto(
   };
 
   for (const m of messages) {
+    const raw = parsedRaw.get(m.id) ?? EMPTY_RAW;
     ingestText(m.content);
-    for (const t of textsFromRaw(m.raw)) ingestText(t);
-    rawMentionsList.push(getRawMentions(m.raw));
+    for (const t of textsFromRaw(raw)) ingestText(t);
+    rawMentionsList.push(getRawMentions(raw));
   }
   for (const p of parents) {
     ingestText(p.content || "");
@@ -627,7 +676,7 @@ export async function mapMessagesToDto(
   // Also collect emoji from embed descriptions in raw
   const extraContents: string[] = [];
   for (const m of messages) {
-    extraContents.push(...textsFromRaw(m.raw));
+    extraContents.push(...textsFromRaw(parsedRaw.get(m.id) ?? EMPTY_RAW));
   }
   if (extraContents.length) {
     Object.assign(emojiUrls, await resolveEmojiUrls(extraContents));
@@ -754,7 +803,7 @@ export async function mapMessagesToDto(
       authorId: m.authorId,
       authorName,
       authorAvatar: avatarUrl,
-      authorBot: isBotFromRaw(m.raw),
+      authorBot: isBotFromRaw(parsedRaw.get(m.id) ?? EMPTY_RAW),
       type: m.type,
       flags: m.flags,
       hasEmbeds: m.hasEmbeds,
