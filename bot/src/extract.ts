@@ -21,6 +21,22 @@ import { Prisma } from "@prisma/client";
 
 type AnyTextChannel = TextChannel | NewsChannel;
 
+/** Options for a single `channel.messages.fetch()` page. */
+type MessageFetchOptions = {
+  limit: number;
+  after?: string;
+  before?: string;
+};
+
+/** Identity fields of a message reaction emoji for storage. */
+type EmojiIdentity = {
+  emojiKey: string;
+  emojiName: string;
+  emojiId: string | null;
+  animated: boolean;
+  emoji: string;
+};
+
 const BATCH_SIZE = 100;
 const PROGRESS_EVERY = 200; // update Discord message every N messages
 const DB_FLUSH_EVERY = 100;
@@ -180,13 +196,7 @@ function userToReactionSnapshot(user: User): ReactionUserSnapshot {
  * Resolve emoji identity for storage.
  * Custom emoji → snowflake key; unicode → the emoji character/name.
  */
-function reactionEmojiIdentity(reaction: DiscordMessageReaction): {
-  emojiKey: string;
-  emojiName: string;
-  emojiId: string | null;
-  animated: boolean;
-  emoji: string;
-} {
+function reactionEmojiIdentity(reaction: DiscordMessageReaction): EmojiIdentity {
   const { emoji } = reaction;
   const emojiId = emoji.id ?? null;
   const emojiName = emoji.name ?? emoji.toString();
@@ -424,12 +434,8 @@ async function serializeMessage(
       everyone: msg.mentions.everyone,
       channels: msg.mentions.channels.map((c) => {
         const cached = msg.guild?.channels.cache.get(c.id);
-        const direct =
-          "name" in c ? ((c as { name?: string | null }).name ?? null) : null;
-        const fromCache =
-          cached && "name" in cached
-            ? ((cached as { name?: string | null }).name ?? null)
-            : null;
+        const direct = "name" in c ? c.name ?? null : null;
+        const fromCache = cached && "name" in cached ? cached.name ?? null : null;
         return {
           id: c.id,
           name: direct || fromCache || null,
@@ -451,8 +457,15 @@ async function serializeMessage(
     pinned: msg.pinned,
   };
 
+  // SAFETY: rawData is assembled from primitives, plain objects, and arrays
+  // (timestamps are ISO strings, embeds via toJSON()) — no class instances or
+  // Dates. discord.js's static types aren't comparable to Prisma's JsonValue,
+  // so the snapshot is serialized at this boundary; JSON-safe values
+  // round-trip unchanged (undefined properties are omitted, matching Prisma).
+  const rawJson = JSON.parse(JSON.stringify(rawData)) as Prisma.InputJsonValue;
+
   return {
-    raw: rawData as unknown as Prisma.InputJsonValue,
+    raw: rawJson,
     reactionRows,
     reactionsComplete,
   };
@@ -555,25 +568,23 @@ async function upsertMentionedChannels(
     if (!name) continue;
 
     const type =
-      "type" in c && typeof c.type === "number"
+      "type" in c
         ? c.type
-        : cached && "type" in cached && typeof cached.type === "number"
+        : cached && "type" in cached
           ? cached.type
           : 0;
+    // SAFETY: GuildChannel declares no `topic`, so the shape casts below only
+    // expose the optional field; the `in` checks gate existence beforehand.
     const topic =
-      "topic" in c && typeof (c as { topic?: string | null }).topic !== "undefined"
+      "topic" in c
         ? (c as { topic?: string | null }).topic ?? null
         : cached && "topic" in cached
           ? (cached as { topic?: string | null }).topic ?? null
           : null;
     const position =
-      "position" in c && typeof (c as { position?: number }).position === "number"
-        ? (c as { position: number }).position
-        : cached &&
-            "position" in cached &&
-            typeof (cached as { position?: number }).position === "number"
-          ? (cached as { position: number }).position
-          : 0;
+      ("position" in c ? c.position : undefined) ??
+      (cached && "position" in cached ? cached.position : undefined) ??
+      0;
 
     await prisma.channel
       .upsert({
@@ -795,11 +806,7 @@ export async function extractChannel(options: ExtractOptions): Promise<{
     const isForward = Boolean(afterMessageId && !beforeMessageId);
 
     while (true) {
-      const fetchOptions: {
-        limit: number;
-        after?: string;
-        before?: string;
-      } = { limit: BATCH_SIZE };
+      const fetchOptions: MessageFetchOptions = { limit: BATCH_SIZE };
 
       // Full history walks newest → oldest using "before".
       // Incremental (after=...) walks oldest → newest using "after".
