@@ -252,7 +252,7 @@ function SectionLink({
     >
       <span className="text-lg opacity-60 flex-shrink-0">#</span>
       <span className="truncate text-sm flex-1 min-w-0">{s.name}</span>
-      {showMessageCounts && typeof s.messageCount === "number" && (
+      {showMessageCounts && s.messageCount != null && (
         <span className="ml-auto text-xs text-[var(--discord-muted)] flex-shrink-0 tabular-nums">
           {s.messageCount.toLocaleString()}
         </span>

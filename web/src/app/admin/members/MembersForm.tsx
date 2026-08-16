@@ -241,13 +241,17 @@ export function MembersForm() {
                         roles.find((r) => r.id === u.role)?.tooltip
                       }
                       onChange={(e) =>
+                        // SAFETY: options are rendered from APP_ROLES / the
+                        // server's roles list, so the select value is a valid AppRole.
                         void setRole(u.id, e.target.value as AppRole)
                       }
                       className="bg-[var(--discord-channel)] border border-[#1e1f22] rounded px-2 py-1 text-sm focus:outline-none focus:border-[var(--discord-accent)]"
                     >
                       {(roles.length
                         ? roles
-                        : (Object.keys(ROLE_LABELS) as AppRole[]).map((id) => ({
+                        : // SAFETY: ROLE_LABELS is keyed by AppRole, so its keys
+                          // are exactly the valid AppRole values.
+                          (Object.keys(ROLE_LABELS) as AppRole[]).map((id) => ({
                             id,
                             label: ROLE_LABELS[id],
                             tooltip: ROLE_TOOLTIPS[id],
@@ -298,15 +302,23 @@ export function MembersForm() {
               />
               <select
                 value={presetRole}
-                onChange={(e) => setPresetRole(e.target.value as AppRole)}
+                onChange={(e) =>
+                  // SAFETY: options are rendered from ROLE_LABELS keys (AppRole
+                  // values), so the select value is a valid AppRole.
+                  setPresetRole(e.target.value as AppRole)
+                }
                 title={ROLE_TOOLTIPS[presetRole]}
                 className="bg-[var(--discord-channel)] border border-[#1e1f22] rounded-lg px-3 py-2 text-sm"
               >
-                {(Object.keys(ROLE_LABELS) as AppRole[]).map((r) => (
-                  <option key={r} value={r} title={ROLE_TOOLTIPS[r]}>
-                    {ROLE_LABELS[r]}
-                  </option>
-                ))}
+                {
+                  // SAFETY: ROLE_LABELS is keyed by AppRole, so its keys are
+                  // exactly the valid AppRole values.
+                  (Object.keys(ROLE_LABELS) as AppRole[]).map((r) => (
+                    <option key={r} value={r} title={ROLE_TOOLTIPS[r]}>
+                      {ROLE_LABELS[r]}
+                    </option>
+                  ))
+                }
               </select>
               <input
                 type="text"

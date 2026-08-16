@@ -38,12 +38,15 @@ export function ThemeLayoutApplier() {
 
   useEffect(() => {
     const apply = (s: UserSettings) => {
-      applyTheme((s.theme as ThemeId) || "default");
-      applyLayout((s.layout as LayoutId) || "default", isDesktop);
+      applyTheme(s.theme || "default");
+      applyLayout(s.layout || "default", isDesktop);
     };
     apply(readLocalSettings());
     const onSettings = (e: Event) => {
-      const detail = (e as CustomEvent<UserSettings>).detail;
+      if (!(e instanceof CustomEvent)) return;
+      // SAFETY: SETTINGS_CHANGED_EVENT is dispatched with the parsed
+      // UserSettings object as its detail by src/lib/settings.ts.
+      const detail = e.detail as UserSettings;
       apply(detail || readLocalSettings());
     };
     window.addEventListener(SETTINGS_CHANGED_EVENT, onSettings);

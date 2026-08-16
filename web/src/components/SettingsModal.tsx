@@ -13,8 +13,6 @@ import {
   parseSettings,
   persistSettings,
   readLocalSettings,
-  type LayoutId,
-  type ThemeId,
   type UserSettings,
 } from "@/lib/settings";
 import { CharacterPresetsManager } from "./CharacterPresetsManager";
@@ -105,7 +103,7 @@ export function SettingsModal({ open, onClose }: Props) {
   ];
 
   const isMobileViewport =
-    typeof window !== "undefined" &&
+    globalThis.window !== undefined &&
     window.matchMedia("(max-width: 767px)").matches;
 
   return (
@@ -341,7 +339,7 @@ export function SettingsModal({ open, onClose }: Props) {
                           onChange={() =>
                             void save({
                               ...settings,
-                              theme: t.id as ThemeId,
+                              theme: t.id,
                             })
                           }
                         />
@@ -391,7 +389,7 @@ export function SettingsModal({ open, onClose }: Props) {
                             onChange={() =>
                               void save({
                                 ...settings,
-                                layout: l.id as LayoutId,
+                                layout: l.id,
                               })
                             }
                           />

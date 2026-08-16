@@ -15,10 +15,8 @@ import { flushNow, trackScroll, trackView } from "@/lib/analytics/track";
 const THRESHOLDS = [25, 50, 75, 100];
 
 function resolveScroller(): HTMLElement {
-  return (
-    (document.querySelector("[data-scroll-container]") as HTMLElement | null) ??
-    document.documentElement
-  );
+  const el = document.querySelector("[data-scroll-container]");
+  return el instanceof HTMLElement ? el : document.documentElement;
 }
 
 function scrollDepth(el: HTMLElement): number {

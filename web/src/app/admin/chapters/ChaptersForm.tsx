@@ -108,6 +108,8 @@ export function ChaptersForm({
         )
       );
     }
+    // SAFETY: the response is from our own /api/admin/chapters route, which
+    // returns chapters shaped as ChapterRow[].
     return data.chapters as ChapterRow[];
   }
 
@@ -127,6 +129,8 @@ export function ChaptersForm({
       if (!res.ok) throw new Error(data.error || "Create failed");
       setNewName("");
       const list = await reload();
+      // SAFETY: the response is from our own /api/admin/chapters route, whose
+      // create handler returns the chapter row (or an error body without id).
       const createdId = data.chapter?.id as string | undefined;
       if (createdId) {
         setActiveId(createdId);

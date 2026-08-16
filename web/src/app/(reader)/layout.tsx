@@ -2,7 +2,6 @@ import { prisma } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { ReaderShell } from "@/components/ReaderShell";
 import { canAccessAdmin } from "@/lib/roles";
-import type { AppRole } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
 
@@ -35,7 +34,7 @@ export default async function ReaderLayout({
     messageCount: s._count.messages,
   }));
 
-  const role = (session?.user?.role as AppRole | null | undefined) ?? null;
+  const role = session?.user?.role ?? null;
   const showAdminLink = canAccessAdmin(role);
 
   return (

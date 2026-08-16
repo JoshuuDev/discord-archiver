@@ -27,6 +27,9 @@ const MAX_W = 420;
 const DEFAULT_W = 240;
 const MD_QUERY = "(min-width: 768px)";
 
+/** CSS custom property for the resizable sidebar width. */
+type SidebarStyle = React.CSSProperties & { "--sidebar-w": string };
+
 interface Props {
   sections: SectionListItem[];
   chapters?: ChapterListItem[];
@@ -63,6 +66,9 @@ export function ReaderShell({
   useEffect(() => {
     setSettings(readLocalSettings());
     const onSettings = (e: Event) => {
+      // SAFETY: this listener is registered only for SETTINGS_CHANGED_EVENT
+      // (below), which broadcastSettingsChanged dispatches as a
+      // CustomEvent<UserSettings>.
       const detail = (e as CustomEvent<UserSettings>).detail;
       if (detail) setSettings(detail);
       else setSettings(readLocalSettings());
@@ -91,6 +97,9 @@ export function ReaderShell({
 
   useEffect(() => {
     const handler = (e: Event) => {
+      // SAFETY: this listener is registered only for "archiver:active-section"
+      // (below), which ActiveSectionSetter dispatches as a
+      // CustomEvent<{ sectionId: string | null }>.
       const detail = (e as CustomEvent<{ sectionId: string | null }>).detail;
       setActiveSectionId(detail?.sectionId ?? null);
     };
@@ -206,7 +215,9 @@ export function ReaderShell({
       dragging.current = true;
       startX.current = e.clientX;
       startW.current = width;
-      (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
+      if (e.target instanceof Element) {
+        e.target.setPointerCapture?.(e.pointerId);
+      }
       document.body.style.cursor = "col-resize";
       document.body.style.userSelect = "none";
     },
@@ -244,6 +255,9 @@ export function ReaderShell({
 
   // Desktop: honor hide setting. Mobile: always render as off-canvas drawer.
   const showDesktopSidebar = !sidebarHidden;
+  const sidebarStyle: SidebarStyle | undefined = showDesktopSidebar
+    ? { "--sidebar-w": `${width}px` }
+    : undefined;
 
   return (
     <ReaderChromeProvider
@@ -318,11 +332,7 @@ export function ReaderShell({
               ? "md:flex md:flex-shrink-0"
               : "md:hidden md:w-0"
           )}
-          style={
-            showDesktopSidebar
-              ? ({ ["--sidebar-w" as string]: `${width}px` } as React.CSSProperties)
-              : undefined
-          }
+          style={sidebarStyle}
           role={!isDesktop ? "dialog" : undefined}
           aria-modal={!isDesktop && mobileNavOpen ? true : undefined}
           aria-label="Section navigation"

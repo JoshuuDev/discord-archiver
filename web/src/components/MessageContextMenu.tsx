@@ -26,7 +26,7 @@ export function MessageContextMenu({ x, y, items, onClose }: Props) {
       if (e.key === "Escape") onClose();
     };
     const onDown = (e: MouseEvent) => {
-      if (ref.current && !ref.current.contains(e.target as Node)) onClose();
+      if (ref.current && !(e.target instanceof Node && ref.current.contains(e.target))) onClose();
     };
     window.addEventListener("keydown", onKey);
     window.addEventListener("mousedown", onDown);

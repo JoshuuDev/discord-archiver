@@ -11,9 +11,8 @@ import { trackClick } from "@/lib/analytics/track";
 export function ClickTracker() {
   useEffect(() => {
     const onClick = (e: MouseEvent) => {
-      const target = (e.target as HTMLElement | null)?.closest?.(
-        "[data-track]"
-      ) as HTMLElement | null;
+      const el = e.target instanceof HTMLElement ? e.target : null;
+      const target = el?.closest("[data-track]") ?? null;
       if (!target) return;
       const key = target.getAttribute("data-track");
       if (!key) return;

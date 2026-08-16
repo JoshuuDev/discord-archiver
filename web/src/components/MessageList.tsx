@@ -33,6 +33,7 @@ import { discordMessageUrl } from "@/lib/searchQuery";
 import { copyImageOrUrl, copyTextToClipboard } from "@/lib/clipboard";
 import { canAccessAdmin } from "@/lib/roles";
 import type { AppRole } from "@prisma/client";
+import { z } from "zod";
 import { EmbedCard, type DiscordEmbed } from "./EmbedCard";
 import { LazyImage } from "./LazyImage";
 import { ImageInspect, type InspectImageInfo } from "./ImageInspect";
@@ -77,7 +78,8 @@ function Content({
       className="text-[15px] leading-[1.375] text-[var(--discord-text)] break-words discord-content"
       dangerouslySetInnerHTML={{ __html: html }}
       onClick={(e) => {
-        const t = e.target as HTMLElement;
+        const t = e.target;
+        if (!(t instanceof HTMLElement)) return;
         if (t.classList.contains("discord-spoiler")) {
           t.classList.toggle("revealed");
         }
@@ -111,19 +113,37 @@ function stripMdLite(
     .trim();
 }
 
-function interactionInfo(raw: unknown): { userName: string; command: string } | null {
-  if (!raw || typeof raw !== "object") return null;
-  const r = raw as {
-    interaction?: { name?: string; user?: { username?: string; globalName?: string | null } };
-    interactionMetadata?: {
-      name?: string | null;
-      user?: { username?: string; globalName?: string | null };
-    };
-  };
-  const name =
-    r.interaction?.name ||
-    r.interactionMetadata?.name ||
-    null;
+/** Loose shape of the interaction fields on a message `raw` JSON snapshot. */
+const interactionInfoSchema = z
+  .object({
+    interaction: z
+      .object({
+        name: z.string().optional(),
+        user: z
+          .object({
+            username: z.string().optional(),
+            globalName: z.string().nullable().optional(),
+          })
+          .optional(),
+      })
+      .optional(),
+    interactionMetadata: z
+      .object({
+        name: z.string().nullable().optional(),
+        user: z
+          .object({
+            username: z.string().optional(),
+            globalName: z.string().nullable().optional(),
+          })
+          .optional(),
+      })
+      .optional(),
+  })
+  .catch({});
+
+function interactionInfo<T>(raw: T): { userName: string; command: string } | null {
+  const r = interactionInfoSchema.parse(raw);
+  const name = r.interaction?.name || r.interactionMetadata?.name || null;
   const user =
     r.interaction?.user?.globalName ||
     r.interaction?.user?.username ||
@@ -137,7 +157,33 @@ function interactionInfo(raw: unknown): { userName: string; command: string } | 
   };
 }
 
-function messageSnapshots(raw: unknown): {
+/** Loose shape of the messageSnapshots field on a message `raw` JSON snapshot. */
+const messageSnapshotsSchema = z
+  .object({
+    messageSnapshots: z
+      .array(
+        z.object({
+          message: z
+            .object({
+              content: z.string().optional(),
+              author: z
+                .object({
+                  username: z.string().optional(),
+                  globalName: z.string().nullable().optional(),
+                  avatar: z.string().nullable().optional(),
+                })
+                .optional(),
+              embeds: z.array(z.unknown()).optional(),
+              attachments: z.array(z.unknown()).optional(),
+            })
+            .optional(),
+        })
+      )
+      .optional(),
+  })
+  .catch({});
+
+function messageSnapshots<T>(raw: T): {
   authorName: string;
   authorAvatar: string | null;
   content: string;
@@ -152,22 +198,12 @@ function messageSnapshots(raw: unknown): {
     spoiler?: boolean;
   }[];
 }[] {
-  if (!raw || typeof raw !== "object") return [];
-  const snaps = (raw as { messageSnapshots?: { message?: {
-    content?: string;
-    author?: { username?: string; globalName?: string | null; avatar?: string | null };
-    embeds?: DiscordEmbed[];
-    attachments?: {
-      id: string;
-      url: string;
-      name?: string;
-      contentType?: string | null;
-      width?: number | null;
-      height?: number | null;
-      spoiler?: boolean;
-    }[];
-  } }[] }).messageSnapshots;
-  if (!Array.isArray(snaps)) return [];
+  const parsed = messageSnapshotsSchema.parse(raw);
+  const snaps = parsed.messageSnapshots;
+  if (!snaps) return [];
+  // SAFETY: snapshot embeds/attachments are JSON copies of discord.js
+  // toJSON() output written by the extractor; EmbedCard reads only optional
+  // fields, so any older/malformed shapes degrade to missing fields.
   return snaps
     .map((s) => s.message)
     .filter(Boolean)
@@ -176,20 +212,38 @@ function messageSnapshots(raw: unknown): {
       authorAvatar: m!.author?.avatar ?? null,
       content: m!.content || "",
       embeds: (m!.embeds || []) as DiscordEmbed[],
-      attachments: m!.attachments || [],
+      attachments: (m!.attachments || []) as {
+        id: string;
+        url: string;
+        name?: string;
+        contentType?: string | null;
+        width?: number | null;
+        height?: number | null;
+        spoiler?: boolean;
+      }[],
     }));
 }
 
-function embedsFromRaw(raw: unknown): DiscordEmbed[] {
-  if (!raw || typeof raw !== "object") return [];
-  const embeds = (raw as { embeds?: DiscordEmbed[] }).embeds;
-  return Array.isArray(embeds) ? embeds : [];
+function embedsFromRaw<T>(raw: T): DiscordEmbed[] {
+  const parsed = z
+    .object({ embeds: z.array(z.unknown()).optional() })
+    .catch({})
+    .parse(raw);
+  // SAFETY: embed JSON comes from the extractor's discord.js toJSON() output;
+  // EmbedCard reads only optional fields, so unknown entries degrade safely.
+  return parsed.embeds ? (parsed.embeds as DiscordEmbed[]) : [];
 }
 
-function stickersFromRaw(raw: unknown): { id: string; name: string; url: string }[] {
-  if (!raw || typeof raw !== "object") return [];
-  const stickers = (raw as { stickers?: { id: string; name: string; url: string }[] }).stickers;
-  return Array.isArray(stickers) ? stickers : [];
+function stickersFromRaw<T>(raw: T): { id: string; name: string; url: string }[] {
+  const parsed = z
+    .object({ stickers: z.array(z.unknown()).optional() })
+    .catch({})
+    .parse(raw);
+  const stickers = parsed.stickers;
+  if (!Array.isArray(stickers)) return [];
+  // SAFETY: sticker JSON comes from the extractor's discord.js toJSON()
+  // output; the renderer reads only id/name/url, tolerating odd shapes.
+  return stickers as { id: string; name: string; url: string }[];
 }
 
 export function MessageList({
@@ -204,7 +258,11 @@ export function MessageList({
   const router = useRouter();
   const { toast } = useToast();
   const { data: session } = useSession();
-  const role = (session?.user?.role as AppRole | null | undefined) ?? null;
+  const role =
+    // SAFETY: the session role is written by the auth callback from the DB
+    // role column, whose values are the AppRole enum; the cast only bridges
+    // next-auth's string-typed session field.
+    (session?.user?.role as AppRole | null | undefined) ?? null;
   const isAdmin = canAccessAdmin(role);
 
   const [messages, setMessages] = useState(initialMessages);
@@ -245,7 +303,10 @@ export function MessageList({
   useEffect(() => {
     setSettings(readLocalSettings());
     const onSettings = (e: Event) => {
-      const detail = (e as CustomEvent<UserSettings>).detail;
+      if (!(e instanceof CustomEvent)) return;
+      // SAFETY: SETTINGS_CHANGED_EVENT is dispatched by src/lib/settings.ts
+      // with the parsed UserSettings object as its detail.
+      const detail = e.detail as UserSettings;
       if (detail) setSettings(detail);
       else setSettings(readLocalSettings());
     };
@@ -312,7 +373,7 @@ export function MessageList({
 
   // Deep-link hash #msg-id
   useEffect(() => {
-    if (typeof window === "undefined") return;
+    if (globalThis.window === undefined) return;
     const hash = window.location.hash;
     if (!hash.startsWith("#msg-")) return;
     const id = hash.slice(5);
@@ -367,6 +428,8 @@ export function MessageList({
     try {
       const res = await fetch(withBasePath(`/api/sections/${sectionId}/messages?cursor=${encodeURIComponent(nextCursor)}&limit=50`));
       if (!res.ok) throw new Error("Failed to load messages");
+      // SAFETY: this response is produced by our own
+      // /api/sections/[id]/messages route; the cast restates its envelope.
       const data = (await res.json()) as {
         messages: MessageDto[];
         nextCursor: string | null;
@@ -1164,7 +1227,9 @@ export function MessageList({
                 className="absolute right-1 top-0.5 p-1 rounded opacity-0 group-hover:opacity-100 focus:opacity-100 bg-[var(--discord-sidebar)] border border-black/30 text-[var(--discord-muted)] hover:text-heading"
                 onClick={(e) => {
                   e.stopPropagation();
-                  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                  const el = e.currentTarget;
+                  if (!(el instanceof HTMLElement)) return;
+                  const rect = el.getBoundingClientRect();
                   openMenu(
                     { clientX: rect.left, clientY: rect.bottom },
                     msg,

@@ -59,7 +59,10 @@ export default async function AdminPage() {
     );
   }
 
-  const role = (session.user.role as AppRole | null) ?? null;
+  const role =
+    // SAFETY: session.user.role is set from the DB AppRole enum by the auth
+    // session callback; the cast only bridges next-auth's string typing.
+    (session.user.role as AppRole | null) ?? null;
   if (!canAccessAdmin(role)) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-[var(--discord-bg)]">

@@ -17,7 +17,9 @@ export function TocForm({
   const guildSummary = useMemo(() => {
     if (!parsed) return null;
     const ids = [
-      ...new Set(parsed.map((s) => s.guildId).filter(Boolean) as string[]),
+      ...new Set(
+        parsed.map((s) => s.guildId).filter((id): id is string => Boolean(id))
+      ),
     ];
     return ids;
   }, [parsed]);

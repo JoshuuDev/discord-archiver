@@ -79,7 +79,7 @@ export function ArchiveSearchBar({ sectionId, className }: Props) {
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+      if (rootRef.current && !(e.target instanceof Node && rootRef.current.contains(e.target))) {
         setOpen(false);
       }
     };
@@ -228,7 +228,7 @@ export function ArchiveSearchBar({ sectionId, className }: Props) {
                         ? `#${r.channelName}`
                         : ""}
                   </span>
-                  {typeof r.reactionScore === "number" && (
+                  {r.reactionScore !== undefined && (
                     <span className="text-[10px] text-[var(--discord-muted)] ml-auto flex-shrink-0">
                       {r.reactionScore} rxn
                     </span>

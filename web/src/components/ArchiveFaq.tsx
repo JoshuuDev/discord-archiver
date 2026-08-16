@@ -37,7 +37,7 @@ export function ArchiveFaq() {
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+      if (rootRef.current && !(e.target instanceof Node && rootRef.current.contains(e.target))) {
         setOpen(false);
       }
     };

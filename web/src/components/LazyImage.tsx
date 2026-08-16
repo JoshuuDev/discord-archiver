@@ -15,13 +15,19 @@ interface Props {
   href?: string;
 }
 
+/** Scaled image dimensions that fit inside the max box. */
+interface FitSize {
+  w: number;
+  h: number;
+}
+
 /** Scale natural size into max box; never upscale past 1. */
 function fitSize(
   natW: number,
   natH: number,
   maxW: number,
   maxH: number
-): { w: number; h: number } {
+): FitSize {
   if (natW <= 0 || natH <= 0) return { w: 0, h: 0 };
   const scale = Math.min(maxW / natW, maxH / natH, 1);
   return {

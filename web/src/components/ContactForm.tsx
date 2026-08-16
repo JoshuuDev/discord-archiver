@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { z } from "zod";
 import { signIn, useSession } from "next-auth/react";
 import { withBasePath } from "@/lib/basePath";
 import {
@@ -9,6 +10,9 @@ import {
   requiresLogin,
   type ContactType,
 } from "@/lib/contact";
+
+const contactErrorSchema = z.object({ error: z.string().optional() });
+const contactTypeSchema = z.enum(CONTACT_TYPES);
 
 const inputClass =
   "w-full rounded-md bg-[var(--discord-channel)] border border-black/30 text-sm p-3 focus:outline-none focus:border-[var(--discord-accent)]";
@@ -41,12 +45,14 @@ export function ContactForm() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ type, name, email, message, website }),
       });
-      const data = (await res.json().catch(() => ({}))) as {
-        error?: string;
-      };
+      const raw = await res.json().catch(() => null);
+      const parsed = contactErrorSchema.safeParse(raw);
       if (!res.ok) {
         setStatus("error");
-        setError(data.error ?? "Something went wrong. Please try again.");
+        setError(
+          (parsed.success ? parsed.data.error : undefined) ??
+            "Something went wrong. Please try again."
+        );
         return;
       }
       setStatus("sent");
@@ -102,7 +108,7 @@ export function ContactForm() {
         <select
           id="contact-type"
           value={type}
-          onChange={(e) => setType(e.target.value as ContactType)}
+          onChange={(e) => setType(contactTypeSchema.catch("general").parse(e.target.value))}
           className={inputClass}
         >
           {CONTACT_TYPES.map((t) => (

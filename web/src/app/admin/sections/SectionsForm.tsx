@@ -164,7 +164,8 @@ export function SectionsForm({
     setLoading(true);
     setStatus(null);
     try {
-      const body: { action: string; sectionIds?: string[] } = {
+      type RefreshBody = { action: string; sectionIds?: string[] };
+      const body: RefreshBody = {
         action: "refreshAssignments",
       };
       if (onlySelected) {
