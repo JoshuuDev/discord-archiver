@@ -11,8 +11,10 @@ export async function POST(req: NextRequest) {
   }
 
   const form = await req.formData();
-  const file = form.get("file") as File | null;
-  const presetId = (form.get("presetId") as string | null) || undefined;
+  const fileEntry = form.get("file");
+  const file = fileEntry instanceof File ? fileEntry : null;
+  const presetIdEntry = form.get("presetId");
+  const presetId = (presetIdEntry instanceof File ? null : presetIdEntry) || undefined;
 
   if (!file) {
     return NextResponse.json({ error: "file required" }, { status: 400 });

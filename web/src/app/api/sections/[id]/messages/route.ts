@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { mapMessagesToDto, MESSAGE_PAGE_SIZE } from "@/lib/messages";
 import { auth } from "@/lib/auth";
@@ -26,7 +27,10 @@ export async function GET(
   }
 
   const session = await auth();
-  const role = (session?.user?.role as AppRole | null | undefined) ?? null;
+  const role =
+    // SAFETY: the session role is written by the auth callback from the DB
+    // role column, whose values are the AppRole enum.
+    (session?.user?.role as AppRole | null | undefined) ?? null;
   const isAdmin = canAccessAdmin(role);
 
   let hiddenIds: string[] = [];
@@ -39,24 +43,24 @@ export async function GET(
     hiddenIds = allHidden.map((h: { messageId: string }) => h.messageId);
   }
 
-  const rows = await prisma.message.findMany({
-    where: {
-      sectionId,
-      ...(hiddenIds.length ? { id: { notIn: hiddenIds } } : {}),
-    },
+  const messageWhere: Prisma.MessageWhereInput = { sectionId };
+  if (hiddenIds.length) {
+    messageWhere.id = { notIn: hiddenIds };
+  }
+
+  const baseArgs = {
+    where: messageWhere,
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: limit + 1,
-    ...(cursor
-      ? {
-          cursor: { id: cursor },
-          skip: 1,
-        }
-      : {}),
     include: {
       attachments: true,
       channel: { select: { id: true, name: true, guildId: true } },
     },
-  });
+    cursor: cursor ? { id: cursor } : undefined,
+    skip: cursor ? 1 : undefined,
+  } satisfies Prisma.MessageFindManyArgs;
+
+  const rows = await prisma.message.findMany(baseArgs);
 
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;

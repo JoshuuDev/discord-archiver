@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import {
@@ -22,6 +23,8 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json();
+  // SAFETY: required fields (sourceChannelIds, an origin id) are validated
+  // right after this; optional fields are read defensively below.
   const {
     originSectionId,
     originChannelId,
@@ -70,13 +73,12 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
+    const sectionWhere: Prisma.SectionWhereInput = { originChannelId };
+    if (guildId) {
+      sectionWhere.originChannel = { guildId };
+    }
     originSections = await prisma.section.findMany({
-      where: {
-        originChannelId,
-        ...(guildId
-          ? { originChannel: { guildId } }
-          : {}),
-      },
+      where: sectionWhere,
       select: { id: true, originChannelId: true },
       orderBy: { order: "asc" },
     });

@@ -56,6 +56,8 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
   }
 
   const body = await req.json();
+  // SAFETY: all fields are optional here and read defensively (?? existing /
+  // !== undefined) below, so no unchecked access follows the cast.
   const {
     startMessageId,
     endMessageId,

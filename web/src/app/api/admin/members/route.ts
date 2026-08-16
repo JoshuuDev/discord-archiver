@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import {
@@ -8,7 +9,19 @@ import {
   ROLE_LABELS,
   ROLE_TOOLTIPS,
 } from "@/lib/roles";
-import type { AppRole } from "@prisma/client";
+
+const membersBodySchema = z
+  .object({
+    action: z.string().optional(),
+    targetId: z.string().optional(),
+    role: z.string().optional(),
+    confirmDemote: z.boolean().optional(),
+    reason: z.string().optional(),
+    discordUserId: z.string().optional(),
+    note: z.string().optional(),
+    id: z.string().optional(),
+  })
+  .catch({});
 
 /** GET — list signed-in users + presets */
 export async function GET(req: NextRequest) {
@@ -77,12 +90,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
-  const action = body.action as string;
+  const body = membersBodySchema.parse(await req.json());
+  const action = body.action;
 
   if (action === "setRole") {
-    const targetId = body.targetId as string;
-    const role = parseAppRole(body.role);
+    const targetId = body.targetId;
+    const role = body.role ? parseAppRole(body.role) : null;
     if (!targetId || !role) {
       return NextResponse.json({ error: "targetId and role required" }, { status: 400 });
     }
@@ -115,7 +128,7 @@ export async function POST(req: NextRequest) {
 
     const updated = await prisma.appUser.update({
       where: { id: targetId },
-      data: { role: role as AppRole },
+      data: { role },
     });
 
     await prisma.roleChangeLog.create({
@@ -132,9 +145,9 @@ export async function POST(req: NextRequest) {
   }
 
   if (action === "createPreset") {
-    const discordUserId = String(body.discordUserId || "").trim();
-    const role = parseAppRole(body.role);
-    const note = body.note ? String(body.note) : null;
+    const discordUserId = (body.discordUserId || "").trim();
+    const role = body.role ? parseAppRole(body.role) : null;
+    const note = body.note ? body.note : null;
     if (!discordUserId || !role) {
       return NextResponse.json(
         { error: "discordUserId and role required" },
@@ -190,7 +203,7 @@ export async function POST(req: NextRequest) {
   }
 
   if (action === "revokePreset") {
-    const id = body.id as string;
+    const id = body.id;
     if (!id) {
       return NextResponse.json({ error: "id required" }, { status: 400 });
     }

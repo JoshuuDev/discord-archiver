@@ -14,6 +14,8 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json();
+  // SAFETY: messageId is validated below; every other field is optional and
+  // read defensively (?? / !== undefined / != null) throughout the handler.
   const {
     messageId,
     sectionId,
@@ -57,7 +59,7 @@ export async function POST(req: NextRequest) {
   });
 
   const nextHidden =
-    typeof hidden === "boolean" ? hidden : existing?.hidden ?? false;
+    hidden !== undefined ? hidden : existing?.hidden ?? false;
   const nextContent =
     content === undefined
       ? existing?.deletedAt
@@ -143,6 +145,8 @@ export async function DELETE(req: NextRequest) {
   }
 
   const body = await req.json();
+  // SAFETY: messageId is validated below; sectionId/baseSectionVersion are
+  // optional and read defensively (?? / != null) throughout the handler.
   const { messageId, sectionId, baseSectionVersion } = body as {
     messageId?: string;
     sectionId?: string | null;
