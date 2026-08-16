@@ -20,7 +20,9 @@
     "zod": "^3.24.1"
   },
   "devDependencies": {
+    "@oxlint/plugins": "^1.78.0",
     "@types/node": "^24",
+    "oxlint": "^1.78.0",
     "prisma": "^6.19.3",
     "tsx": "^4.23.12",
     "typescript": "^7.0.2"
