@@ -225,7 +225,6 @@ model ExtractionJob {
 enum AppRole {
   USER
   TRUSTED
-  DUNGEON_MASTER
   ADMINISTRATOR
 }
 
@@ -273,6 +272,19 @@ model RoleChangeLog {
 
   @@index([targetId, createdAt])
   @@index([createdAt])
+}
+
+/// Overlay: which capabilities a role may use. ADMINISTRATOR always has all.
+model RoleCapability {
+  id         String   @id @default(cuid())
+  role       AppRole
+  capability String
+  allowed    Boolean
+  updatedById String
+  updatedAt  DateTime @updatedAt
+
+  @@unique([role, capability])
+  @@index([role])
 }
 
 // ─── Overlay (Editor Mode; archive tables never written) ────────────────────

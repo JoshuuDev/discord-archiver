@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth";
+import { requireCapability } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { bumpSectionVersion, invalidateOverlayCache } from "@/lib/overlay";
 
@@ -8,7 +8,7 @@ import { bumpSectionVersion, invalidateOverlayCache } from "@/lib/overlay";
  * POST { messageId, sectionId, hidden?, content?, baseSectionVersion? }
  */
 export async function POST(req: NextRequest) {
-  const user = await requireAdmin();
+  const user = await requireCapability("message_content");
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -139,7 +139,7 @@ export async function POST(req: NextRequest) {
 
 /** DELETE — clear overlay for a message (unhide + restore content). */
 export async function DELETE(req: NextRequest) {
-  const user = await requireAdmin();
+  const user = await requireCapability("message_content");
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
