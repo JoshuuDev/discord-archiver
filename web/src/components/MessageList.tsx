@@ -37,7 +37,7 @@ import { z } from "zod";
 import { EmbedCard, type DiscordEmbed } from "./EmbedCard";
 import { LazyImage } from "./LazyImage";
 import { ImageInspect, type InspectImageInfo } from "./ImageInspect";
-import { getGifMediaFromEmbed, isGifProviderEmbed } from "@/lib/gifEmbeds";
+import { getGifMediaFromEmbed, isGifProviderEmbed, stripGifProviderUrls } from "@/lib/gifEmbeds";
 import { isVideoAttachment } from "@/lib/videoEmbed";
 import {
   MessageContextMenu,
@@ -60,6 +60,113 @@ interface Props {
   mode?: "read" | "edit";
   sectionVersion?: number;
   globalVersion?: number;
+}
+
+function flashMessageRow(el: HTMLElement) {
+  if (el.classList.contains("bg-[rgba(88,101,242,0.25)]")) return;
+  const reduce =
+    globalThis.window !== undefined &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  el.scrollIntoView({
+    behavior: reduce ? "auto" : "smooth",
+    block: "center",
+  });
+  el.classList.remove("msg-search-flash");
+  void el.offsetWidth;
+  el.classList.add("msg-search-flash");
+  const ms = reduce ? 400 : 800;
+  window.setTimeout(() => {
+    el.classList.remove("msg-search-flash");
+  }, ms);
+}
+
+function GifEmbedMedia({
+  embed,
+  createdAt,
+  onInspect,
+}: {
+  embed: DiscordEmbed;
+  createdAt: string;
+  onInspect: (info: InspectImageInfo) => void;
+}) {
+  const media = getGifMediaFromEmbed(embed);
+  const fallbackUrl = embed.url || media?.src || "";
+  const [dead, setDead] = useState(!media && Boolean(fallbackUrl));
+  const filename = `${(embed.provider?.name || "gif").toLowerCase()}.gif`;
+
+  if (dead || !media) {
+    if (!fallbackUrl) return null;
+    return (
+      <div className="bg-[#2b2d31] border border-[#1e1f22] rounded px-3 py-2 max-w-full">
+        <a
+          href={fallbackUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-[#00a8fc] break-all text-sm"
+        >
+          {fallbackUrl}
+        </a>
+        <div className="text-xs text-[var(--discord-muted)]">
+          Image possibly removed
+        </div>
+      </div>
+    );
+  }
+
+  if (media.kind === "video") {
+    return (
+      <video
+        src={media.src}
+        autoPlay
+        loop
+        muted
+        playsInline
+        width={media.width ?? undefined}
+        height={media.height ?? undefined}
+        className="rounded max-h-80 max-w-full sm:max-w-md object-contain bg-transparent cursor-zoom-in"
+        style={{ maxHeight: 320 }}
+        onError={() => setDead(true)}
+        onClick={() =>
+          onInspect({
+            src: media.src,
+            filename,
+            createdAt,
+            width: media.width,
+            height: media.height,
+            size: null,
+          })
+        }
+      />
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      className="p-0 border-0 bg-transparent cursor-zoom-in max-w-full"
+      onClick={() =>
+        onInspect({
+          src: media.src,
+          filename,
+          createdAt,
+          width: media.width,
+          height: media.height,
+          size: null,
+        })
+      }
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={media.src}
+        alt={embed.provider?.name || embed.title || "GIF"}
+        width={media.width ?? undefined}
+        height={media.height ?? undefined}
+        className="rounded max-h-80 max-w-full object-contain"
+        style={{ maxHeight: 320 }}
+        onError={() => setDead(true)}
+      />
+    </button>
+  );
 }
 
 function Content({
@@ -275,6 +382,7 @@ export function MessageList({
   const longPressTimer = useRef<number | null>(null);
   const skipScrollReset = useRef(false);
   const didRestoreScroll = useRef(false);
+  const flashedHashId = useRef<string | null>(null);
 
   const [settings, setSettings] = useState<UserSettings>(readLocalSettings);
   const [inspectImage, setInspectImage] = useState<InspectImageInfo | null>(null);
@@ -369,25 +477,66 @@ export function MessageList({
   // Reset restore flag when section id changes
   useEffect(() => {
     didRestoreScroll.current = false;
+    flashedHashId.current = null;
   }, [sectionId]);
 
-  // Deep-link hash #msg-id
+  // Deep-link hash #msg-id — scroll + flash. Retries after pages load, and
+  // fetches an around-window if the target is not in the first page.
   useEffect(() => {
     if (globalThis.window === undefined) return;
-    const hash = window.location.hash;
-    if (!hash.startsWith("#msg-")) return;
-    const id = hash.slice(5);
-    const t = window.setTimeout(() => {
-      const el = document.getElementById(`msg-${id}`);
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
-        el.classList.add("ring-1", "ring-[var(--discord-accent)]");
-        setTimeout(() => {
-          el.classList.remove("ring-1", "ring-[var(--discord-accent)]");
-        }, 1500);
+    let cancelled = false;
+    const flash = (el: HTMLElement, id: string) => {
+      if (flashedHashId.current === id) return;
+      flashedHashId.current = id;
+      flashMessageRow(el);
+    };
+    const tryHash = async (force = false) => {
+      const hash = window.location.hash;
+      if (!hash.startsWith("#msg-")) return;
+      const id = hash.slice(5);
+      if (force) flashedHashId.current = null;
+      const existing = document.getElementById(`msg-${id}`);
+      if (existing) {
+        flash(existing, id);
+        return;
       }
-    }, 100);
-    return () => window.clearTimeout(t);
+      try {
+        const res = await fetch(
+          withBasePath(
+            `/api/sections/${sectionId}/messages?around=${encodeURIComponent(id)}&limit=50`
+          )
+        );
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as {
+          messages: MessageDto[];
+          nextCursor: string | null;
+          hasMore: boolean;
+        };
+        if (cancelled || !data.messages?.some((m) => m.id === id)) return;
+        setMessages(data.messages);
+        setNextCursor(data.nextCursor);
+        setHasMore(data.hasMore);
+        requestAnimationFrame(() => {
+          if (cancelled) return;
+          const el = document.getElementById(`msg-${id}`);
+          if (el) flash(el, id);
+        });
+      } catch {
+        // leave the first page as-is
+      }
+    };
+    const t = window.setTimeout(() => {
+      void tryHash();
+    }, 80);
+    const onHash = () => {
+      void tryHash(true);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+      window.removeEventListener("hashchange", onHash);
+    };
   }, [messages.length, sectionId]);
 
   const reload = useCallback(() => {
@@ -465,13 +614,7 @@ export function MessageList({
 
   const scrollToMessage = useCallback((id: string) => {
     const el = document.getElementById(`msg-${id}`);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
-      el.classList.add("ring-1", "ring-[var(--discord-accent)]");
-      setTimeout(() => {
-        el.classList.remove("ring-1", "ring-[var(--discord-accent)]");
-      }, 1500);
-    }
+    if (el) flashMessageRow(el);
   }, []);
 
   const openMenu = useCallback(
@@ -771,7 +914,7 @@ export function MessageList({
           new Date(msg.createdAt).getTime() - new Date(prev.createdAt).getTime() >
             7 * 60 * 1000 ||
           Boolean(msg.replyToId) ||
-          Boolean(interactionInfo(msg.raw));
+          Boolean(msg.interaction ?? interactionInfo(msg.raw));
 
         const showChannelDivider =
           Boolean(msg.channelName) &&
@@ -792,7 +935,7 @@ export function MessageList({
         const snaps = messageSnapshots(msg.raw);
         const isForward =
           snaps.length > 0 || (msg.flags & MESSAGE_FLAG_HAS_SNAPSHOT) !== 0;
-        const interaction = interactionInfo(msg.raw);
+        const interaction = msg.interaction ?? interactionInfo(msg.raw);
         const isCommand =
           msg.type === MESSAGE_TYPE_CHAT_INPUT_COMMAND ||
           msg.type === MESSAGE_TYPE_CONTEXT_MENU_COMMAND ||
@@ -836,7 +979,7 @@ export function MessageList({
             data-section-id={sectionId}
             className={cn(
               "group relative flex gap-2.5 sm:gap-4 py-0.5 px-1.5 sm:px-2 -mx-1.5 sm:-mx-2 rounded hover:bg-[var(--discord-message-hover)] transition-shadow",
-              showHeader ? "mt-4" : "",
+              showHeader ? "mt-4 msg-group-start" : "",
               isSelected &&
                 "bg-[rgba(88,101,242,0.25)] ring-1 ring-[var(--discord-accent)]",
               msg.isHidden && isAdmin && "opacity-60 outline outline-1 outline-amber-500/40"
@@ -986,16 +1129,25 @@ export function MessageList({
                 </div>
               )}
 
-              {msg.content && <Content content={msg.content} mdOpts={mdOpts} />}
+              {msg.content && (
+                <Content
+                  content={
+                    embeds.some(isGifProviderEmbed)
+                      ? stripGifProviderUrls(msg.content)
+                      : msg.content
+                  }
+                  mdOpts={mdOpts}
+                />
+              )}
 
               {imageAtts.length > 0 && (
-                <div className="mt-1 flex flex-wrap gap-2">
+                <div className="mt-1 grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {imageAtts.map((att) => (
                     <button
                       key={att.id}
                       type="button"
                       data-track="attachment-open"
-                      className="inline-block max-w-full text-left p-0 border-0 bg-transparent cursor-zoom-in"
+                      className="block w-full min-w-0 text-left p-0 border-0 bg-transparent cursor-zoom-in"
                       onClick={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
@@ -1073,36 +1225,13 @@ export function MessageList({
                   {embeds.map((embed, i) => {
                     if (!isGifProviderEmbed(embed)) return null;
                     const media = getGifMediaFromEmbed(embed);
-                    if (!media) return null;
-                    if (skipImageUrls.has(media.src)) return null;
-                    if (media.kind === "video") {
-                      return (
-                        <video
-                          key={`gifv-${i}`}
-                          src={media.src}
-                          autoPlay
-                          loop
-                          muted
-                          playsInline
-                          width={media.width ?? undefined}
-                          height={media.height ?? undefined}
-                          className="rounded max-h-80 max-w-full sm:max-w-md object-contain bg-transparent"
-                          style={{
-                            maxHeight: 320,
-                            width: media.width && media.height ? undefined : "auto",
-                          }}
-                        />
-                      );
-                    }
+                    if (media && skipImageUrls.has(media.src)) return null;
                     return (
-                      <LazyImage
+                      <GifEmbedMedia
                         key={`gif-${i}`}
-                        src={media.src}
-                        alt={embed.provider?.name || embed.title || "GIF"}
-                        width={media.width}
-                        height={media.height}
-                        href={embed.url || media.src}
-                        maxHeight={320}
+                        embed={embed}
+                        createdAt={msg.createdAt}
+                        onInspect={setInspectImage}
                       />
                     );
                   })}

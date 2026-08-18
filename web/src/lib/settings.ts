@@ -8,6 +8,7 @@ export const SETTINGS_CHANGED_EVENT = "archiver:settings-changed";
 
 export type ThemeId = "default" | "light" | "oled";
 export type LayoutId = "default" | "compact" | "wide" | "journal";
+export type MessageTextSize = "small" | "default" | "large";
 export type PresetSortModeSetting = "alpha" | "most_used" | "recent";
 
 export interface UserSettings {
@@ -29,10 +30,12 @@ export interface UserSettings {
   /** Color theme */
   theme?: ThemeId;
   /**
-   * Archive UI layout. Non-default layouts are desktop-only;
-   * mobile viewports always use default.
+   * Archive UI layout. Compact works on phones; wide and journal
+   * stay desktop-only.
    */
   layout?: LayoutId;
+  /** Message body size only (not chrome). */
+  messageTextSize?: MessageTextSize;
   /** How to sort character presets in selectors */
   presetSort?: PresetSortModeSetting;
 }
@@ -46,6 +49,7 @@ export const DEFAULT_SETTINGS: UserSettings = {
   developerOptions: false,
   theme: "default",
   layout: "default",
+  messageTextSize: "default",
   presetSort: "alpha",
 };
 
@@ -70,8 +74,8 @@ export const LAYOUT_OPTIONS: {
   {
     id: "compact",
     label: "Compact",
-    description: "Denser messages, tighter gaps, narrower avatars.",
-    desktopOnly: true,
+    description: "Denser messages, tighter gaps, narrower avatars. Works on phones.",
+    desktopOnly: false,
   },
   {
     id: "wide",
@@ -87,6 +91,24 @@ export const LAYOUT_OPTIONS: {
   },
 ];
 
+export const MESSAGE_TEXT_SIZE_OPTIONS = [
+  {
+    id: "small" as const,
+    label: "Small",
+    description: "13px. Packs more of the scene on screen.",
+  },
+  {
+    id: "default" as const,
+    label: "Default",
+    description: "15px. Matches Discord.",
+  },
+  {
+    id: "large" as const,
+    label: "Large",
+    description: "18px. Easier on long sessions.",
+  },
+] as const;
+
 const userSettingsSchema = z
   .object({
     compactTimestamps: z.boolean().optional(),
@@ -97,6 +119,7 @@ const userSettingsSchema = z
     developerOptions: z.boolean().optional(),
     theme: z.enum(["default", "light", "oled"]).optional(),
     layout: z.enum(["default", "compact", "wide", "journal"]).optional(),
+    messageTextSize: z.enum(["small", "default", "large"]).optional(),
     presetSort: z.enum(["alpha", "most_used", "recent"]).optional(),
   })
   .passthrough();

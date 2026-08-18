@@ -8,6 +8,7 @@ import { COPY } from "@/lib/copy";
 import { OPERATOR_NAME } from "@/lib/legal";
 import {
   LAYOUT_OPTIONS,
+  MESSAGE_TEXT_SIZE_OPTIONS,
   THEME_OPTIONS,
   mergeSettings,
   parseSettings,
@@ -361,8 +362,7 @@ export function SettingsModal({ open, onClose }: Props) {
                     Archive layout
                   </h3>
                   <p className="text-xs text-[var(--discord-muted)] mb-2">
-                    Alternate layouts are desktop-only and blocked on mobile
-                    viewports (phones keep the default Discord-like layout).
+                    Wide and Journal stay desktop-only. Compact works on phones.
                   </p>
                   <div className="space-y-2">
                     {LAYOUT_OPTIONS.map((l) => {
@@ -410,6 +410,43 @@ export function SettingsModal({ open, onClose }: Props) {
                             </span>
                           </span>
                         </label>
+                      );
+                    })}
+                  </div>
+                </div>
+
+                <div>
+                  <h3 className="text-sm font-semibold text-heading mb-2">
+                    Message text size
+                  </h3>
+                  <p className="text-xs text-[var(--discord-muted)] mb-2">
+                    Scales message body only. Author names and chrome stay put.
+                  </p>
+                  <div className="grid grid-cols-3 gap-1 rounded-lg bg-[var(--discord-channel)] p-1">
+                    {MESSAGE_TEXT_SIZE_OPTIONS.map((opt) => {
+                      const on =
+                        (settings.messageTextSize || "default") === opt.id;
+                      return (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          disabled={saving}
+                          title={opt.description}
+                          onClick={() =>
+                            void save({
+                              ...settings,
+                              messageTextSize: opt.id,
+                            })
+                          }
+                          className={cn(
+                            "rounded-md px-2 py-2 text-sm min-h-11 md:min-h-0 chrome-focus",
+                            on
+                              ? "bg-[var(--discord-accent)] text-white"
+                              : "text-[var(--discord-text)] hover:bg-[var(--discord-hover)]"
+                          )}
+                        >
+                          {opt.label}
+                        </button>
                       );
                     })}
                   </div>
