@@ -70,7 +70,7 @@ export default async function AdminPage() {
           <h1 className="text-xl font-bold text-white mb-2">Access denied</h1>
           <p className="text-[var(--discord-muted)] mb-4">
             Your role ({role || "none"}) cannot access the Admin Panel.
-            Dungeon Master or Administrator is required.
+            Administrator is required.
           </p>
           <Link
             href="/"
@@ -146,6 +146,11 @@ export default async function AdminPage() {
             title="Analytics"
             description="Traffic, referrers, and search analytics from first-party logs."
             href="/admin/analytics"
+          />
+          <ToolCard
+            title="Permissions"
+            description="Choose what each existing role can do. Administrator always keeps everything."
+            href="/admin/permissions"
           />
         </div>
 

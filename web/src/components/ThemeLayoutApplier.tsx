@@ -5,6 +5,7 @@ import {
   SETTINGS_CHANGED_EVENT,
   readLocalSettings,
   type LayoutId,
+  type MessageTextSize,
   type ThemeId,
   type UserSettings,
 } from "@/lib/settings";
@@ -12,19 +13,27 @@ import {
 const MD_QUERY = "(min-width: 768px)";
 
 function applyTheme(theme: ThemeId) {
-  const root = document.documentElement;
-  root.setAttribute("data-theme", theme);
+  document.documentElement.setAttribute("data-theme", theme);
 }
 
 function applyLayout(layout: LayoutId, isDesktop: boolean) {
-  const root = document.documentElement;
-  // Non-default layouts are desktop-only
   const effective =
-    !isDesktop && layout !== "default" ? "default" : layout || "default";
-  root.setAttribute("data-layout", effective);
+    !isDesktop && layout !== "default" && layout !== "compact"
+      ? "default"
+      : layout || "default";
+  document.documentElement.setAttribute("data-layout", effective);
 }
 
-/** Applies theme + layout CSS vars/attributes from user settings. */
+function applyTextSize(size: MessageTextSize | undefined) {
+  const next = size || "default";
+  if (next === "default") {
+    document.documentElement.removeAttribute("data-text-size");
+  } else {
+    document.documentElement.setAttribute("data-text-size", next);
+  }
+}
+
+/** Applies theme + layout + message text size from user settings. */
 export function ThemeLayoutApplier() {
   const [isDesktop, setIsDesktop] = useState(true);
 
@@ -40,6 +49,7 @@ export function ThemeLayoutApplier() {
     const apply = (s: UserSettings) => {
       applyTheme(s.theme || "default");
       applyLayout(s.layout || "default", isDesktop);
+      applyTextSize(s.messageTextSize);
     };
     apply(readLocalSettings());
     const onSettings = (e: Event) => {

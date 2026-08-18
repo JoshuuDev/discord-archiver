@@ -11,6 +11,12 @@ import {
   isEnvAdmin,
   type SessionRole,
 } from "@/lib/roles";
+import {
+  loadCapabilityMatrix,
+  roleAllows,
+  roleHasAdminPanel,
+  type CapabilityId,
+} from "@/lib/capabilities";
 
 export type { SessionRole };
 
@@ -286,22 +292,41 @@ export async function requireRole(minRole: AppRole) {
   return { ...user, role };
 }
 
-/** Admin panel: Dungeon Master or higher. */
+/** Admin panel: Administrator, or a role granted any admin-tool capability. */
 export async function requireAdmin() {
-  const user = await requireRole("DUNGEON_MASTER");
-  if (user) return user;
-
-  // Local connections (loopback only — see isLocalRequest) get an automatic
-  // Local Admin session for testing, once per browser. External requests can
-  // never present a loopback real client address, so they never reach here.
-  // Note: redirect() auto-prefixes the Next.js basePath (/archive).
+  const user = await getSessionUser();
+  if (!user) {
+    if ((await isLocalRequest()) && !(await isLocalAdminGranted())) {
+      redirect("/api/admin/local-login");
+    }
+    return null;
+  }
+  const role = await resolveLiveRole(user.discordId, user.role);
+  if (!role) return null;
+  if (role === "ADMINISTRATOR") return { ...user, role };
+  const matrix = await loadCapabilityMatrix(role);
+  if (roleHasAdminPanel(role, matrix)) return { ...user, role };
   if ((await isLocalRequest()) && !(await isLocalAdminGranted())) {
     redirect("/api/admin/local-login");
   }
   return null;
 }
 
-/** Editor Mode: Trusted or higher. */
+/** Gate a specific admin/editor capability. ADMINISTRATOR always passes. */
+export async function requireCapability(capability: CapabilityId) {
+  const user = await getSessionUser();
+  if (!user) {
+    if (capability !== "editor" && (await isLocalRequest()) && !(await isLocalAdminGranted())) {
+      redirect("/api/admin/local-login");
+    }
+    return null;
+  }
+  const role = await resolveLiveRole(user.discordId, user.role);
+  if (!role || !(await roleAllows(role, capability))) return null;
+  return { ...user, role };
+}
+
+/** Editor Mode: editor capability (Trusted by default). */
 export async function requireEditor() {
-  return requireRole("TRUSTED");
+  return requireCapability("editor");
 }

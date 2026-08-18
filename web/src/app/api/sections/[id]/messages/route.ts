@@ -15,6 +15,7 @@ export async function GET(
   const { id: sectionId } = await context.params;
   const url = new URL(request.url);
   const cursor = url.searchParams.get("cursor");
+  const around = url.searchParams.get("around");
   const limitRaw = Number(url.searchParams.get("limit") || MESSAGE_PAGE_SIZE);
   const limit = Math.min(Math.max(1, Number.isFinite(limitRaw) ? limitRaw : MESSAGE_PAGE_SIZE), 100);
 
@@ -46,6 +47,19 @@ export async function GET(
   const messageWhere: Prisma.MessageWhereInput = { sectionId };
   if (hiddenIds.length) {
     messageWhere.id = { notIn: hiddenIds };
+  }
+
+  if (around && !cursor) {
+    const target = await prisma.message.findFirst({
+      where: { id: around, sectionId },
+      select: { id: true, createdAt: true },
+    });
+    if (target) {
+      messageWhere.OR = [
+        { createdAt: { gt: target.createdAt } },
+        { createdAt: target.createdAt, id: { gte: target.id } },
+      ];
+    }
   }
 
   const baseArgs = {

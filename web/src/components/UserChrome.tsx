@@ -85,6 +85,7 @@ export function UserChrome({ className, sectionId, compact }: Props) {
   return (
     <>
       <div
+        id="account"
         className={cn(
           "flex items-center gap-1.5 sm:gap-2 flex-shrink-0 justify-end",
           className

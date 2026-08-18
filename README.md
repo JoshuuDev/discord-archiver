@@ -38,9 +38,9 @@ Public web reader for archived Discord messages + admin tools for extraction, TO
 - **Guest** – public archive; Settings (localStorage only); Sign in with Discord.
 - **User** – signed-in; Settings sync to DB + localStorage.
 - **Trusted** – Editor Mode: Edit Character, Separate Character, Recent Edits (overlay DB; archive tables untouched). Character presets (admin-curated) can fill name + profile picture.
-- **Dungeon Master / Administrator** – Admin Panel (TOC, combine, jobs, members/roles, character presets). `ADMIN_USER_IDS` bootstraps Administrator on sign-in.
+- **Administrator** – Admin Panel (TOC, combine, jobs, members/roles, character presets). `ADMIN_USER_IDS` bootstraps Administrator on sign-in.
 
-### Admin Tools (role ≥ Dungeon Master)
+### Admin Tools (Administrator only)
 1. **Members & roles** – signed-in users, role assignment, presets for never-signed-in Discord IDs.
 2. **TOC → Sections** – paste TOC text. Parser extracts session titles + message links (supports multi-guild links).
 3. **Section Editor** – rename, reorder, delete sections; **Refresh assignments** after `/extract` so new messages fall into existing ranges without recreating sections.
@@ -265,7 +265,7 @@ Open http://127.0.0.1:3000/archive. Notes:
 
 - Reader is public by design; `/files/*` objects use public-read MinIO buckets (same as before, now proxied).
 - Only Caddy should be internet-facing for HTTP(S). Keep Postgres, Redis, MinIO API, and Next.js off public ports.
-- Web `/archive/admin` requires Dungeon Master or Administrator (env `ADMIN_USER_IDS` forces Administrator on sign-in).
+- Web `/archive/admin` requires Administrator (env `ADMIN_USER_IDS` forces Administrator on sign-in).
 - Editor Mode requires Trusted or higher. Overlay edits never mutate archive message rows.
 - `/extract` is allowed for guild Server Administrators **or** `ADMIN_USER_IDS` / `ADMIN_ROLE_IDS` (enforced by the bot, not Discord defaults).
 - Bot should only be invited to the specific servers you control.

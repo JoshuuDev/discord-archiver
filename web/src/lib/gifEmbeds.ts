@@ -21,7 +21,6 @@ function urlsFromEmbed(embed: DiscordEmbed): string[] {
 export function isGifProviderEmbed(embed: DiscordEmbed): boolean {
   const type = embed.type?.toLowerCase();
   if (type === "gifv" || type === "image") {
-    // gifv/image from known hosts, or with a GIF provider name
     const name = (embed.provider?.name || "").toLowerCase();
     if (GIF_PROVIDER_NAMES.some((p) => name.includes(p))) return true;
     if (urlsFromEmbed(embed).some((u) => GIF_HOST_RE.test(safeHost(u)))) return true;
@@ -47,6 +46,18 @@ export interface GifMedia {
   height: number | null;
   /** mp4/webm gifv → use <video>; otherwise <img> */
   kind: "image" | "video";
+}
+
+/** Hide raw Tenor / Giphy / Klipy URLs when the GIF itself is shown. */
+export function stripGifProviderUrls(content: string): string {
+  return content
+    .replace(
+      /https?:\/\/[^\s<>]*?(?:tenor\.com|giphy\.com|gph\.is|klipy\.com|clipy\.com)[^\s<>]*/gi,
+      ""
+    )
+    .replace(/[ \t]{2,}/g, " ")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
 }
 
 /**
@@ -75,7 +86,6 @@ export function getGifMediaFromEmbed(embed: DiscordEmbed): GifMedia | null {
         kind: "image",
       };
     }
-    // Discord gifv is often MP4 — play like an animated GIF
     return {
       src: video.url,
       width: video.width ?? null,

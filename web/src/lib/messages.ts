@@ -8,6 +8,10 @@ import {
   findSplitForMessage,
   loadOverlayForSection,
 } from "@/lib/overlay";
+import {
+  parseInteraction,
+  resolveInteractionDisplayName,
+} from "@/lib/interaction";
 
 export interface MessageAttachmentDto {
   id: string;
@@ -67,6 +71,8 @@ export interface MessageDto {
   isHidden?: boolean;
   /** Admin overlay: content was overridden */
   hasContentOverride?: boolean;
+  /** Slash-command usage line, with character/display name resolved. */
+  interaction?: { userName: string; command: string } | null;
 }
 
 // Raw Discord mention payloads. Legacy extracts stored bare snowflake strings;
@@ -601,14 +607,45 @@ export async function mapMessagesToDto(
     for (const id of ids.roleIds) roleIdSet.add(id);
   };
 
+  // Content overrides must be ingested before mention/emoji maps so edited
+  // text gets the same markdown resolution as archive content.
+  const contentOvMap = new Map<
+    string,
+    { hidden: boolean; content: string | null }
+  >();
+  const overrideIds = [
+    ...messages.map((m) => m.id),
+    ...parents.map((p) => p.id),
+  ];
+  if (overrideIds.length) {
+    try {
+      const ovs = await prisma.messageContentOverride.findMany({
+        where: {
+          messageId: { in: overrideIds },
+          deletedAt: null,
+        },
+      });
+      for (const o of ovs) {
+        contentOvMap.set(o.messageId, {
+          hidden: o.hidden,
+          content: o.content,
+        });
+      }
+    } catch {
+      // table may not exist mid-migration
+    }
+  }
+
   for (const m of messages) {
     const raw = parsedRaw.get(m.id) ?? EMPTY_RAW;
-    ingestText(m.content);
+    const ovContent = contentOvMap.get(m.id)?.content;
+    ingestText(ovContent != null ? ovContent : m.content);
     for (const t of textsFromRaw(raw)) ingestText(t);
     rawMentionsList.push(getRawMentions(raw));
   }
   for (const p of parents) {
-    ingestText(p.content || "");
+    const ovContent = contentOvMap.get(p.id)?.content;
+    ingestText(ovContent != null ? ovContent : p.content || "");
   }
 
   // Overrides for authors, reply authors, and anyone mentioned in content
@@ -655,10 +692,12 @@ export async function mapMessagesToDto(
     rawMentionsList,
   });
 
-  // Reply previews with author overrides
+  // Reply previews with author overrides (and content overrides so edited
+  // reply parents show the same text the reader would).
   const fullReplyMap = new Map<string, ReplyPreviewDto>();
   for (const p of parents) {
     const ov = fullOverrides.get(p.authorId);
+    const ovContent = contentOvMap.get(p.id)?.content;
     fullReplyMap.set(p.id, {
       id: p.id,
       authorName: ov?.nickname || p.authorDisplayName || p.authorUsername,
@@ -667,11 +706,13 @@ export async function mapMessagesToDto(
         avatarCacheMap.get(p.authorId) ||
         p.authorAvatarUrl ||
         null,
-      content: p.content || "",
+      content: ovContent != null ? ovContent : p.content || "",
     });
   }
 
-  const emojiUrls = await resolveEmojiUrls(messages.map((m) => m.content));
+  const emojiUrls = await resolveEmojiUrls(
+    messages.map((m) => contentOvMap.get(m.id)?.content ?? m.content)
+  );
 
   // Also collect emoji from embed descriptions in raw
   const extraContents: string[] = [];
@@ -692,28 +733,6 @@ export async function mapMessagesToDto(
     overlayVersion = overlay.sectionVersion;
   } catch {
     // ignore
-  }
-
-  // Message content overrides (admin hide/edit)
-  const contentOvMap = new Map<
-    string,
-    { hidden: boolean; content: string | null }
-  >();
-  try {
-    const ovs = await prisma.messageContentOverride.findMany({
-      where: {
-        messageId: { in: messages.map((m) => m.id) },
-        deletedAt: null,
-      },
-    });
-    for (const o of ovs) {
-      contentOvMap.set(o.messageId, {
-        hidden: o.hidden,
-        content: o.content,
-      });
-    }
-  } catch {
-    // table may not exist mid-migration
   }
 
   // Channel metadata when not already joined
@@ -746,6 +765,45 @@ export async function mapMessagesToDto(
     }
   }
 
+  const interactionByMessage = new Map<
+    string,
+    NonNullable<ReturnType<typeof parseInteraction>>
+  >();
+  const historyPairs: { userId: string; at: Date }[] = [];
+  for (const m of messages) {
+    const parsed = parseInteraction(parsedRaw.get(m.id) ?? m.raw);
+    if (!parsed) continue;
+    interactionByMessage.set(m.id, parsed);
+    if (parsed.userId) historyPairs.push({ userId: parsed.userId, at: m.createdAt });
+  }
+
+  const historyNameByKey = new Map<string, string | null>();
+  await Promise.all(
+    historyPairs.map(async (p) => {
+      const key = `${p.userId}@${p.at.toISOString()}`;
+      if (historyNameByKey.has(key)) return;
+      const onPage = messages
+        .filter((row) => row.authorId === p.userId && row.createdAt <= p.at)
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+      if (onPage) {
+        historyNameByKey.set(
+          key,
+          onPage.authorDisplayName || onPage.authorUsername
+        );
+        return;
+      }
+      const row = await prisma.message.findFirst({
+        where: { authorId: p.userId, createdAt: { lte: p.at } },
+        orderBy: { createdAt: "desc" },
+        select: { authorDisplayName: true, authorUsername: true },
+      });
+      historyNameByKey.set(
+        key,
+        row?.authorDisplayName || row?.authorUsername || null
+      );
+    })
+  );
+
   return messages.map((m) => {
     const ov = fullOverrides.get(m.authorId);
     const split = findSplitForMessage(splits, m.authorId, m.id);
@@ -774,8 +832,28 @@ export async function mapMessagesToDto(
       splitId = split.id;
     }
 
-    // Interaction display names: prefer override nick for the interacting user
-    // (handled in MessageList via mentionNames / authorName)
+    const parsedIx = interactionByMessage.get(m.id);
+    let interaction: { userName: string; command: string } | null = null;
+    if (parsedIx) {
+      const charSplit = parsedIx.userId
+        ? findSplitForMessage(splits, parsedIx.userId, m.id)
+        : null;
+      const charOv = parsedIx.userId
+        ? fullOverrides.get(parsedIx.userId)
+        : undefined;
+      const histKey = parsedIx.userId
+        ? `${parsedIx.userId}@${m.createdAt.toISOString()}`
+        : "";
+      interaction = {
+        userName: resolveInteractionDisplayName({
+          characterName: charSplit?.nickname || charOv?.nickname,
+          historyDisplayName: historyNameByKey.get(histKey) ?? null,
+          globalName: parsedIx.globalName,
+          username: parsedIx.username,
+        }),
+        command: parsedIx.command,
+      };
+    }
 
     const attachments = dedupeAttachments(
       m.attachments.map((a) => ({
@@ -822,6 +900,7 @@ export async function mapMessagesToDto(
       guildId: chan?.guildId ?? null,
       isHidden: contentOv?.hidden ?? false,
       hasContentOverride: contentOv?.content != null,
+      interaction,
     };
   });
 }

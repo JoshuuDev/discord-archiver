@@ -265,7 +265,19 @@ export function ReaderShell({
       setMobileNavOpen={setMobileNavOpen}
     >
       <div className="flex h-screen h-dvh overflow-hidden">
-        {/* Skip link — first tab stop for keyboard users */}
+        {/* Skip links — first tab stops for keyboard users */}
+        <a
+          href="#account"
+          className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:top-2 focus:left-2 focus:px-3 focus:py-2 focus:rounded-md focus:bg-white focus:text-black focus:shadow-lg"
+        >
+          Skip to sign in
+        </a>
+        <a
+          href={`#${MOBILE_NAV_ID}`}
+          className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:top-2 focus:left-2 focus:px-3 focus:py-2 focus:rounded-md focus:bg-white focus:text-black focus:shadow-lg"
+        >
+          Skip to sections
+        </a>
         <a
           href="#reader"
           className="sr-only focus:not-sr-only focus:absolute focus:z-50 focus:top-2 focus:left-2 focus:px-3 focus:py-2 focus:rounded-md focus:bg-white focus:text-black focus:shadow-lg"
