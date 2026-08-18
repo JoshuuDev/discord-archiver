@@ -213,7 +213,9 @@ export function SeparateCharacterFlow({
         startMessageId,
         endMessageId,
         nickname: nickname.trim(),
-        ...(avatarKey !== undefined ? { avatarKey } : {}),
+        // avatarKey: undefined is dropped by JSON.stringify (absent field →
+        // API keeps existing), matching the previous conditional spread.
+        avatarKey,
         characterPresetId: selectedPresetId,
         baseSectionVersion: sectionVersion,
       };

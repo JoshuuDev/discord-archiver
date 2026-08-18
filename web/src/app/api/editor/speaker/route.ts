@@ -61,6 +61,8 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json();
+  // SAFETY: required fields (discordUserId / id) are validated right after;
+  // optional fields are read defensively (?? null / !== undefined) below.
   const {
     discordUserId,
     sectionId,
@@ -205,6 +207,8 @@ export async function DELETE(req: NextRequest) {
   }
 
   const body = await req.json();
+  // SAFETY: `id` is validated right after; the version fields are optional
+  // and read defensively in the concurrency checks below.
   const { id, baseSectionVersion, baseGlobalVersion } = body as {
     id: string;
     baseSectionVersion?: number | null;

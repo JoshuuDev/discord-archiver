@@ -1,7 +1,19 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
+import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getMinioUrl } from "@/lib/utils";
+
+/** Fields accepted on the user-override create/update body. */
+const userOverrideBodySchema = z
+  .object({
+    discordUserId: z.string().optional(),
+    sectionId: z.string().nullable().optional(),
+    nickname: z.string().nullable().optional(),
+    clearAvatar: z.boolean().optional(),
+  })
+  .catch({});
 
 /** GET ?userId=...  → current overrides + sample message author info */
 export async function GET(req: NextRequest) {
@@ -74,13 +86,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
-  const { discordUserId, sectionId, nickname, clearAvatar } = body as {
-    discordUserId: string;
-    sectionId?: string | null;
-    nickname?: string | null;
-    clearAvatar?: boolean;
-  };
+  const body = userOverrideBodySchema.parse(await req.json());
+  const { discordUserId, sectionId, nickname, clearAvatar } = body;
 
   if (!discordUserId) {
     return NextResponse.json({ error: "discordUserId required" }, { status: 400 });
@@ -93,7 +100,11 @@ export async function POST(req: NextRequest) {
     where: {
       discordUserId_sectionId: {
         discordUserId,
-        sectionId: sid as any, // Prisma unique with nullable is a bit awkward
+        // SAFETY: a null sectionId (global override) intentionally matches
+        // nothing under Postgres NULL semantics — the findFirst fallback below
+        // handles the null-section case. The cast only satisfies Prisma's
+        // non-nullable unique-input typing.
+        sectionId: sid as string,
       },
     },
   });
@@ -102,12 +113,15 @@ export async function POST(req: NextRequest) {
   // Safer approach: find manually then upsert-ish.
   let record;
   if (existing) {
+    const updateData: Prisma.UserOverrideUpdateInput = {
+      nickname: nickname === undefined ? existing.nickname : nickname || null,
+    };
+    if (clearAvatar) {
+      updateData.avatarKey = null;
+    }
     record = await prisma.userOverride.update({
       where: { id: existing.id },
-      data: {
-        nickname: nickname === undefined ? existing.nickname : nickname || null,
-        ...(clearAvatar ? { avatarKey: null } : {}),
-      },
+      data: updateData,
     });
   } else {
     // Try find any matching (including null section)
@@ -118,12 +132,15 @@ export async function POST(req: NextRequest) {
       },
     });
     if (found) {
+      const updateData: Prisma.UserOverrideUpdateInput = {
+        nickname: nickname === undefined ? found.nickname : nickname || null,
+      };
+      if (clearAvatar) {
+        updateData.avatarKey = null;
+      }
       record = await prisma.userOverride.update({
         where: { id: found.id },
-        data: {
-          nickname: nickname === undefined ? found.nickname : nickname || null,
-          ...(clearAvatar ? { avatarKey: null } : {}),
-        },
+        data: updateData,
       });
     } else {
       record = await prisma.userOverride.create({

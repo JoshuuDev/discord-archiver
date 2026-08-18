@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
+import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import {
@@ -10,6 +12,18 @@ import {
 } from "@/lib/characterPresets";
 import { sortPresets, type PresetSortMode } from "@/lib/presetSort";
 
+/** Fields accepted on character-preset create/update/delete bodies. */
+const presetBodySchema = z
+  .object({
+    id: z.string().optional(),
+    name: z.string().optional(),
+    note: z.string().nullable().optional(),
+    avatarKey: z.string().nullable().optional(),
+    pinned: z.boolean().optional(),
+    revertLinked: z.boolean().optional(),
+  })
+  .catch({});
+
 /** GET — list active global character presets (optional ?q= &sort=) */
 export async function GET(req: NextRequest) {
   const user = await requireAdmin();
@@ -18,20 +32,22 @@ export async function GET(req: NextRequest) {
   }
 
   const q = req.nextUrl.searchParams.get("q")?.trim() || "";
-  const sortParam = (req.nextUrl.searchParams.get("sort") || "alpha") as PresetSortMode;
+  const sortParam = req.nextUrl.searchParams.get("sort") || "alpha";
   const sort: PresetSortMode =
     sortParam === "most_used" || sortParam === "recent" || sortParam === "alpha"
       ? sortParam
       : "alpha";
 
+  const presetWhere: Prisma.CharacterPresetWhereInput = {
+    deletedAt: null,
+    ownerId: null,
+  };
+  if (q) {
+    presetWhere.name = { contains: q, mode: "insensitive" };
+  }
+
   const presets = await prisma.characterPreset.findMany({
-    where: {
-      deletedAt: null,
-      ownerId: null,
-      ...(q
-        ? { name: { contains: q, mode: "insensitive" as const } }
-        : {}),
-    },
+    where: presetWhere,
   });
 
   const usage = await usageCountsForPresets(presets.map((p) => p.id));
@@ -73,12 +89,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
-  const { name, note, avatarKey } = body as {
-    name?: string;
-    note?: string | null;
-    avatarKey?: string | null;
-  };
+  const body = presetBodySchema.parse(await req.json());
+  const { name, note, avatarKey } = body;
 
   if (!name?.trim()) {
     return NextResponse.json({ error: "name required" }, { status: 400 });
@@ -105,14 +117,8 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
-  const { id, name, note, avatarKey, pinned } = body as {
-    id?: string;
-    name?: string;
-    note?: string | null;
-    avatarKey?: string | null;
-    pinned?: boolean;
-  };
+  const body = presetBodySchema.parse(await req.json());
+  const { id, name, note, avatarKey, pinned } = body;
 
   if (!id) {
     return NextResponse.json({ error: "id required" }, { status: 400 });
@@ -136,15 +142,19 @@ export async function PATCH(req: NextRequest) {
   const identityChanged =
     nextName !== existing.name || nextAvatarKey !== existing.avatarKey;
 
+  const updateData: Prisma.CharacterPresetUpdateInput = {
+    name: nextName,
+    note: nextNote,
+    avatarKey: nextAvatarKey,
+    updatedById: user.discordId,
+  };
+  if (pinned !== undefined) {
+    updateData.pinned = pinned;
+  }
+
   const record = await prisma.characterPreset.update({
     where: { id },
-    data: {
-      name: nextName,
-      note: nextNote,
-      avatarKey: nextAvatarKey,
-      ...(typeof pinned === "boolean" ? { pinned } : {}),
-      updatedById: user.discordId,
-    },
+    data: updateData,
   });
 
   let cascade = { speakerCount: 0, splitCount: 0 };
@@ -180,11 +190,8 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
-  const { id, revertLinked } = body as {
-    id?: string;
-    revertLinked?: boolean;
-  };
+  const body = presetBodySchema.parse(await req.json());
+  const { id, revertLinked } = body;
 
   if (!id) {
     return NextResponse.json({ error: "id required" }, { status: 400 });

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { requireEditor } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import {
@@ -6,6 +7,17 @@ import {
   bumpSectionVersion,
   invalidateOverlayCache,
 } from "@/lib/overlay";
+
+/** Shape of the payloadBefore/payloadAfter JSON snapshots written by edit events. */
+const editPayloadSchema = z
+  .object({
+    nickname: z.string().nullable().optional(),
+    avatarKey: z.string().nullable().optional(),
+    characterPresetId: z.string().nullable().optional(),
+    startMessageId: z.string().optional(),
+    endMessageId: z.string().optional(),
+  })
+  .catch({});
 
 /**
  * Revert an edit event by applying the inverse of payloadBefore/After.
@@ -18,7 +30,7 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json();
-  const editEventId = body.editEventId as string | undefined;
+  const editEventId = z.string().optional().safeParse(body.editEventId).data;
   if (!editEventId) {
     return NextResponse.json({ error: "editEventId required" }, { status: 400 });
   }
@@ -28,8 +40,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  const before = event.payloadBefore as Record<string, unknown> | null;
-  const after = event.payloadAfter as Record<string, unknown> | null;
+  // Parse the stored JSON snapshots at the boundary: null stays null (a create
+  // event has no before-state), malformed values degrade to an empty payload
+  // rather than crashing the revert.
+  const before = z.union([z.null(), editPayloadSchema]).parse(event.payloadBefore);
+  const after = z.union([z.null(), editPayloadSchema]).parse(event.payloadAfter);
 
   if (event.sectionId) {
     const bump = await bumpSectionVersion(event.sectionId, null);
@@ -66,12 +81,11 @@ export async function POST(req: NextRequest) {
         await prisma.speakerOverride.update({
           where: { id: entity.id },
           data: {
-            nickname: (before.nickname as string | null) ?? null,
-            avatarKey: (before.avatarKey as string | null) ?? null,
+            nickname: before.nickname ?? null,
+            avatarKey: before.avatarKey ?? null,
             characterPresetId:
-              (before.characterPresetId as string | null | undefined) !==
-              undefined
-                ? ((before.characterPresetId as string | null) ?? null)
+              before.characterPresetId !== undefined
+                ? before.characterPresetId ?? null
                 : entity.characterPresetId,
             deletedAt: null,
             version: { increment: 1 },
@@ -83,12 +97,11 @@ export async function POST(req: NextRequest) {
       await prisma.speakerOverride.update({
         where: { id: entity.id },
         data: {
-          nickname: (before.nickname as string | null) ?? null,
-          avatarKey: (before.avatarKey as string | null) ?? null,
+          nickname: before.nickname ?? null,
+          avatarKey: before.avatarKey ?? null,
           characterPresetId:
-            (before.characterPresetId as string | null | undefined) !==
-            undefined
-              ? ((before.characterPresetId as string | null) ?? null)
+            before.characterPresetId !== undefined
+              ? before.characterPresetId ?? null
               : entity.characterPresetId,
           deletedAt: null,
           version: { increment: 1 },
@@ -117,16 +130,14 @@ export async function POST(req: NextRequest) {
       await prisma.characterSplit.update({
         where: { id: entity.id },
         data: {
-          nickname: (before.nickname as string) || entity.nickname,
-          avatarKey: (before.avatarKey as string | null) ?? null,
+          nickname: before.nickname || entity.nickname,
+          avatarKey: before.avatarKey ?? null,
           characterPresetId:
-            (before.characterPresetId as string | null | undefined) !==
-            undefined
-              ? ((before.characterPresetId as string | null) ?? null)
+            before.characterPresetId !== undefined
+              ? before.characterPresetId ?? null
               : entity.characterPresetId,
-          startMessageId:
-            (before.startMessageId as string) || entity.startMessageId,
-          endMessageId: (before.endMessageId as string) || entity.endMessageId,
+          startMessageId: before.startMessageId || entity.startMessageId,
+          endMessageId: before.endMessageId || entity.endMessageId,
           deletedAt: null,
           version: { increment: 1 },
           updatedById: user.discordId,
@@ -136,16 +147,14 @@ export async function POST(req: NextRequest) {
       await prisma.characterSplit.update({
         where: { id: entity.id },
         data: {
-          nickname: (before.nickname as string) || entity.nickname,
-          avatarKey: (before.avatarKey as string | null) ?? null,
+          nickname: before.nickname || entity.nickname,
+          avatarKey: before.avatarKey ?? null,
           characterPresetId:
-            (before.characterPresetId as string | null | undefined) !==
-            undefined
-              ? ((before.characterPresetId as string | null) ?? null)
+            before.characterPresetId !== undefined
+              ? before.characterPresetId ?? null
               : entity.characterPresetId,
-          startMessageId:
-            (before.startMessageId as string) || entity.startMessageId,
-          endMessageId: (before.endMessageId as string) || entity.endMessageId,
+          startMessageId: before.startMessageId || entity.startMessageId,
+          endMessageId: before.endMessageId || entity.endMessageId,
           deletedAt: null,
           version: { increment: 1 },
           updatedById: user.discordId,
@@ -167,8 +176,8 @@ export async function POST(req: NextRequest) {
       entityId: event.entityId,
       authorId: user.discordId,
       summary: `Reverted: ${event.summary}`,
-      payloadBefore: (after as object) ?? undefined,
-      payloadAfter: (before as object) ?? { revertedFrom: event.id },
+      payloadBefore: after ?? undefined,
+      payloadAfter: before ?? { revertedFrom: event.id },
     },
   });
 

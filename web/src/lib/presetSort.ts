@@ -20,8 +20,8 @@ export type SortablePreset = {
 
 function toMs(v: number | Date | null | undefined): number {
   if (v == null) return 0;
-  if (typeof v === "number") return v;
-  return v.getTime();
+  if (v instanceof Date) return v.getTime();
+  return v;
 }
 
 /**

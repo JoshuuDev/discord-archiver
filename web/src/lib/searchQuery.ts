@@ -138,7 +138,11 @@ export function parseSearchQuery(input: string): ParsedSearchQuery {
           break;
         case "has": {
           const h = val.toLowerCase();
-          if (HAS_VALUES.has(h)) result.has.push(h as HasFilter);
+          if (HAS_VALUES.has(h)) {
+            // SAFETY: HAS_VALUES membership was just verified, so `h` is a
+            // valid HasFilter literal.
+            result.has.push(h as HasFilter);
+          }
           break;
         }
         case "before": {
@@ -284,9 +288,7 @@ export function messageMatchesQuery(
   q: ParsedSearchQuery
 ): boolean {
   const created =
-    typeof msg.createdAt === "string"
-      ? new Date(msg.createdAt)
-      : msg.createdAt;
+    msg.createdAt instanceof Date ? msg.createdAt : new Date(msg.createdAt);
 
   if (q.before && created >= q.before) return false;
   if (q.after && created <= q.after) return false;
@@ -376,13 +378,13 @@ export function sortSearchResults<T extends SearchableMessage>(
       if (cb !== ca) return cb - ca;
       // stable-ish: newer first
       const ta =
-        typeof a.createdAt === "string"
-          ? Date.parse(a.createdAt)
-          : a.createdAt.getTime();
+        a.createdAt instanceof Date
+          ? a.createdAt.getTime()
+          : Date.parse(a.createdAt);
       const tb =
-        typeof b.createdAt === "string"
-          ? Date.parse(b.createdAt)
-          : b.createdAt.getTime();
+        b.createdAt instanceof Date
+          ? b.createdAt.getTime()
+          : Date.parse(b.createdAt);
       return tb - ta;
     });
     return copy;
@@ -390,13 +392,13 @@ export function sortSearchResults<T extends SearchableMessage>(
   // default: newest first for search results
   copy.sort((a, b) => {
     const ta =
-      typeof a.createdAt === "string"
-        ? Date.parse(a.createdAt)
-        : a.createdAt.getTime();
+      a.createdAt instanceof Date
+        ? a.createdAt.getTime()
+        : Date.parse(a.createdAt);
     const tb =
-      typeof b.createdAt === "string"
-        ? Date.parse(b.createdAt)
-        : b.createdAt.getTime();
+      b.createdAt instanceof Date
+        ? b.createdAt.getTime()
+        : Date.parse(b.createdAt);
     return tb - ta;
   });
   return copy;

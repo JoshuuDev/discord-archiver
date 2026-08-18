@@ -42,6 +42,8 @@ export default async function EditorLayout({
     messageCount: s._count.messages,
   }));
 
+  // SAFETY: editor.role comes from getSessionUser(), whose session callback
+  // writes the DB AppRole enum into the token.
   const role = editor.role as AppRole;
   const showAdminLink = canAccessAdmin(role);
 

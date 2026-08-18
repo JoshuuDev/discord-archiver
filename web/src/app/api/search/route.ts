@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { getMinioUrl } from "@/lib/utils";
@@ -18,6 +19,17 @@ import type { AppRole } from "@prisma/client";
 const MAX_SCAN = 2500;
 const MAX_RESULTS = 50;
 
+/** Optional fields the search reads off a message `raw` JSON snapshot. */
+const rawSnapshotSchema = z
+  .object({
+    stickers: z.array(z.unknown()).optional(),
+    poll: z.unknown().optional(),
+    mentions: z
+      .array(z.union([z.string(), z.object({ id: z.string().optional() })]))
+      .optional(),
+  })
+  .catch({});
+
 /**
  * GET /api/search?q=...&sectionId=optional
  * Discord-style archive search (keywords, filters, reaction sort).
@@ -36,7 +48,11 @@ export async function GET(req: NextRequest) {
 
   const parsed = parseSearchQuery(qRaw);
   const session = await auth();
-  const role = (session?.user?.role as AppRole | null | undefined) ?? null;
+  const role =
+    // SAFETY: the session role is written by the auth callback from the DB
+    // role column, whose values are the AppRole enum; the cast only bridges
+    // next-auth's string-typed session field.
+    (session?.user?.role as AppRole | null | undefined) ?? null;
   const isAdmin = canAccessAdmin(role);
 
   // Base WHERE for DB prefilter (keywords use contains; filters refined in pure layer)
@@ -171,7 +187,9 @@ export async function GET(req: NextRequest) {
   // Character presets: CharacterSplit (message range) wins over SpeakerOverride
   const authorIds = [...new Set(rows.map((r) => r.authorId))];
   const sectionIds = [
-    ...new Set(rows.map((r) => r.sectionId).filter(Boolean) as string[]),
+    ...new Set(
+      rows.map((r) => r.sectionId).filter((id): id is string => Boolean(id))
+    ),
   ];
 
   const [speakerRows, splitRows] = await Promise.all([
@@ -239,9 +257,9 @@ export async function GET(req: NextRequest) {
     );
     const hasFile = atts.length > 0;
     const hasLink = /https?:\/\//i.test(content);
-    const raw = m.raw as { stickers?: unknown[]; poll?: unknown } | null;
-    const hasSticker = Array.isArray(raw?.stickers) && raw!.stickers!.length > 0;
-    const hasPoll = Boolean(raw && "poll" in (raw as object) && (raw as { poll?: unknown }).poll);
+    const raw = rawSnapshotSchema.parse(m.raw);
+    const hasSticker = Array.isArray(raw?.stickers) && (raw?.stickers?.length ?? 0) > 0;
+    const hasPoll = Boolean(raw?.poll);
 
     const reactionCounts: Record<string, number> = {};
     for (const r of m.reactions) {
@@ -259,16 +277,13 @@ export async function GET(req: NextRequest) {
       speakers,
     });
 
-    // Mentions from raw
+    // Mentions from raw (legacy archives stored bare snowflake strings or {id} objects)
     const mentionUserIds: string[] = [];
-    const rawObj = m.raw as {
-      mentions?: { id?: string }[] | string[];
-      content?: string;
-    } | null;
+    const rawObj = rawSnapshotSchema.parse(m.raw);
     if (Array.isArray(rawObj?.mentions)) {
-      for (const u of rawObj!.mentions!) {
-        if (typeof u === "string") mentionUserIds.push(u);
-        else if (u && typeof u === "object" && u.id) mentionUserIds.push(u.id);
+      for (const u of rawObj.mentions) {
+        const id = u instanceof Object ? u.id : u;
+        if (id) mentionUserIds.push(id);
       }
     }
     const mentionRe = /<@!?(\d+)>/g;
@@ -325,9 +340,9 @@ export async function GET(req: NextRequest) {
       id: m.id,
       content: m.content.slice(0, 280),
       createdAt:
-        typeof m.createdAt === "string"
-          ? m.createdAt
-          : m.createdAt.toISOString(),
+        m.createdAt instanceof Date
+          ? m.createdAt.toISOString()
+          : m.createdAt,
       authorId: m.authorId,
       authorName: m.authorName || m.authorDisplayName || m.authorUsername,
       channelId: m.channelId,

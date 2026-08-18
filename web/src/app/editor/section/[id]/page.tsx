@@ -1,6 +1,6 @@
 import { notFound } from "next/navigation";
 import Link from "next/link";
-import type { AppRole } from "@prisma/client";
+import type { AppRole, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { auth } from "@/lib/auth";
 import { canAccessAdmin } from "@/lib/roles";
@@ -30,7 +30,10 @@ export default async function EditorSectionPage({ params }: Props) {
 
   // Non-admins never receive hidden messages (same as reader / messages API)
   const session = await auth();
-  const role = (session?.user?.role as AppRole | null | undefined) ?? null;
+  const role =
+    // SAFETY: the session role is written by the auth callback from the DB
+    // role column, whose values are the AppRole enum.
+    (session?.user?.role as AppRole | null | undefined) ?? null;
   const isAdmin = canAccessAdmin(role);
 
   let hiddenIds: string[] = [];
@@ -43,11 +46,13 @@ export default async function EditorSectionPage({ params }: Props) {
     hiddenIds = allHidden.map((h) => h.messageId);
   }
 
+  const messageWhere: Prisma.MessageWhereInput = { sectionId: id };
+  if (hiddenIds.length) {
+    messageWhere.id = { notIn: hiddenIds };
+  }
+
   const rows = await prisma.message.findMany({
-    where: {
-      sectionId: id,
-      ...(hiddenIds.length ? { id: { notIn: hiddenIds } } : {}),
-    },
+    where: messageWhere,
     orderBy: [{ createdAt: "asc" }, { id: "asc" }],
     take: MESSAGE_PAGE_SIZE + 1,
     include: {

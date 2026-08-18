@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { uploadAvatar } from "@/lib/storage";
@@ -11,9 +12,9 @@ export async function POST(req: NextRequest) {
   }
 
   const form = await req.formData();
-  const file = form.get("file") as File | null;
-  const discordUserId = form.get("discordUserId") as string | null;
-  const sectionIdRaw = form.get("sectionId") as string | null;
+  const file = z.instanceof(File).nullable().catch(null).parse(form.get("file"));
+  const discordUserId = z.string().nullable().catch(null).parse(form.get("discordUserId"));
+  const sectionIdRaw = z.string().nullable().catch(null).parse(form.get("sectionId"));
   const sectionId = sectionIdRaw && sectionIdRaw !== "" ? sectionIdRaw : null;
 
   if (!file || !discordUserId) {

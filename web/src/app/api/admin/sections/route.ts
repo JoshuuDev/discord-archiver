@@ -1,7 +1,22 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { refreshSectionAssignments } from "@/lib/sectionAssign";
+
+const sectionsBodySchema = z
+  .object({
+    orderedIds: z.array(z.string()).optional(),
+    updates: z
+      .array(z.object({ id: z.string().optional(), name: z.string().optional() }))
+      .optional(),
+    id: z.string().optional(),
+    name: z.string().optional(),
+    ids: z.array(z.string()).optional(),
+    action: z.string().optional(),
+    sectionIds: z.array(z.string()).optional(),
+  })
+  .catch({});
 
 export async function GET(req: NextRequest) {
   const session = await requireAdmin();
@@ -63,11 +78,11 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
+  const body = sectionsBodySchema.parse(await req.json());
 
   // Reorder: { orderedIds: string[] }
-  if (Array.isArray(body.orderedIds)) {
-    const orderedIds = body.orderedIds as string[];
+  if (body.orderedIds) {
+    const orderedIds = body.orderedIds;
     if (orderedIds.length === 0) {
       return NextResponse.json({ error: "orderedIds is empty" }, { status: 400 });
     }
@@ -85,15 +100,16 @@ export async function PATCH(req: NextRequest) {
   }
 
   // Rename: { id, name } or { updates: [{ id, name }] }
-  if (Array.isArray(body.updates)) {
-    const updates = body.updates as { id: string; name: string }[];
-    for (const u of updates) {
-      if (!u.id || typeof u.name !== "string" || !u.name.trim()) {
+  if (body.updates) {
+    const updates: { id: string; name: string }[] = [];
+    for (const u of body.updates) {
+      if (!u.id || !u.name || !u.name.trim()) {
         return NextResponse.json(
           { error: "Each update needs id and non-empty name" },
           { status: 400 }
         );
       }
+      updates.push({ id: u.id, name: u.name });
     }
     await prisma.$transaction(
       updates.map((u) =>
@@ -106,7 +122,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ ok: true, updated: updates.length });
   }
 
-  if (body.id && typeof body.name === "string") {
+  if (body.id && body.name !== undefined) {
     const name = body.name.trim();
     if (!name) {
       return NextResponse.json({ error: "Name is required" }, { status: 400 });
@@ -131,9 +147,9 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
-  const ids = body.ids as string[] | undefined;
-  if (!Array.isArray(ids) || ids.length === 0) {
+  const body = sectionsBodySchema.parse(await req.json());
+  const ids = body.ids;
+  if (!ids || ids.length === 0) {
     return NextResponse.json({ error: "ids required" }, { status: 400 });
   }
 
@@ -155,7 +171,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
+  const body = sectionsBodySchema.parse(await req.json());
   if (body.action !== "refreshAssignments") {
     return NextResponse.json(
       { error: 'Unknown action. Use action: "refreshAssignments"' },
@@ -163,9 +179,7 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const sectionIds = Array.isArray(body.sectionIds)
-    ? (body.sectionIds as string[])
-    : undefined;
+  const sectionIds = body.sectionIds;
 
   const result = await refreshSectionAssignments({ sectionIds });
 

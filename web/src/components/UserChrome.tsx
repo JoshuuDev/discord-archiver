@@ -6,7 +6,6 @@ import { usePathname } from "next/navigation";
 import { signIn, signOut, useSession } from "next-auth/react";
 import { MoreVertical, Settings } from "lucide-react";
 import { canAccessAdmin, canAccessEditor } from "@/lib/roles";
-import type { AppRole } from "@prisma/client";
 import { COPY } from "@/lib/copy";
 import { SettingsModal } from "./SettingsModal";
 import { ArchiveFaq } from "./ArchiveFaq";
@@ -32,7 +31,7 @@ export function UserChrome({ className, sectionId, compact }: Props) {
   const [menuOpen, setMenuOpen] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
-  const role = (session?.user?.role as AppRole | null | undefined) ?? null;
+  const role = session?.user?.role ?? null;
   const signedIn = status === "authenticated" && !!session?.user;
   const name =
     session?.user?.name ||
@@ -68,7 +67,7 @@ export function UserChrome({ className, sectionId, compact }: Props) {
   useEffect(() => {
     if (!menuOpen) return;
     const onDoc = (e: MouseEvent) => {
-      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+      if (menuRef.current && !(e.target instanceof Node && menuRef.current.contains(e.target))) {
         setMenuOpen(false);
       }
     };
@@ -86,6 +85,7 @@ export function UserChrome({ className, sectionId, compact }: Props) {
   return (
     <>
       <div
+        id="account"
         className={cn(
           "flex items-center gap-1.5 sm:gap-2 flex-shrink-0 justify-end",
           className

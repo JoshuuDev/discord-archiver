@@ -17,6 +17,8 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json();
+  // SAFETY: all required fields are validated in the check below; optional
+  // fields are read defensively (?? / !== undefined) throughout.
   const {
     sectionId,
     discordUserId,

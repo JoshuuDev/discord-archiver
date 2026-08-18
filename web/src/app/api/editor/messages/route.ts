@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth";
+import { requireCapability } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { bumpSectionVersion, invalidateOverlayCache } from "@/lib/overlay";
 
@@ -8,12 +8,14 @@ import { bumpSectionVersion, invalidateOverlayCache } from "@/lib/overlay";
  * POST { messageId, sectionId, hidden?, content?, baseSectionVersion? }
  */
 export async function POST(req: NextRequest) {
-  const user = await requireAdmin();
+  const user = await requireCapability("message_content");
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const body = await req.json();
+  // SAFETY: messageId is validated below; every other field is optional and
+  // read defensively (?? / !== undefined / != null) throughout the handler.
   const {
     messageId,
     sectionId,
@@ -57,7 +59,7 @@ export async function POST(req: NextRequest) {
   });
 
   const nextHidden =
-    typeof hidden === "boolean" ? hidden : existing?.hidden ?? false;
+    hidden !== undefined ? hidden : existing?.hidden ?? false;
   const nextContent =
     content === undefined
       ? existing?.deletedAt
@@ -137,12 +139,14 @@ export async function POST(req: NextRequest) {
 
 /** DELETE — clear overlay for a message (unhide + restore content). */
 export async function DELETE(req: NextRequest) {
-  const user = await requireAdmin();
+  const user = await requireCapability("message_content");
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const body = await req.json();
+  // SAFETY: messageId is validated below; sectionId/baseSectionVersion are
+  // optional and read defensively (?? / != null) throughout the handler.
   const { messageId, sectionId, baseSectionVersion } = body as {
     messageId?: string;
     sectionId?: string | null;

@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { requireEditor } from "@/lib/auth";
 import { uploadAvatar } from "@/lib/storage";
 import { getMinioUrl } from "@/lib/utils";
@@ -11,8 +12,8 @@ export async function POST(req: NextRequest) {
   }
 
   const form = await req.formData();
-  const file = form.get("file") as File | null;
-  const discordUserId = form.get("discordUserId") as string | null;
+  const file = z.instanceof(File).nullable().catch(null).parse(form.get("file"));
+  const discordUserId = z.string().nullable().catch(null).parse(form.get("discordUserId"));
 
   if (!file || !discordUserId) {
     return NextResponse.json(

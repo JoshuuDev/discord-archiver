@@ -21,12 +21,11 @@ console.log("clipboard");
 // Empty string fails
 {
   // Minimal DOM stubs for node/tsx without full browser
-  const g = globalThis as unknown as {
-    document?: Document;
-    navigator?: Navigator;
-  };
+  // SAFETY: the cast only picks the two optional globals this test touches;
+  // typeof globalThis is structurally compatible with both-optional shape.
+  const g = globalThis as { document?: Document; navigator?: Navigator };
 
-  if (typeof g.document === "undefined") {
+  if (g.document === undefined) {
     // jsdom-free: test pure empty path only when DOM missing
     // We only assert empty input rejects without DOM
     void (async () => {
@@ -41,6 +40,8 @@ console.log("clipboard");
       assert(okEmpty === false, "empty string returns false");
 
       // If clipboard API exists, mock it
+      // SAFETY: this branch only runs in a browser-like environment with a
+      // hydrated navigator (the guard above); the cast adds the test stub.
       const nav = g.navigator as Navigator & {
         clipboard?: { writeText: (t: string) => Promise<void> };
       };

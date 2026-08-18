@@ -20,6 +20,8 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json();
+  // SAFETY: Array.isArray gates the shape and the valid/skipped filter drops
+  // entries missing messageId/channelId; remaining fields are read optionally.
   const incoming = body.sections as IncomingSection[];
 
   if (!Array.isArray(incoming) || incoming.length === 0) {
@@ -50,7 +52,7 @@ export async function POST(req: NextRequest) {
     .map((s, index) => ({
       s,
       rank:
-        typeof s.order === "number" && Number.isFinite(s.order) ? s.order : index,
+        s.order !== undefined && Number.isFinite(s.order) ? s.order : index,
     }))
     .sort((a, b) => a.rank - b.rank);
 

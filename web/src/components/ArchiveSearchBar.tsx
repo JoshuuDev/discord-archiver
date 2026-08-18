@@ -79,7 +79,7 @@ export function ArchiveSearchBar({ sectionId, className }: Props) {
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
-      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+      if (rootRef.current && !(e.target instanceof Node && rootRef.current.contains(e.target))) {
         setOpen(false);
       }
     };
@@ -168,7 +168,7 @@ export function ArchiveSearchBar({ sectionId, className }: Props) {
         <div
           role="listbox"
           aria-label="Search results"
-          className="absolute right-0 top-full mt-1 z-50 w-[min(24rem,calc(100vw-1rem))] max-h-[min(70dvh,28rem)] overflow-y-auto rounded-lg bg-[#111214] border border-black/40 shadow-2xl"
+          className="absolute right-0 top-full mt-1 z-50 w-[min(24rem,calc(100vw-1rem))] max-h-[min(70dvh,28rem)] overflow-y-auto rounded-lg bg-[#111214] border border-black/40 shadow-2xl max-md:fixed max-md:left-2 max-md:right-2 max-md:top-14 max-md:w-auto"
         >
           <div className="px-3 py-2 border-b border-black/20 text-[10px] text-[var(--discord-muted)] leading-relaxed">
             Filters:{" "}
@@ -228,7 +228,7 @@ export function ArchiveSearchBar({ sectionId, className }: Props) {
                         ? `#${r.channelName}`
                         : ""}
                   </span>
-                  {typeof r.reactionScore === "number" && (
+                  {r.reactionScore !== undefined && (
                     <span className="text-[10px] text-[var(--discord-muted)] ml-auto flex-shrink-0">
                       {r.reactionScore} rxn
                     </span>

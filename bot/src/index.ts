@@ -9,6 +9,7 @@ import {
   ChatInputCommandInteraction,
   PermissionFlagsBits,
   ChannelType,
+  Channel,
   EmbedBuilder,
   Colors,
   MessageFlags,
@@ -137,13 +138,11 @@ function checkAccess(interaction: ChatInputCommandInteraction): boolean {
 // ---------- Command handlers ----------
 const SNOWFLAKE_RE = /^\d{17,20}$/;
 
-function isExtractableChannel(ch: unknown): ch is ExtractableChannel {
+function isExtractableChannel(ch: Channel | null | undefined): ch is ExtractableChannel {
   return (
     !!ch &&
-    typeof ch === "object" &&
     "type" in ch &&
-    ((ch as { type: ChannelType }).type === ChannelType.GuildText ||
-      (ch as { type: ChannelType }).type === ChannelType.GuildAnnouncement) &&
+    (ch.type === ChannelType.GuildText || ch.type === ChannelType.GuildAnnouncement) &&
     "messages" in ch &&
     "guild" in ch
   );
@@ -170,7 +169,8 @@ async function resolveExtractChannel(
     return { ok: true, channel: fetched };
   }
 
-  let candidate: unknown = channelOption && "messages" in channelOption ? channelOption : interaction.channel;
+  let candidate: Channel | null | undefined =
+    channelOption && "messages" in channelOption ? channelOption : interaction.channel;
   if (!isExtractableChannel(candidate) && channelOption?.id) {
     try { candidate = await client.channels.fetch(channelOption.id); } catch { /* fallthrough */ }
   }
@@ -202,7 +202,12 @@ async function handleExtract(interaction: ChatInputCommandInteraction) {
     .setTimestamp();
   const progressMsg = await interaction.editReply({ embeds: [progressEmbed] });
   try {
-    const result = await extractChannel({ channel: targetChannel, afterMessageId: after, force, progressMessage: progressMsg as any });
+    const result = await extractChannel({
+      channel: targetChannel,
+      afterMessageId: after,
+      force,
+      progressMessage: progressMsg,
+    });
     console.log(`[bot] Extract finished for #${targetChannel.name}: created=${result.created} updated=${result.updated} (force=${force})`);
   } catch (err) {
     console.error("[bot] Extract command failed:", err);

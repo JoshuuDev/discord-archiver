@@ -33,10 +33,11 @@ import { discordMessageUrl } from "@/lib/searchQuery";
 import { copyImageOrUrl, copyTextToClipboard } from "@/lib/clipboard";
 import { canAccessAdmin } from "@/lib/roles";
 import type { AppRole } from "@prisma/client";
+import { z } from "zod";
 import { EmbedCard, type DiscordEmbed } from "./EmbedCard";
 import { LazyImage } from "./LazyImage";
 import { ImageInspect, type InspectImageInfo } from "./ImageInspect";
-import { getGifMediaFromEmbed, isGifProviderEmbed } from "@/lib/gifEmbeds";
+import { getGifMediaFromEmbed, isGifProviderEmbed, stripGifProviderUrls } from "@/lib/gifEmbeds";
 import { isVideoAttachment } from "@/lib/videoEmbed";
 import {
   MessageContextMenu,
@@ -61,6 +62,113 @@ interface Props {
   globalVersion?: number;
 }
 
+function flashMessageRow(el: HTMLElement) {
+  if (el.classList.contains("bg-[rgba(88,101,242,0.25)]")) return;
+  const reduce =
+    globalThis.window !== undefined &&
+    window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+  el.scrollIntoView({
+    behavior: reduce ? "auto" : "smooth",
+    block: "center",
+  });
+  el.classList.remove("msg-search-flash");
+  void el.offsetWidth;
+  el.classList.add("msg-search-flash");
+  const ms = reduce ? 400 : 800;
+  window.setTimeout(() => {
+    el.classList.remove("msg-search-flash");
+  }, ms);
+}
+
+function GifEmbedMedia({
+  embed,
+  createdAt,
+  onInspect,
+}: {
+  embed: DiscordEmbed;
+  createdAt: string;
+  onInspect: (info: InspectImageInfo) => void;
+}) {
+  const media = getGifMediaFromEmbed(embed);
+  const fallbackUrl = embed.url || media?.src || "";
+  const [dead, setDead] = useState(!media && Boolean(fallbackUrl));
+  const filename = `${(embed.provider?.name || "gif").toLowerCase()}.gif`;
+
+  if (dead || !media) {
+    if (!fallbackUrl) return null;
+    return (
+      <div className="bg-[#2b2d31] border border-[#1e1f22] rounded px-3 py-2 max-w-full">
+        <a
+          href={fallbackUrl}
+          target="_blank"
+          rel="noopener noreferrer"
+          className="text-[#00a8fc] break-all text-sm"
+        >
+          {fallbackUrl}
+        </a>
+        <div className="text-xs text-[var(--discord-muted)]">
+          Image possibly removed
+        </div>
+      </div>
+    );
+  }
+
+  if (media.kind === "video") {
+    return (
+      <video
+        src={media.src}
+        autoPlay
+        loop
+        muted
+        playsInline
+        width={media.width ?? undefined}
+        height={media.height ?? undefined}
+        className="rounded max-h-80 max-w-full sm:max-w-md object-contain bg-transparent cursor-zoom-in"
+        style={{ maxHeight: 320 }}
+        onError={() => setDead(true)}
+        onClick={() =>
+          onInspect({
+            src: media.src,
+            filename,
+            createdAt,
+            width: media.width,
+            height: media.height,
+            size: null,
+          })
+        }
+      />
+    );
+  }
+
+  return (
+    <button
+      type="button"
+      className="p-0 border-0 bg-transparent cursor-zoom-in max-w-full"
+      onClick={() =>
+        onInspect({
+          src: media.src,
+          filename,
+          createdAt,
+          width: media.width,
+          height: media.height,
+          size: null,
+        })
+      }
+    >
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src={media.src}
+        alt={embed.provider?.name || embed.title || "GIF"}
+        width={media.width ?? undefined}
+        height={media.height ?? undefined}
+        className="rounded max-h-80 max-w-full object-contain"
+        style={{ maxHeight: 320 }}
+        onError={() => setDead(true)}
+      />
+    </button>
+  );
+}
+
 function Content({
   content,
   mdOpts,
@@ -77,7 +185,8 @@ function Content({
       className="text-[15px] leading-[1.375] text-[var(--discord-text)] break-words discord-content"
       dangerouslySetInnerHTML={{ __html: html }}
       onClick={(e) => {
-        const t = e.target as HTMLElement;
+        const t = e.target;
+        if (!(t instanceof HTMLElement)) return;
         if (t.classList.contains("discord-spoiler")) {
           t.classList.toggle("revealed");
         }
@@ -111,19 +220,37 @@ function stripMdLite(
     .trim();
 }
 
-function interactionInfo(raw: unknown): { userName: string; command: string } | null {
-  if (!raw || typeof raw !== "object") return null;
-  const r = raw as {
-    interaction?: { name?: string; user?: { username?: string; globalName?: string | null } };
-    interactionMetadata?: {
-      name?: string | null;
-      user?: { username?: string; globalName?: string | null };
-    };
-  };
-  const name =
-    r.interaction?.name ||
-    r.interactionMetadata?.name ||
-    null;
+/** Loose shape of the interaction fields on a message `raw` JSON snapshot. */
+const interactionInfoSchema = z
+  .object({
+    interaction: z
+      .object({
+        name: z.string().optional(),
+        user: z
+          .object({
+            username: z.string().optional(),
+            globalName: z.string().nullable().optional(),
+          })
+          .optional(),
+      })
+      .optional(),
+    interactionMetadata: z
+      .object({
+        name: z.string().nullable().optional(),
+        user: z
+          .object({
+            username: z.string().optional(),
+            globalName: z.string().nullable().optional(),
+          })
+          .optional(),
+      })
+      .optional(),
+  })
+  .catch({});
+
+function interactionInfo<T>(raw: T): { userName: string; command: string } | null {
+  const r = interactionInfoSchema.parse(raw);
+  const name = r.interaction?.name || r.interactionMetadata?.name || null;
   const user =
     r.interaction?.user?.globalName ||
     r.interaction?.user?.username ||
@@ -137,7 +264,33 @@ function interactionInfo(raw: unknown): { userName: string; command: string } | 
   };
 }
 
-function messageSnapshots(raw: unknown): {
+/** Loose shape of the messageSnapshots field on a message `raw` JSON snapshot. */
+const messageSnapshotsSchema = z
+  .object({
+    messageSnapshots: z
+      .array(
+        z.object({
+          message: z
+            .object({
+              content: z.string().optional(),
+              author: z
+                .object({
+                  username: z.string().optional(),
+                  globalName: z.string().nullable().optional(),
+                  avatar: z.string().nullable().optional(),
+                })
+                .optional(),
+              embeds: z.array(z.unknown()).optional(),
+              attachments: z.array(z.unknown()).optional(),
+            })
+            .optional(),
+        })
+      )
+      .optional(),
+  })
+  .catch({});
+
+function messageSnapshots<T>(raw: T): {
   authorName: string;
   authorAvatar: string | null;
   content: string;
@@ -152,22 +305,12 @@ function messageSnapshots(raw: unknown): {
     spoiler?: boolean;
   }[];
 }[] {
-  if (!raw || typeof raw !== "object") return [];
-  const snaps = (raw as { messageSnapshots?: { message?: {
-    content?: string;
-    author?: { username?: string; globalName?: string | null; avatar?: string | null };
-    embeds?: DiscordEmbed[];
-    attachments?: {
-      id: string;
-      url: string;
-      name?: string;
-      contentType?: string | null;
-      width?: number | null;
-      height?: number | null;
-      spoiler?: boolean;
-    }[];
-  } }[] }).messageSnapshots;
-  if (!Array.isArray(snaps)) return [];
+  const parsed = messageSnapshotsSchema.parse(raw);
+  const snaps = parsed.messageSnapshots;
+  if (!snaps) return [];
+  // SAFETY: snapshot embeds/attachments are JSON copies of discord.js
+  // toJSON() output written by the extractor; EmbedCard reads only optional
+  // fields, so any older/malformed shapes degrade to missing fields.
   return snaps
     .map((s) => s.message)
     .filter(Boolean)
@@ -176,20 +319,38 @@ function messageSnapshots(raw: unknown): {
       authorAvatar: m!.author?.avatar ?? null,
       content: m!.content || "",
       embeds: (m!.embeds || []) as DiscordEmbed[],
-      attachments: m!.attachments || [],
+      attachments: (m!.attachments || []) as {
+        id: string;
+        url: string;
+        name?: string;
+        contentType?: string | null;
+        width?: number | null;
+        height?: number | null;
+        spoiler?: boolean;
+      }[],
     }));
 }
 
-function embedsFromRaw(raw: unknown): DiscordEmbed[] {
-  if (!raw || typeof raw !== "object") return [];
-  const embeds = (raw as { embeds?: DiscordEmbed[] }).embeds;
-  return Array.isArray(embeds) ? embeds : [];
+function embedsFromRaw<T>(raw: T): DiscordEmbed[] {
+  const parsed = z
+    .object({ embeds: z.array(z.unknown()).optional() })
+    .catch({})
+    .parse(raw);
+  // SAFETY: embed JSON comes from the extractor's discord.js toJSON() output;
+  // EmbedCard reads only optional fields, so unknown entries degrade safely.
+  return parsed.embeds ? (parsed.embeds as DiscordEmbed[]) : [];
 }
 
-function stickersFromRaw(raw: unknown): { id: string; name: string; url: string }[] {
-  if (!raw || typeof raw !== "object") return [];
-  const stickers = (raw as { stickers?: { id: string; name: string; url: string }[] }).stickers;
-  return Array.isArray(stickers) ? stickers : [];
+function stickersFromRaw<T>(raw: T): { id: string; name: string; url: string }[] {
+  const parsed = z
+    .object({ stickers: z.array(z.unknown()).optional() })
+    .catch({})
+    .parse(raw);
+  const stickers = parsed.stickers;
+  if (!Array.isArray(stickers)) return [];
+  // SAFETY: sticker JSON comes from the extractor's discord.js toJSON()
+  // output; the renderer reads only id/name/url, tolerating odd shapes.
+  return stickers as { id: string; name: string; url: string }[];
 }
 
 export function MessageList({
@@ -204,7 +365,11 @@ export function MessageList({
   const router = useRouter();
   const { toast } = useToast();
   const { data: session } = useSession();
-  const role = (session?.user?.role as AppRole | null | undefined) ?? null;
+  const role =
+    // SAFETY: the session role is written by the auth callback from the DB
+    // role column, whose values are the AppRole enum; the cast only bridges
+    // next-auth's string-typed session field.
+    (session?.user?.role as AppRole | null | undefined) ?? null;
   const isAdmin = canAccessAdmin(role);
 
   const [messages, setMessages] = useState(initialMessages);
@@ -217,6 +382,7 @@ export function MessageList({
   const longPressTimer = useRef<number | null>(null);
   const skipScrollReset = useRef(false);
   const didRestoreScroll = useRef(false);
+  const flashedHashId = useRef<string | null>(null);
 
   const [settings, setSettings] = useState<UserSettings>(readLocalSettings);
   const [inspectImage, setInspectImage] = useState<InspectImageInfo | null>(null);
@@ -245,7 +411,10 @@ export function MessageList({
   useEffect(() => {
     setSettings(readLocalSettings());
     const onSettings = (e: Event) => {
-      const detail = (e as CustomEvent<UserSettings>).detail;
+      if (!(e instanceof CustomEvent)) return;
+      // SAFETY: SETTINGS_CHANGED_EVENT is dispatched by src/lib/settings.ts
+      // with the parsed UserSettings object as its detail.
+      const detail = e.detail as UserSettings;
       if (detail) setSettings(detail);
       else setSettings(readLocalSettings());
     };
@@ -308,25 +477,66 @@ export function MessageList({
   // Reset restore flag when section id changes
   useEffect(() => {
     didRestoreScroll.current = false;
+    flashedHashId.current = null;
   }, [sectionId]);
 
-  // Deep-link hash #msg-id
+  // Deep-link hash #msg-id — scroll + flash. Retries after pages load, and
+  // fetches an around-window if the target is not in the first page.
   useEffect(() => {
-    if (typeof window === "undefined") return;
-    const hash = window.location.hash;
-    if (!hash.startsWith("#msg-")) return;
-    const id = hash.slice(5);
-    const t = window.setTimeout(() => {
-      const el = document.getElementById(`msg-${id}`);
-      if (el) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
-        el.classList.add("ring-1", "ring-[var(--discord-accent)]");
-        setTimeout(() => {
-          el.classList.remove("ring-1", "ring-[var(--discord-accent)]");
-        }, 1500);
+    if (globalThis.window === undefined) return;
+    let cancelled = false;
+    const flash = (el: HTMLElement, id: string) => {
+      if (flashedHashId.current === id) return;
+      flashedHashId.current = id;
+      flashMessageRow(el);
+    };
+    const tryHash = async (force = false) => {
+      const hash = window.location.hash;
+      if (!hash.startsWith("#msg-")) return;
+      const id = hash.slice(5);
+      if (force) flashedHashId.current = null;
+      const existing = document.getElementById(`msg-${id}`);
+      if (existing) {
+        flash(existing, id);
+        return;
       }
-    }, 100);
-    return () => window.clearTimeout(t);
+      try {
+        const res = await fetch(
+          withBasePath(
+            `/api/sections/${sectionId}/messages?around=${encodeURIComponent(id)}&limit=50`
+          )
+        );
+        if (!res.ok || cancelled) return;
+        const data = (await res.json()) as {
+          messages: MessageDto[];
+          nextCursor: string | null;
+          hasMore: boolean;
+        };
+        if (cancelled || !data.messages?.some((m) => m.id === id)) return;
+        setMessages(data.messages);
+        setNextCursor(data.nextCursor);
+        setHasMore(data.hasMore);
+        requestAnimationFrame(() => {
+          if (cancelled) return;
+          const el = document.getElementById(`msg-${id}`);
+          if (el) flash(el, id);
+        });
+      } catch {
+        // leave the first page as-is
+      }
+    };
+    const t = window.setTimeout(() => {
+      void tryHash();
+    }, 80);
+    const onHash = () => {
+      void tryHash(true);
+    };
+    window.addEventListener("hashchange", onHash);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(t);
+      window.removeEventListener("hashchange", onHash);
+    };
   }, [messages.length, sectionId]);
 
   const reload = useCallback(() => {
@@ -367,6 +577,8 @@ export function MessageList({
     try {
       const res = await fetch(withBasePath(`/api/sections/${sectionId}/messages?cursor=${encodeURIComponent(nextCursor)}&limit=50`));
       if (!res.ok) throw new Error("Failed to load messages");
+      // SAFETY: this response is produced by our own
+      // /api/sections/[id]/messages route; the cast restates its envelope.
       const data = (await res.json()) as {
         messages: MessageDto[];
         nextCursor: string | null;
@@ -402,13 +614,7 @@ export function MessageList({
 
   const scrollToMessage = useCallback((id: string) => {
     const el = document.getElementById(`msg-${id}`);
-    if (el) {
-      el.scrollIntoView({ behavior: "smooth", block: "center" });
-      el.classList.add("ring-1", "ring-[var(--discord-accent)]");
-      setTimeout(() => {
-        el.classList.remove("ring-1", "ring-[var(--discord-accent)]");
-      }, 1500);
-    }
+    if (el) flashMessageRow(el);
   }, []);
 
   const openMenu = useCallback(
@@ -708,7 +914,7 @@ export function MessageList({
           new Date(msg.createdAt).getTime() - new Date(prev.createdAt).getTime() >
             7 * 60 * 1000 ||
           Boolean(msg.replyToId) ||
-          Boolean(interactionInfo(msg.raw));
+          Boolean(msg.interaction ?? interactionInfo(msg.raw));
 
         const showChannelDivider =
           Boolean(msg.channelName) &&
@@ -729,7 +935,7 @@ export function MessageList({
         const snaps = messageSnapshots(msg.raw);
         const isForward =
           snaps.length > 0 || (msg.flags & MESSAGE_FLAG_HAS_SNAPSHOT) !== 0;
-        const interaction = interactionInfo(msg.raw);
+        const interaction = msg.interaction ?? interactionInfo(msg.raw);
         const isCommand =
           msg.type === MESSAGE_TYPE_CHAT_INPUT_COMMAND ||
           msg.type === MESSAGE_TYPE_CONTEXT_MENU_COMMAND ||
@@ -773,7 +979,7 @@ export function MessageList({
             data-section-id={sectionId}
             className={cn(
               "group relative flex gap-2.5 sm:gap-4 py-0.5 px-1.5 sm:px-2 -mx-1.5 sm:-mx-2 rounded hover:bg-[var(--discord-message-hover)] transition-shadow",
-              showHeader ? "mt-4" : "",
+              showHeader ? "mt-4 msg-group-start" : "",
               isSelected &&
                 "bg-[rgba(88,101,242,0.25)] ring-1 ring-[var(--discord-accent)]",
               msg.isHidden && isAdmin && "opacity-60 outline outline-1 outline-amber-500/40"
@@ -923,16 +1129,25 @@ export function MessageList({
                 </div>
               )}
 
-              {msg.content && <Content content={msg.content} mdOpts={mdOpts} />}
+              {msg.content && (
+                <Content
+                  content={
+                    embeds.some(isGifProviderEmbed)
+                      ? stripGifProviderUrls(msg.content)
+                      : msg.content
+                  }
+                  mdOpts={mdOpts}
+                />
+              )}
 
               {imageAtts.length > 0 && (
-                <div className="mt-1 flex flex-wrap gap-2">
+                <div className="mt-1 grid grid-cols-2 sm:grid-cols-3 gap-2">
                   {imageAtts.map((att) => (
                     <button
                       key={att.id}
                       type="button"
                       data-track="attachment-open"
-                      className="inline-block max-w-full text-left p-0 border-0 bg-transparent cursor-zoom-in"
+                      className="block w-full min-w-0 text-left p-0 border-0 bg-transparent cursor-zoom-in"
                       onClick={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
@@ -1010,36 +1225,13 @@ export function MessageList({
                   {embeds.map((embed, i) => {
                     if (!isGifProviderEmbed(embed)) return null;
                     const media = getGifMediaFromEmbed(embed);
-                    if (!media) return null;
-                    if (skipImageUrls.has(media.src)) return null;
-                    if (media.kind === "video") {
-                      return (
-                        <video
-                          key={`gifv-${i}`}
-                          src={media.src}
-                          autoPlay
-                          loop
-                          muted
-                          playsInline
-                          width={media.width ?? undefined}
-                          height={media.height ?? undefined}
-                          className="rounded max-h-80 max-w-full sm:max-w-md object-contain bg-transparent"
-                          style={{
-                            maxHeight: 320,
-                            width: media.width && media.height ? undefined : "auto",
-                          }}
-                        />
-                      );
-                    }
+                    if (media && skipImageUrls.has(media.src)) return null;
                     return (
-                      <LazyImage
+                      <GifEmbedMedia
                         key={`gif-${i}`}
-                        src={media.src}
-                        alt={embed.provider?.name || embed.title || "GIF"}
-                        width={media.width}
-                        height={media.height}
-                        href={embed.url || media.src}
-                        maxHeight={320}
+                        embed={embed}
+                        createdAt={msg.createdAt}
+                        onInspect={setInspectImage}
                       />
                     );
                   })}
@@ -1164,7 +1356,9 @@ export function MessageList({
                 className="absolute right-1 top-0.5 p-1 rounded opacity-0 group-hover:opacity-100 focus:opacity-100 bg-[var(--discord-sidebar)] border border-black/30 text-[var(--discord-muted)] hover:text-heading"
                 onClick={(e) => {
                   e.stopPropagation();
-                  const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                  const el = e.currentTarget;
+                  if (!(el instanceof HTMLElement)) return;
+                  const rect = el.getBoundingClientRect();
                   openMenu(
                     { clientX: rect.left, clientY: rect.bottom },
                     msg,

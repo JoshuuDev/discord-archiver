@@ -11,6 +11,12 @@ import {
   isEnvAdmin,
   type SessionRole,
 } from "@/lib/roles";
+import {
+  loadCapabilityMatrix,
+  roleAllows,
+  roleHasAdminPanel,
+  type CapabilityId,
+} from "@/lib/capabilities";
 
 export type { SessionRole };
 
@@ -170,6 +176,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
   callbacks: {
     async jwt({ token, profile, trigger }) {
       if (profile && profile.id) {
+        // SAFETY: Discord's OAuth profile always carries `id` plus optional
+        // display fields; every read below is optional-chained or fallbacked.
         const p = profile as {
           id: string;
           username?: string;
@@ -188,6 +196,8 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           console.error("[auth] upsertAppUser failed", err);
           token.discordId = String(p.id);
           token.role = isEnvAdmin(String(p.id)) ? "ADMINISTRATOR" : "USER";
+          // SAFETY: role was just assigned the ADMINISTRATOR/USER fallback,
+          // both valid AppRole values.
           token.isAdmin = canAccessAdmin(token.role as AppRole);
         }
       } else if (trigger === "update" && token.discordId) {
@@ -208,7 +218,12 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
     },
     async session({ session, token }) {
       if (session.user) {
+        // SAFETY: discordId/role/username on the token are written by the jwt
+        // callback from String(p.id), the DB AppRole enum, and p.username, so
+        // the casts only bridge next-auth's string-typed token fields.
         session.user.discordId = token.discordId as string | undefined;
+        // SAFETY: token.role is written from the DB AppRole enum (or the
+        // ADMINISTRATOR/USER fallback) in the jwt callback.
         let role = (token.role as SessionRole) ?? null;
         // Backward-compat: older tokens only had isAdmin
         if (!role && token.isAdmin) role = "ADMINISTRATOR";
@@ -216,7 +231,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           role = "ADMINISTRATOR";
         }
         session.user.role = role;
+        // SAFETY: username is written from p.username in the jwt callback,
+        // whose value is string, null, or absent.
         session.user.username = (token.username as string | null) ?? null;
+        // SAFETY: next-auth's Session user type doesn't declare isAdmin; the
+        // property is additive and read only via optional access elsewhere.
         (session.user as { isAdmin?: boolean }).isAdmin = canAccessAdmin(role);
       }
       return session;
@@ -236,7 +255,9 @@ export async function getSessionUser() {
   if (!session?.user?.discordId) return null;
   return {
     session,
-    discordId: session.user.discordId as string,
+    discordId: session.user.discordId,
+    // SAFETY: session.user.role is set from the DB AppRole enum in the
+    // session callback (or the ADMINISTRATOR fallback above).
     role: (session.user.role as SessionRole) ?? null,
     name: session.user.name ?? session.user.username ?? null,
     image: session.user.image ?? null,
@@ -271,22 +292,41 @@ export async function requireRole(minRole: AppRole) {
   return { ...user, role };
 }
 
-/** Admin panel: Dungeon Master or higher. */
+/** Admin panel: Administrator, or a role granted any admin-tool capability. */
 export async function requireAdmin() {
-  const user = await requireRole("DUNGEON_MASTER");
-  if (user) return user;
-
-  // Local connections (loopback only — see isLocalRequest) get an automatic
-  // Local Admin session for testing, once per browser. External requests can
-  // never present a loopback real client address, so they never reach here.
-  // Note: redirect() auto-prefixes the Next.js basePath (/archive).
+  const user = await getSessionUser();
+  if (!user) {
+    if ((await isLocalRequest()) && !(await isLocalAdminGranted())) {
+      redirect("/api/admin/local-login");
+    }
+    return null;
+  }
+  const role = await resolveLiveRole(user.discordId, user.role);
+  if (!role) return null;
+  if (role === "ADMINISTRATOR") return { ...user, role };
+  const matrix = await loadCapabilityMatrix(role);
+  if (roleHasAdminPanel(role, matrix)) return { ...user, role };
   if ((await isLocalRequest()) && !(await isLocalAdminGranted())) {
     redirect("/api/admin/local-login");
   }
   return null;
 }
 
-/** Editor Mode: Trusted or higher. */
+/** Gate a specific admin/editor capability. ADMINISTRATOR always passes. */
+export async function requireCapability(capability: CapabilityId) {
+  const user = await getSessionUser();
+  if (!user) {
+    if (capability !== "editor" && (await isLocalRequest()) && !(await isLocalAdminGranted())) {
+      redirect("/api/admin/local-login");
+    }
+    return null;
+  }
+  const role = await resolveLiveRole(user.discordId, user.role);
+  if (!role || !(await roleAllows(role, capability))) return null;
+  return { ...user, role };
+}
+
+/** Editor Mode: editor capability (Trusted by default). */
 export async function requireEditor() {
-  return requireRole("TRUSTED");
+  return requireCapability("editor");
 }

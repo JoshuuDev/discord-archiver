@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
 import { requireEditor } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import {
@@ -15,20 +16,22 @@ export async function GET(req: NextRequest) {
   }
 
   const q = req.nextUrl.searchParams.get("q")?.trim() || "";
-  const sortParam = (req.nextUrl.searchParams.get("sort") || "alpha") as PresetSortMode;
+  const sortParam = req.nextUrl.searchParams.get("sort") || "alpha";
   const sort: PresetSortMode =
     sortParam === "most_used" || sortParam === "recent" || sortParam === "alpha"
       ? sortParam
       : "alpha";
 
+  const presetWhere: Prisma.CharacterPresetWhereInput = {
+    deletedAt: null,
+    OR: [{ ownerId: null }, { ownerId: user.discordId }],
+  };
+  if (q) {
+    presetWhere.name = { contains: q, mode: "insensitive" };
+  }
+
   const presets = await prisma.characterPreset.findMany({
-    where: {
-      deletedAt: null,
-      OR: [{ ownerId: null }, { ownerId: user.discordId }],
-      ...(q
-        ? { name: { contains: q, mode: "insensitive" as const } }
-        : {}),
-    },
+    where: presetWhere,
   });
 
   const userUsage = await userUsageForPresets(

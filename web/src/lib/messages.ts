@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { getMinioUrl } from "@/lib/utils";
 import { collectEmojiIds } from "@/lib/discordMarkdown";
@@ -7,6 +8,10 @@ import {
   findSplitForMessage,
   loadOverlayForSection,
 } from "@/lib/overlay";
+import {
+  parseInteraction,
+  resolveInteractionDisplayName,
+} from "@/lib/interaction";
 
 export interface MessageAttachmentDto {
   id: string;
@@ -66,20 +71,83 @@ export interface MessageDto {
   isHidden?: boolean;
   /** Admin overlay: content was overridden */
   hasContentOverride?: boolean;
+  /** Slash-command usage line, with character/display name resolved. */
+  interaction?: { userName: string; command: string } | null;
 }
 
-type RawMentions = {
-  users?:
-    | {
-        id: string;
-        username?: string;
-        globalName?: string | null;
-        nickname?: string | null;
-      }[]
-    | string[];
-  roles?: { id: string; name?: string }[] | string[];
-  channels?: { id: string; name?: string | null }[] | string[];
-};
+// Raw Discord mention payloads. Legacy extracts stored bare snowflake strings;
+// we normalize them to `{ id }` at parse time so callers never branch on `typeof`.
+const rawUserMentionSchema = z.object({
+  id: z.string(),
+  username: z.string().optional(),
+  globalName: z.string().nullable().optional(),
+  nickname: z.string().nullable().optional(),
+});
+type RawUserMention = z.infer<typeof rawUserMentionSchema>;
+
+const rawRoleMentionSchema = z.object({
+  id: z.string(),
+  name: z.string().optional(),
+});
+type RawRoleMention = z.infer<typeof rawRoleMentionSchema>;
+
+const rawChannelMentionSchema = z.object({
+  id: z.string(),
+  name: z.string().nullable().optional(),
+});
+type RawChannelMention = z.infer<typeof rawChannelMentionSchema>;
+
+const rawMentionsSchema = z.object({
+  users: z
+    .array(
+      z.union([
+        z.string().transform((id): RawUserMention => ({ id })),
+        rawUserMentionSchema,
+      ])
+    )
+    .optional(),
+  roles: z
+    .array(
+      z.union([
+        z.string().transform((id): RawRoleMention => ({ id })),
+        rawRoleMentionSchema,
+      ])
+    )
+    .optional(),
+  channels: z
+    .array(
+      z.union([
+        z.string().transform((id): RawChannelMention => ({ id })),
+        rawChannelMentionSchema,
+      ])
+    )
+    .optional(),
+});
+
+/** Mentions as supplied by callers (legacy string ids still allowed). */
+type RawMentions = z.input<typeof rawMentionsSchema>;
+/** Mentions after normalization (string ids collapsed to `{ id }`). */
+type NormalizedMentions = z.infer<typeof rawMentionsSchema>;
+
+const rawEmbedSchema = z.object({
+  title: z.string().optional(),
+  description: z.string().optional(),
+  fields: z
+    .array(z.object({ name: z.string().optional(), value: z.string().optional() }))
+    .optional(),
+});
+
+/** Lenient parse of a stored Discord message `raw` JSON blob. */
+const rawMessageSchema = z
+  .object({
+    author: z.object({ bot: z.boolean().optional() }).optional(),
+    mentions: rawMentionsSchema.optional(),
+    embeds: z.array(rawEmbedSchema).optional(),
+  })
+  .catch(() => ({}));
+type RawMessage = z.infer<typeof rawMessageSchema>;
+
+const EMPTY_RAW: RawMessage = {};
 
 type AuthorNameCache = Map<
   string,
@@ -147,26 +215,22 @@ export function dedupeAttachments(
   return out;
 }
 
-function isBotFromRaw(raw: unknown): boolean {
-  if (raw && typeof raw === "object" && "author" in raw) {
-    const author = (raw as { author?: { bot?: boolean } }).author;
-    return Boolean(author?.bot);
-  }
-  return false;
+function isBotFromRaw(raw: RawMessage): boolean {
+  return Boolean(raw.author?.bot);
 }
 
-function getRawMentions(raw: unknown): RawMentions | null {
-  if (!raw || typeof raw !== "object") return null;
-  const mentions = (raw as { mentions?: RawMentions }).mentions;
-  return mentions ?? null;
+function getRawMentions(raw: RawMessage): NormalizedMentions | null {
+  return raw.mentions ?? null;
 }
 
-/** Collect user/channel/role snowflakes from Discord content tokens. */
-export function collectMentionIdsFromText(text: string): {
+export interface MentionIds {
   userIds: string[];
   channelIds: string[];
   roleIds: string[];
-} {
+}
+
+/** Collect user/channel/role snowflakes from Discord content tokens. */
+export function collectMentionIdsFromText(text: string): MentionIds {
   const userIds: string[] = [];
   const channelIds: string[] = [];
   const roleIds: string[] = [];
@@ -178,16 +242,12 @@ export function collectMentionIdsFromText(text: string): {
   return { userIds, channelIds, roleIds };
 }
 
-function textsFromRaw(raw: unknown): string[] {
+function textsFromRaw(raw: RawMessage): string[] {
   const out: string[] = [];
-  if (!raw || typeof raw !== "object") return out;
-  const r = raw as {
-    embeds?: { description?: string; title?: string; fields?: { name?: string; value?: string }[] }[];
-  };
-  for (const e of r.embeds || []) {
+  for (const e of raw.embeds ?? []) {
     if (e.title) out.push(e.title);
     if (e.description) out.push(e.description);
-    for (const f of e.fields || []) {
+    for (const f of e.fields ?? []) {
       if (f.name) out.push(f.name);
       if (f.value) out.push(f.value);
     }
@@ -263,12 +323,8 @@ export function buildMentionNameMaps(input: {
 
   for (const mentions of input.rawMentionsList) {
     if (!mentions) continue;
-    for (const u of mentions.users || []) {
-      if (typeof u === "string") {
-        // Legacy: only know the id — do not treat snowflake as a display name
-        if (!rawUsers.has(u)) rawUsers.set(u, {});
-        continue;
-      }
+    const norm = rawMentionsSchema.parse(mentions);
+    for (const u of norm.users ?? []) {
       const prev = rawUsers.get(u.id);
       rawUsers.set(u.id, {
         nickname: u.nickname ?? prev?.nickname ?? null,
@@ -276,19 +332,11 @@ export function buildMentionNameMaps(input: {
         username: u.username ?? prev?.username,
       });
     }
-    for (const c of mentions.channels || []) {
-      if (typeof c === "string") {
-        if (!rawChannels.has(c)) rawChannels.set(c, null);
-        continue;
-      }
+    for (const c of norm.channels ?? []) {
       if (c.name) rawChannels.set(c.id, c.name);
       else if (!rawChannels.has(c.id)) rawChannels.set(c.id, null);
     }
-    for (const r of mentions.roles || []) {
-      if (typeof r === "string") {
-        if (!rawRoles.has(r)) rawRoles.set(r, null);
-        continue;
-      }
+    for (const r of norm.roles ?? []) {
       if (r.name) rawRoles.set(r.id, r.name);
       else if (!rawRoles.has(r.id)) rawRoles.set(r.id, null);
     }
@@ -422,7 +470,7 @@ export async function loadReplyPreviews(
   replyToIds: (string | null | undefined)[],
   overrideMap: Map<string, { nickname: string | null; avatarKey: string | null }>
 ): Promise<Map<string, ReplyPreviewDto>> {
-  const ids = [...new Set(replyToIds.filter(Boolean) as string[])];
+  const ids = [...new Set(replyToIds.filter((id): id is string => Boolean(id)))];
   if (ids.length === 0) return new Map();
 
   const parents = await prisma.message.findMany({
@@ -513,7 +561,9 @@ export async function mapMessagesToDto(
   sectionId: string
 ): Promise<MessageDto[]> {
   const authorIds = [...new Set(messages.map((m) => m.authorId))];
-  const parentIds = messages.map((m) => m.replyToId).filter(Boolean) as string[];
+  const parentIds = messages
+    .map((m) => m.replyToId)
+    .filter((id): id is string => Boolean(id));
 
   // Load reply parents early so we can collect mention ids + authors from them
   type ParentRow = {
@@ -544,7 +594,11 @@ export async function mapMessagesToDto(
   const userIdSet = new Set<string>();
   const channelIdSet = new Set<string>();
   const roleIdSet = new Set<string>();
-  const rawMentionsList: (RawMentions | null)[] = [];
+  const rawMentionsList: (NormalizedMentions | null)[] = [];
+  const parsedRaw = new Map<string, RawMessage>();
+  for (const m of messages) {
+    parsedRaw.set(m.id, rawMessageSchema.parse(m.raw));
+  }
 
   const ingestText = (text: string) => {
     const ids = collectMentionIdsFromText(text);
@@ -553,13 +607,45 @@ export async function mapMessagesToDto(
     for (const id of ids.roleIds) roleIdSet.add(id);
   };
 
+  // Content overrides must be ingested before mention/emoji maps so edited
+  // text gets the same markdown resolution as archive content.
+  const contentOvMap = new Map<
+    string,
+    { hidden: boolean; content: string | null }
+  >();
+  const overrideIds = [
+    ...messages.map((m) => m.id),
+    ...parents.map((p) => p.id),
+  ];
+  if (overrideIds.length) {
+    try {
+      const ovs = await prisma.messageContentOverride.findMany({
+        where: {
+          messageId: { in: overrideIds },
+          deletedAt: null,
+        },
+      });
+      for (const o of ovs) {
+        contentOvMap.set(o.messageId, {
+          hidden: o.hidden,
+          content: o.content,
+        });
+      }
+    } catch {
+      // table may not exist mid-migration
+    }
+  }
+
   for (const m of messages) {
-    ingestText(m.content);
-    for (const t of textsFromRaw(m.raw)) ingestText(t);
-    rawMentionsList.push(getRawMentions(m.raw));
+    const raw = parsedRaw.get(m.id) ?? EMPTY_RAW;
+    const ovContent = contentOvMap.get(m.id)?.content;
+    ingestText(ovContent != null ? ovContent : m.content);
+    for (const t of textsFromRaw(raw)) ingestText(t);
+    rawMentionsList.push(getRawMentions(raw));
   }
   for (const p of parents) {
-    ingestText(p.content || "");
+    const ovContent = contentOvMap.get(p.id)?.content;
+    ingestText(ovContent != null ? ovContent : p.content || "");
   }
 
   // Overrides for authors, reply authors, and anyone mentioned in content
@@ -606,10 +692,12 @@ export async function mapMessagesToDto(
     rawMentionsList,
   });
 
-  // Reply previews with author overrides
+  // Reply previews with author overrides (and content overrides so edited
+  // reply parents show the same text the reader would).
   const fullReplyMap = new Map<string, ReplyPreviewDto>();
   for (const p of parents) {
     const ov = fullOverrides.get(p.authorId);
+    const ovContent = contentOvMap.get(p.id)?.content;
     fullReplyMap.set(p.id, {
       id: p.id,
       authorName: ov?.nickname || p.authorDisplayName || p.authorUsername,
@@ -618,16 +706,18 @@ export async function mapMessagesToDto(
         avatarCacheMap.get(p.authorId) ||
         p.authorAvatarUrl ||
         null,
-      content: p.content || "",
+      content: ovContent != null ? ovContent : p.content || "",
     });
   }
 
-  const emojiUrls = await resolveEmojiUrls(messages.map((m) => m.content));
+  const emojiUrls = await resolveEmojiUrls(
+    messages.map((m) => contentOvMap.get(m.id)?.content ?? m.content)
+  );
 
   // Also collect emoji from embed descriptions in raw
   const extraContents: string[] = [];
   for (const m of messages) {
-    extraContents.push(...textsFromRaw(m.raw));
+    extraContents.push(...textsFromRaw(parsedRaw.get(m.id) ?? EMPTY_RAW));
   }
   if (extraContents.length) {
     Object.assign(emojiUrls, await resolveEmojiUrls(extraContents));
@@ -643,28 +733,6 @@ export async function mapMessagesToDto(
     overlayVersion = overlay.sectionVersion;
   } catch {
     // ignore
-  }
-
-  // Message content overrides (admin hide/edit)
-  const contentOvMap = new Map<
-    string,
-    { hidden: boolean; content: string | null }
-  >();
-  try {
-    const ovs = await prisma.messageContentOverride.findMany({
-      where: {
-        messageId: { in: messages.map((m) => m.id) },
-        deletedAt: null,
-      },
-    });
-    for (const o of ovs) {
-      contentOvMap.set(o.messageId, {
-        hidden: o.hidden,
-        content: o.content,
-      });
-    }
-  } catch {
-    // table may not exist mid-migration
   }
 
   // Channel metadata when not already joined
@@ -697,6 +765,45 @@ export async function mapMessagesToDto(
     }
   }
 
+  const interactionByMessage = new Map<
+    string,
+    NonNullable<ReturnType<typeof parseInteraction>>
+  >();
+  const historyPairs: { userId: string; at: Date }[] = [];
+  for (const m of messages) {
+    const parsed = parseInteraction(parsedRaw.get(m.id) ?? m.raw);
+    if (!parsed) continue;
+    interactionByMessage.set(m.id, parsed);
+    if (parsed.userId) historyPairs.push({ userId: parsed.userId, at: m.createdAt });
+  }
+
+  const historyNameByKey = new Map<string, string | null>();
+  await Promise.all(
+    historyPairs.map(async (p) => {
+      const key = `${p.userId}@${p.at.toISOString()}`;
+      if (historyNameByKey.has(key)) return;
+      const onPage = messages
+        .filter((row) => row.authorId === p.userId && row.createdAt <= p.at)
+        .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0];
+      if (onPage) {
+        historyNameByKey.set(
+          key,
+          onPage.authorDisplayName || onPage.authorUsername
+        );
+        return;
+      }
+      const row = await prisma.message.findFirst({
+        where: { authorId: p.userId, createdAt: { lte: p.at } },
+        orderBy: { createdAt: "desc" },
+        select: { authorDisplayName: true, authorUsername: true },
+      });
+      historyNameByKey.set(
+        key,
+        row?.authorDisplayName || row?.authorUsername || null
+      );
+    })
+  );
+
   return messages.map((m) => {
     const ov = fullOverrides.get(m.authorId);
     const split = findSplitForMessage(splits, m.authorId, m.id);
@@ -725,8 +832,28 @@ export async function mapMessagesToDto(
       splitId = split.id;
     }
 
-    // Interaction display names: prefer override nick for the interacting user
-    // (handled in MessageList via mentionNames / authorName)
+    const parsedIx = interactionByMessage.get(m.id);
+    let interaction: { userName: string; command: string } | null = null;
+    if (parsedIx) {
+      const charSplit = parsedIx.userId
+        ? findSplitForMessage(splits, parsedIx.userId, m.id)
+        : null;
+      const charOv = parsedIx.userId
+        ? fullOverrides.get(parsedIx.userId)
+        : undefined;
+      const histKey = parsedIx.userId
+        ? `${parsedIx.userId}@${m.createdAt.toISOString()}`
+        : "";
+      interaction = {
+        userName: resolveInteractionDisplayName({
+          characterName: charSplit?.nickname || charOv?.nickname,
+          historyDisplayName: historyNameByKey.get(histKey) ?? null,
+          globalName: parsedIx.globalName,
+          username: parsedIx.username,
+        }),
+        command: parsedIx.command,
+      };
+    }
 
     const attachments = dedupeAttachments(
       m.attachments.map((a) => ({
@@ -754,7 +881,7 @@ export async function mapMessagesToDto(
       authorId: m.authorId,
       authorName,
       authorAvatar: avatarUrl,
-      authorBot: isBotFromRaw(m.raw),
+      authorBot: isBotFromRaw(parsedRaw.get(m.id) ?? EMPTY_RAW),
       type: m.type,
       flags: m.flags,
       hasEmbeds: m.hasEmbeds,
@@ -773,6 +900,7 @@ export async function mapMessagesToDto(
       guildId: chan?.guildId ?? null,
       isHidden: contentOv?.hidden ?? false,
       hasContentOverride: contentOv?.content != null,
+      interaction,
     };
   });
 }

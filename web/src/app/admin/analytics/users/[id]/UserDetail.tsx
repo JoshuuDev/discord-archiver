@@ -19,7 +19,7 @@ interface TimelineItem {
   at: string;
   kind: "search" | "event";
   label: string;
-  detail?: Record<string, unknown>;
+  detail?: { resultCount?: number };
 }
 
 interface UserDetailData {
@@ -192,13 +192,13 @@ export function UserDetail({ userId }: { userId: string }) {
                   {t.kind === "search" ? "search" : "event"}
                 </span>
                 <span className="truncate">{t.label}</span>
-                {typeof t.detail?.resultCount === "number" && (
+                {t.detail && t.detail.resultCount !== undefined ? (
                   <span className="shrink-0 text-xs text-[var(--discord-muted)]">
                     {t.detail.resultCount === 0
                       ? "no results"
                       : `${t.detail.resultCount} results`}
                   </span>
-                )}
+                ) : null}
               </li>
             ))}
           </ul>

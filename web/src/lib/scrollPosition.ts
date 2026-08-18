@@ -1,3 +1,5 @@
+import { z } from "zod";
+
 /**
  * Snapshot / restore helpers for message-list scroll position across
  * editor enter/exit and edit completion reloads.
@@ -14,6 +16,27 @@ export type ScrollSnapshot = {
   anchorOffset?: number;
 };
 
+/** Validated shape of a snapshot persisted in sessionStorage. */
+const scrollSnapshotSchema = z.object({
+  scrollTop: z.number(),
+  anchorMessageId: z.string().nullable().optional(),
+  anchorOffset: z.number().optional(),
+});
+
+/** A child element the scroll helpers read (id + bounding rect only). */
+export interface ScrollableElementChild {
+  id?: string;
+  getBoundingClientRect(): { top: number; bottom: number };
+}
+
+/** The minimal element surface the scroll helpers actually use. */
+export interface ScrollableElement {
+  scrollTop: number;
+  getBoundingClientRect(): { top: number; bottom: number };
+  querySelectorAll(selectors: string): Iterable<ScrollableElementChild>;
+  querySelector(selectors: string): ScrollableElementChild | null;
+}
+
 export function scrollStorageKey(sectionId: string, mode: "read" | "edit"): string {
   return `${MESSAGE_SCROLL_KEY_PREFIX}${mode}.${sectionId}`;
 }
@@ -23,7 +46,7 @@ export function saveScrollSnapshot(
   mode: "read" | "edit",
   snapshot: ScrollSnapshot
 ): void {
-  if (typeof sessionStorage === "undefined") return;
+  if (!("sessionStorage" in globalThis)) return;
   try {
     sessionStorage.setItem(
       scrollStorageKey(sectionId, mode),
@@ -38,13 +61,13 @@ export function loadScrollSnapshot(
   sectionId: string,
   mode: "read" | "edit"
 ): ScrollSnapshot | null {
-  if (typeof sessionStorage === "undefined") return null;
+  if (!("sessionStorage" in globalThis)) return null;
   try {
     const raw = sessionStorage.getItem(scrollStorageKey(sectionId, mode));
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as ScrollSnapshot;
-    if (!parsed || typeof parsed.scrollTop !== "number") return null;
-    return parsed;
+    const parsed = scrollSnapshotSchema.safeParse(JSON.parse(raw));
+    if (!parsed.success) return null;
+    return parsed.data;
   } catch {
     return null;
   }
@@ -54,7 +77,7 @@ export function clearScrollSnapshot(
   sectionId: string,
   mode: "read" | "edit"
 ): void {
-  if (typeof sessionStorage === "undefined") return;
+  if (!("sessionStorage" in globalThis)) return;
   try {
     sessionStorage.removeItem(scrollStorageKey(sectionId, mode));
   } catch {
@@ -67,8 +90,8 @@ export function clearScrollSnapshot(
  * Prefers an anchor message currently near the top of the viewport.
  */
 export function captureListScroll(
-  listEl: HTMLElement,
-  messageIdFromEl?: (el: Element) => string | null
+  listEl: ScrollableElement,
+  messageIdFromEl?: (el: ScrollableElementChild) => string | null
 ): ScrollSnapshot {
   const scrollTop = listEl.scrollTop;
   const listRect = listEl.getBoundingClientRect();
@@ -82,7 +105,7 @@ export function captureListScroll(
     if (rect.bottom >= listRect.top + 4) {
       anchorMessageId = messageIdFromEl
         ? messageIdFromEl(node)
-        : node.id.replace(/^msg-/, "") || null;
+        : (node.id || "").replace(/^msg-/, "") || null;
       anchorOffset = rect.top - listRect.top;
       break;
     }
@@ -96,7 +119,7 @@ export function captureListScroll(
  * Returns true if restore was applied.
  */
 export function restoreListScroll(
-  listEl: HTMLElement,
+  listEl: ScrollableElement,
   snapshot: ScrollSnapshot | null | undefined
 ): boolean {
   if (!snapshot) return false;
@@ -104,7 +127,7 @@ export function restoreListScroll(
   if (snapshot.anchorMessageId) {
     const el = listEl.querySelector(
       `#msg-${CSS.escape(snapshot.anchorMessageId)}`
-    ) as HTMLElement | null;
+    );
     if (el) {
       const listRect = listEl.getBoundingClientRect();
       const elRect = el.getBoundingClientRect();
@@ -128,7 +151,7 @@ export function saveSharedSectionScroll(
   sectionId: string,
   snapshot: ScrollSnapshot
 ): void {
-  if (typeof sessionStorage === "undefined") return;
+  if (!("sessionStorage" in globalThis)) return;
   try {
     sessionStorage.setItem(
       sharedSectionScrollKey(sectionId),
@@ -142,13 +165,13 @@ export function saveSharedSectionScroll(
 export function loadSharedSectionScroll(
   sectionId: string
 ): ScrollSnapshot | null {
-  if (typeof sessionStorage === "undefined") return null;
+  if (!("sessionStorage" in globalThis)) return null;
   try {
     const raw = sessionStorage.getItem(sharedSectionScrollKey(sectionId));
     if (!raw) return null;
-    const parsed = JSON.parse(raw) as ScrollSnapshot;
-    if (!parsed || typeof parsed.scrollTop !== "number") return null;
-    return parsed;
+    const parsed = scrollSnapshotSchema.safeParse(JSON.parse(raw));
+    if (!parsed.success) return null;
+    return parsed.data;
   } catch {
     return null;
   }

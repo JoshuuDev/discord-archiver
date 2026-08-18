@@ -181,7 +181,9 @@ export function EditSpeakerModal({
           discordUserId: message.authorId,
           sectionId: scope === "session" ? sectionId : null,
           nickname: nickname.trim() || null,
-          ...(avatarKey !== undefined ? { avatarKey } : {}),
+          // avatarKey: undefined is dropped by JSON.stringify (absent field →
+          // API keeps existing), matching the previous conditional spread.
+          avatarKey,
           characterPresetId: selectedPresetId,
           baseSectionVersion: sectionVersion,
           baseGlobalVersion: globalVersion,

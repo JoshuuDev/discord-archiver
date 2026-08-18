@@ -77,7 +77,7 @@ export async function GET(_req: Request, { params }: Props) {
         e.type === "settings_change"
           ? `settings: ${e.key ?? "?"}`
           : `click: ${e.key ?? "?"}`,
-      detail: (e.detail as Record<string, unknown> | null) ?? undefined,
+      detail: e.detail ?? undefined,
     })),
   ]
     .sort((a, b) => b.at.localeCompare(a.at))

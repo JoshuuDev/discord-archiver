@@ -161,11 +161,13 @@ export function CharacterPresetsManager({
         const res = await fetch(apiBase, {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
+          // avatarKey: undefined is dropped by JSON.stringify, matching the
+          // previous conditional spread (absent field → API keeps existing).
           body: JSON.stringify({
             id: editingId,
             name: name.trim(),
             note: note.trim() || null,
-            ...(avatarKey !== undefined ? { avatarKey } : {}),
+            avatarKey,
           }),
         });
         const data = await res.json();
@@ -370,6 +372,7 @@ export function CharacterPresetsManager({
           <select
             value={listSort}
             onChange={(e) =>
+              // SAFETY: the select renders exactly these three option values.
               setListSort(e.target.value as "alpha" | "most_used" | "recent")
             }
             className="bg-[var(--discord-channel)] border border-[#1e1f22] rounded-md px-2 py-1.5 text-xs text-heading"

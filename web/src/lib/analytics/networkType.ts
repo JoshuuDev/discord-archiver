@@ -5874,6 +5874,11 @@ function getCompiled(): CompiledRanges {
   return compiled;
 }
 
+/** True when a matched range name is one of the known network buckets. */
+function isNetworkType(value: string | null): value is NetworkType {
+  return value === "tor" || value === "proxy" || value === "hosting";
+}
+
 /**
  * Network class of a visitor IP, or null for a missing/invalid IP.
  * Precedence: tor → proxy → hosting; everything else is "residential".
@@ -5882,5 +5887,5 @@ export function classifyNetwork(ip: string | null | undefined): NetworkType | nu
   if (!ip) return null;
   if (ipToBigInt(ip) === null) return null;
   const hit = matchIp(ip, getCompiled());
-  return (hit as NetworkType) ?? "residential";
+  return isNetworkType(hit) ? hit : "residential";
 }

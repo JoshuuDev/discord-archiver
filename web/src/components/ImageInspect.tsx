@@ -20,7 +20,7 @@ function formatBytes(n: number | null | undefined): string {
 
 function formatDate(d: string | Date | null | undefined): string {
   if (!d) return "Unknown date";
-  const dt = typeof d === "string" ? new Date(d) : d;
+  const dt = d instanceof Date ? d : new Date(d);
   if (Number.isNaN(dt.getTime())) return "Unknown date";
   return dt.toLocaleString(undefined, {
     year: "numeric",

@@ -34,10 +34,10 @@ function execCopyText(text: string): boolean {
 
 /** Copy plain text; prefers Clipboard API, falls back to execCommand. */
 export async function copyTextToClipboard(text: string): Promise<boolean> {
-  if (typeof text !== "string" || text.length === 0) return false;
+  if (text.length === 0) return false;
 
   // Try modern API first (HTTPS / localhost)
-  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+  if (globalThis.navigator !== undefined && navigator.clipboard?.writeText) {
     try {
       await navigator.clipboard.writeText(text);
       return true;
@@ -61,7 +61,7 @@ export async function copyImageOrUrl(
   // Attempt binary image copy (needs secure context + CORS-friendly source)
   try {
     if (
-      typeof ClipboardItem !== "undefined" &&
+      globalThis.ClipboardItem !== undefined &&
       navigator.clipboard?.write
     ) {
       const res = await fetch(url, { mode: "cors" });
@@ -70,7 +70,7 @@ export async function copyImageOrUrl(
         const type = blob.type || "image/png";
         // ClipboardItem often only accepts image/png
         let itemBlob = blob;
-        if (type !== "image/png" && typeof createImageBitmap === "function") {
+        if (type !== "image/png" && globalThis.createImageBitmap !== undefined) {
           try {
             const bmp = await createImageBitmap(blob);
             const canvas = document.createElement("canvas");

@@ -67,15 +67,17 @@ export function dayKey(d: Date, timeZone = "UTC"): string {
  * by design, so a visitor crossing a local midnight within one UTC day can be
  * under- or double-counted across local-day buckets. View counts are exact.
  */
+export interface HourlyBuckets {
+  hourOfDay: number[];
+  last24h: { hour: string; views: number }[];
+}
+
 export function computeHourly(
   rows: HourlyRow[],
   now: Date,
   timeZone = "UTC"
-): {
-  hourOfDay: number[];
-  last24h: { hour: string; views: number }[];
-} {
-  const hourOfDay = new Array<number>(24).fill(0);
+): HourlyBuckets {
+  const hourOfDay = Array.from({ length: 24 }, () => 0);
   const hourMs = 3_600_000;
   const currentHourStart = Math.floor(now.getTime() / hourMs) * hourMs;
   const oldest = currentHourStart - 23 * hourMs;

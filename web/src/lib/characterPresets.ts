@@ -56,7 +56,7 @@ export function toPresetDto(
   userUsage?: { useCount: number; lastUsedAt: Date | null }
 ): CharacterPresetDto {
   const ownerId = p.ownerId ?? null;
-  return {
+  const dto: CharacterPresetDto = {
     id: p.id,
     name: p.name,
     avatarKey: p.avatarKey,
@@ -69,14 +69,13 @@ export function toPresetDto(
     updatedById: p.updatedById,
     createdAt: p.createdAt,
     updatedAt: p.updatedAt,
-    ...(usageCount !== undefined ? { usageCount } : {}),
-    ...(userUsage
-      ? {
-          userUseCount: userUsage.useCount,
-          userLastUsedAt: userUsage.lastUsedAt,
-        }
-      : {}),
   };
+  if (usageCount !== undefined) dto.usageCount = usageCount;
+  if (userUsage) {
+    dto.userUseCount = userUsage.useCount;
+    dto.userLastUsedAt = userUsage.lastUsedAt;
+  }
+  return dto;
 }
 
 /** Record that a user used a preset (selector apply / speaker save). */
@@ -150,7 +149,7 @@ export async function resolveCharacterPresetId(opts: {
     return { ok: true, characterPresetId: null };
   }
 
-  if (typeof requestPresetId === "string") {
+  if (requestPresetId !== undefined) {
     const preset = await prisma.characterPreset.findFirst({
       where: { id: requestPresetId, deletedAt: null },
     });

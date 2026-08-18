@@ -12,7 +12,7 @@
  *   npx tsx scripts/dedupe-attachments.ts --section <id>
  */
 
-import { PrismaClient } from "@prisma/client";
+import { Prisma, PrismaClient } from "@prisma/client";
 
 const prisma = new PrismaClient();
 const apply = process.argv.includes("--apply");
@@ -36,11 +36,12 @@ function groupKey(a: {
 }
 
 async function main() {
+  const where: Prisma.MessageWhereInput = { hasAttachments: true };
+  if (sectionId) {
+    where.sectionId = sectionId;
+  }
   const messages = await prisma.message.findMany({
-    where: {
-      hasAttachments: true,
-      ...(sectionId ? { sectionId } : {}),
-    },
+    where,
     select: {
       id: true,
       sectionId: true,

@@ -1,4 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
+import { z } from "zod";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { parseSettings } from "@/lib/settings";
@@ -31,13 +33,15 @@ export async function PATCH(req: NextRequest) {
   }
 
   const body = await req.json().catch(() => null);
-  if (!body || typeof body !== "object") {
+  const patchBody = z
+    .object({ settings: z.unknown().optional() })
+    .passthrough()
+    .safeParse(body);
+  if (!patchBody.success) {
     return NextResponse.json({ error: "Invalid body" }, { status: 400 });
   }
 
-  const next = parseSettings(
-    (body as { settings?: unknown }).settings ?? body
-  );
+  const next = parseSettings(patchBody.data.settings ?? body);
 
   // Analytics: capture per-key before/after diffs (best-effort, server-side).
   const before = await prisma.appUser.findUnique({
@@ -47,13 +51,18 @@ export async function PATCH(req: NextRequest) {
 
   const user = await prisma.appUser.update({
     where: { id: discordId },
-    data: { settings: next as object },
+    // SAFETY: UserSettings fields are all JSON primitives (boolean | string),
+    // so the object is a valid value for the Json `settings` column.
+    data: { settings: next as Prisma.InputJsonValue },
     select: { settings: true },
   });
 
   await recordSettingsChanges(
     discordId,
-    settingsDiff(parseSettings(before?.settings), parseSettings(user.settings))
+    settingsDiff(
+      { ...parseSettings(before?.settings) },
+      { ...parseSettings(user.settings) }
+    )
   );
 
   return NextResponse.json({

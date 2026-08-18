@@ -96,7 +96,7 @@ export function CharacterPresetSelector({
   useEffect(() => {
     if (!open) return;
     const onDoc = (e: MouseEvent) => {
-      if (!rootRef.current?.contains(e.target as Node)) setOpen(false);
+      if (!rootRef.current?.contains(e.target instanceof Node ? e.target : null)) setOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") setOpen(false);
@@ -238,6 +238,7 @@ export function CharacterPresetSelector({
               <select
                 value={sort}
                 onChange={(e) =>
+                  // SAFETY: the select renders exactly these three option values.
                   setSort(e.target.value as "alpha" | "most_used" | "recent")
                 }
                 className="flex-1 bg-[var(--discord-channel)] border border-[#1e1f22] rounded px-1.5 py-1 text-xs text-heading"

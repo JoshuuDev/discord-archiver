@@ -1,6 +1,18 @@
 import { NextRequest, NextResponse } from "next/server";
+import type { Prisma } from "@prisma/client";
+import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+
+/** Fields accepted on chapter create/update/delete bodies; garbage degrades per-field. */
+const chapterBodySchema = z.object({
+  id: z.string().optional(),
+  name: z.string().optional(),
+  description: z.string().nullable().optional().catch(null),
+  order: z.number().optional().catch(undefined),
+  orderedIds: z.array(z.string()).optional(),
+  sectionIds: z.array(z.string()).optional(),
+});
 
 export async function GET() {
   const session = await requireAdmin();
@@ -70,8 +82,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
-  const name = typeof body.name === "string" ? body.name.trim() : "";
+  const body = chapterBodySchema.parse(await req.json());
+  const name = body.name?.trim() ?? "";
   if (!name) {
     return NextResponse.json({ error: "Name is required" }, { status: 400 });
   }
@@ -82,8 +94,7 @@ export async function POST(req: NextRequest) {
   const chapter = await prisma.chapter.create({
     data: {
       name,
-      description:
-        typeof body.description === "string" ? body.description.trim() || null : null,
+      description: body.description?.trim() || null,
       order,
     },
   });
@@ -97,11 +108,11 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
+  const body = chapterBodySchema.parse(await req.json());
 
   // Reorder chapters: { orderedIds: string[] }
   if (Array.isArray(body.orderedIds) && !body.id) {
-    const orderedIds = body.orderedIds as string[];
+    const orderedIds = body.orderedIds;
     await prisma.$transaction(
       orderedIds.map((id, index) =>
         prisma.chapter.update({
@@ -113,7 +124,7 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ ok: true, reordered: orderedIds.length });
   }
 
-  const id = body.id as string | undefined;
+  const id = body.id;
   if (!id) {
     return NextResponse.json({ error: "id required" }, { status: 400 });
   }
@@ -123,8 +134,9 @@ export async function PATCH(req: NextRequest) {
     return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
   }
 
-  const data: { name?: string; description?: string | null; order?: number } = {};
-  if (typeof body.name === "string") {
+  type ChapterUpdateData = { name?: string; description?: string | null; order?: number };
+  const data: ChapterUpdateData = {};
+  if (body.name !== undefined) {
     const name = body.name.trim();
     if (!name) {
       return NextResponse.json({ error: "Name cannot be empty" }, { status: 400 });
@@ -132,28 +144,26 @@ export async function PATCH(req: NextRequest) {
     data.name = name;
   }
   if (body.description !== undefined) {
-    data.description =
-      typeof body.description === "string"
-        ? body.description.trim() || null
-        : null;
+    data.description = body.description?.trim() || null;
   }
-  if (typeof body.order === "number" && Number.isFinite(body.order)) {
+  if (body.order !== undefined && Number.isFinite(body.order)) {
     data.order = body.order;
   }
 
   // Exclusive section membership
   if (Array.isArray(body.sectionIds)) {
-    const sectionIds = body.sectionIds as string[];
+    const sectionIds = body.sectionIds;
     await prisma.$transaction(async (tx) => {
       if (Object.keys(data).length > 0) {
         await tx.chapter.update({ where: { id }, data });
       }
       // Clear sections currently on this chapter but not in the new list
+      const where: Prisma.SectionWhereInput = { chapterId: id };
+      if (sectionIds.length > 0) {
+        where.id = { notIn: sectionIds };
+      }
       await tx.section.updateMany({
-        where: {
-          chapterId: id,
-          ...(sectionIds.length > 0 ? { id: { notIn: sectionIds } } : {}),
-        },
+        where,
         data: { chapterId: null },
       });
       // Assign listed sections to this chapter (moves from other chapters)
@@ -193,8 +203,8 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
-  const id = body.id as string | undefined;
+  const body = chapterBodySchema.parse(await req.json());
+  const id = body.id;
   if (!id) {
     return NextResponse.json({ error: "id required" }, { status: 400 });
   }
