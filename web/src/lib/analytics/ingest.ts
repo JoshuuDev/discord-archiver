@@ -80,12 +80,39 @@ async function readLogChunk(
   }
 }
 
+/** First-line hash of the live access log (used to detect copytruncate). */
+async function peekLiveHeadHash(): Promise<string | null> {
+  const p = path.join(/*turbopackIgnore: true*/ LOG_DIR, LIVE_FILE);
+  try {
+    const fh = await fs.open(p, "r");
+    try {
+      const buf = Buffer.alloc(8192);
+      const { bytesRead } = await fh.read(buf, 0, 8192, 0);
+      return hashFirstLine(buf.subarray(0, bytesRead).toString("utf8"));
+    } finally {
+      await fh.close();
+    }
+  } catch {
+    return null;
+  }
+}
+
+/** SHA-256 of the first complete line, or null if the file has none yet. */
+export function hashFirstLine(text: string): string | null {
+  const nl = text.indexOf("\n");
+  if (nl <= 0) return null;
+  return createHash("sha256").update(text.slice(0, nl)).digest("hex");
+}
+
 /**
  * Start byte for a log file on ingest.
  *
  * Live file: the stored watermark, or 0 on first run. logrotate's
  * copytruncate empties the live file in place every night, so a watermark
- * past EOF means "rotated since last read" → restart from 0.
+ * past EOF means "rotated since last read" → restart from 0. If the new
+ * day's file grows past the old watermark before anyone opens the
+ * dashboard, size-alone cannot see the rotation — `liveHeadChanged` is the
+ * first-line hash flip that catches that case.
  *
  * Archives: skip only when the same NAME holds the same SIZE as last time.
  * logrotate recycles archive names nightly (.1 → .2, …), so a name match
@@ -96,9 +123,11 @@ async function readLogChunk(
 export function ingestStartFor(
   fileName: string,
   state: ReadonlyMap<string, number>,
-  fileSize: number
+  fileSize: number,
+  liveHeadChanged = false
 ): number {
   if (fileName === LIVE_FILE) {
+    if (liveHeadChanged) return 0;
     const watermark = state.get(LIVE_FILE) ?? 0;
     return fileSize < watermark ? 0 : watermark;
   }
@@ -166,6 +195,9 @@ async function runIngest(): Promise<IngestResult> {
   const states = await prisma.ingestState.findMany();
   const stateMap = new Map(states.map((s) => [s.fileName, Number(s.byteOffset)]));
   const seenHashes = seenArchiveHashes(states);
+  const liveStoredHash =
+    states.find((s) => s.fileName === LIVE_FILE)?.contentHash ?? null;
+  const liveHeadHash = await peekLiveHeadHash();
 
   let filesProcessed = 0;
   let rowsInserted = 0;
@@ -184,7 +216,12 @@ async function runIngest(): Promise<IngestResult> {
       .catch(() => null);
     if (!stat) continue;
 
-    const start = ingestStartFor(fileName, stateMap, stat.size);
+    const liveHeadChanged =
+      fileName === LIVE_FILE &&
+      liveStoredHash !== null &&
+      liveHeadHash !== null &&
+      liveStoredHash !== liveHeadHash;
+    const start = ingestStartFor(fileName, stateMap, stat.size, liveHeadChanged);
     if (start === -1) continue;
 
     const chunk = await readLogChunk(fileName, start);
@@ -194,7 +231,9 @@ async function runIngest(): Promise<IngestResult> {
     // Archives are identified by CONTENT, not name: logrotate recycles
     // names nightly, so a rotated-in file may carry bytes already ingested
     // under an older name. Skip those (record the name so the size fast
-    // path covers it on the next run).
+    // path covers it on the next run). The live file stores the first-line
+    // hash instead, so a copytruncate rewrite is visible even after the
+    // new file has grown past yesterday's watermark.
     let contentHash: string | null = null;
     if (fileName !== LIVE_FILE) {
       contentHash = createHash("sha256").update(chunk.text).digest("hex");
@@ -216,6 +255,7 @@ async function runIngest(): Promise<IngestResult> {
       }
     }
     await flush();
+    if (fileName === LIVE_FILE) contentHash = liveHeadHash;
     if (contentHash) seenHashes.add(contentHash);
 
     await prisma.ingestState.upsert({

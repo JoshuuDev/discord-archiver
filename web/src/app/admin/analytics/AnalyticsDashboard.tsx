@@ -167,6 +167,10 @@ export function AnalyticsDashboard() {
 
       <Card title="Daily views (public, non-bot)">
         <BarChart data={data.daily.map((d) => ({ label: d.day, views: d.views }))} />
+        <p className="text-xs text-[var(--discord-muted)]/70 mt-3">
+          Archive pages only (home, section, legal). Images, API calls, and
+          redirects are not views.
+        </p>
       </Card>
 
       <Card title="Views by hour">

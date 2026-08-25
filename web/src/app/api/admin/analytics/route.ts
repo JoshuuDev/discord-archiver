@@ -2,13 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { ingestCaddyLogs } from "@/lib/analytics/ingest";
-import { computeHourly, dayKey } from "@/lib/analytics/traffic";
+import { computeHourly, dayKey, PUBLIC_ROUTE_TYPES } from "@/lib/analytics/traffic";
 
 export const dynamic = "force-dynamic";
 
 const WINDOW_DAYS = 30;
-/** Route types that count as "public pageviews" (api/admin/editor/other are not). */
-const PUBLIC_ROUTES = ["home", "section", "legal", "file"];
 
 /** Validates an IANA timezone name; returns undefined for missing/invalid. */
 function validTimeZone(tz: string | null): string | undefined {
@@ -49,7 +47,8 @@ export async function GET(req: NextRequest) {
   const allViews = await prisma.pageView.findMany({
     where: {
       createdAt: { gte: since },
-      routeType: { in: PUBLIC_ROUTES },
+      routeType: { in: [...PUBLIC_ROUTE_TYPES] },
+      status: { in: [200, 304] },
     },
     select: {
       createdAt: true,

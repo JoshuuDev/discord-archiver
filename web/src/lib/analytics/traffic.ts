@@ -8,6 +8,22 @@
  * full ICU — no dependency needed).
  */
 
+/** Archive pages that count as a visit. Images, API, admin, and scanners do not. */
+export const PUBLIC_ROUTE_TYPES = ["home", "section", "legal"] as const;
+
+export type PublicRouteType = (typeof PUBLIC_ROUTE_TYPES)[number];
+
+/** True when a stored PageView should appear on the public traffic cards. */
+export function isPublicPageView(row: {
+  routeType: string;
+  status: number;
+}): boolean {
+  return (
+    (PUBLIC_ROUTE_TYPES as readonly string[]).includes(row.routeType) &&
+    (row.status === 200 || row.status === 304)
+  );
+}
+
 /** Minimal structural row type — the route's prisma rows satisfy this. */
 export interface HourlyRow {
   createdAt: Date;

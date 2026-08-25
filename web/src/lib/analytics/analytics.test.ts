@@ -12,8 +12,8 @@ import { matchCrawlerIp } from "./botIps";
 import { classifyNetwork } from "./networkType";
 import { cidrToRange, ipv4ToInt, ipv6ToBigInt } from "./cidr";
 import { normalizeQuery } from "./searchEvents";
-import { computeHourly, dayKey, hourKey } from "./traffic";
-import { ingestStartFor, lineToPageView, seenArchiveHashes } from "./ingest";
+import { computeHourly, dayKey, hourKey, isPublicPageView } from "./traffic";
+import { hashFirstLine, ingestStartFor, lineToPageView, seenArchiveHashes } from "./ingest";
 
 // --- parseCaddyLine: valid line ---
 const VALID = `{"level":"info","ts":1786420816.2706532,"logger":"http.log.access.log0","msg":"handled request","request":{"remote_ip":"203.0.113.10","remote_port":"43154","client_ip":"203.0.113.10","proto":"HTTP/2.0","method":"GET","host":"archive.example.com","uri":"/archive/section/abc123?x=1","headers":{"Referer":["https://discord.com/channels/1"],"User-Agent":["Mozilla/5.0 Firefox/152.0"]}},"bytes_read":0,"user_id":"","duration":0.010702548,"size":6955,"status":200}`;
@@ -73,7 +73,11 @@ assert.deepEqual(classifyPath("/files/messages/123456789012345678/abc.png"), {
 });
 assert.equal(classifyPath("/files/avatars/xyz.png").routeType, "file");
 assert.equal(classifyPath("/favicon.ico").routeType, "other");
-assert.equal(classifyPath("/").routeType, "other", "root redir is not a pageview");
+assert.equal(
+  classifyPath("/").routeType,
+  "home",
+  "Caddy rewrites / to /archive — the public homepage is logged as /"
+);
 
 // RSC noise: query is stripped before classification
 {
@@ -139,6 +143,16 @@ const PREFETCH = VALID.replace(
     "archive name recycled with different bytes → re-read (hash dedup decides)"
   );
   assert.equal(ingestStartFor("access.log.2.gz", state, 10), 0, "unseen archive ingested from 0");
+  assert.equal(
+    ingestStartFor("access.log", state, 5000, true),
+    0,
+    "live first-line hash changed (copytruncate grew past old watermark) → restart at 0"
+  );
+  assert.equal(
+    ingestStartFor("access.log", state, 5000, false),
+    1234,
+    "same first line → still tail from watermark"
+  );
 }
 
 // --- seenArchiveHashes: dedup set from state rows, nulls ignored ---
@@ -393,6 +407,25 @@ assert.equal(
   const h = computeHourly([mk("2026-08-12T14:10:00Z")], now, "America/New_York");
   assert.equal(h.hourOfDay[10], 1, "14:10Z = 10:10 EDT -> hourOfDay[10]");
   assert.equal(h.last24h[23].hour, "2026-08-12T10", "current local hour is the newest bucket");
+}
+
+// --- public pageview filter: pages only, successful responses only ---
+assert.equal(isPublicPageView({ routeType: "home", status: 200 }), true);
+assert.equal(isPublicPageView({ routeType: "section", status: 304 }), true);
+assert.equal(isPublicPageView({ routeType: "legal", status: 200 }), true);
+assert.equal(isPublicPageView({ routeType: "file", status: 200 }), false, "images are not page views");
+assert.equal(isPublicPageView({ routeType: "home", status: 308 }), false, "redirects are not page views");
+assert.equal(isPublicPageView({ routeType: "api", status: 200 }), false);
+assert.equal(isPublicPageView({ routeType: "other", status: 200 }), false);
+
+{
+  assert.equal(hashFirstLine(""), null);
+  assert.equal(hashFirstLine("no newline"), null);
+  const a = hashFirstLine("{\"ts\":1}\nrest");
+  const b = hashFirstLine("{\"ts\":1}\nDIFFERENT rest");
+  const c = hashFirstLine("{\"ts\":2}\nrest");
+  assert.ok(a && a === b, "same first line → same hash");
+  assert.ok(c && a !== c, "different first line → different hash");
 }
 
 console.log("analytics tests passed");

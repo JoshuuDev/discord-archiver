@@ -126,7 +126,8 @@ const FILES_MSG_RE = /^\/files\/messages\/([^/]+)\//;
 
 /** Map a request path to a route bucket + extractable ids. */
 export function classifyPath(path: string): PathClass {
-  if (path === "/archive" || path === "/archive/") {
+  // Caddy rewrites / → /archive so the public homepage is logged as "/".
+  if (path === "/" || path === "/archive" || path === "/archive/") {
     return { routeType: "home", sectionId: null, messageId: null };
   }
   const sec = path.match(SECTION_RE);
