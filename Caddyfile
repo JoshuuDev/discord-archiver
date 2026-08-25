@@ -2,9 +2,9 @@
 # Production: <domain>.com (automatic HTTPS via Let's Encrypt)
 # Local lab: localhost (HTTP on :80)
 {$SITE_ADDRESS:localhost} {
-	# Serve the archive at / so inbound Referer survives (a 308 to /archive
-	# would replace it with this origin on the follow-up request).
-	rewrite / /archive
+	# Exact root only — path `/` is a prefix matcher and would catch every URL.
+	@root expression `{path} == "/"`
+	redir @root /archive 308
 
 	# Next.js with basePath /archive — keep the path (do not strip)
 	handle /archive* {
