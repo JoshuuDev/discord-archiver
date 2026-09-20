@@ -11,8 +11,10 @@ import {
   CharacterPresetSelector,
   type CharacterPresetOption,
 } from "./CharacterPresetSelector";
+import { runsForSelection, rangeIds } from "@/lib/characterSelection";
 
 export type SelectMode = "select" | "hover";
+export type SeparateStep = "mode" | "select" | "form";
 
 interface Props {
   active: boolean;
@@ -31,6 +33,12 @@ interface Props {
   onSelectModeChange: (mode: SelectMode) => void;
   rangeAnchorId: string | null;
   onRangeAnchorChange: (id: string | null) => void;
+  /** Current step, lifted so the parent can gate Shift range selection. */
+  onStepChange: (step: SeparateStep) => void;
+  /** Empties the selection (parent owns it). */
+  onClearSelection: () => void;
+  /** True while Shift is held on the Select step. */
+  shiftRangeActive?: boolean;
 }
 
 export function SeparateCharacterFlow({
@@ -48,9 +56,12 @@ export function SeparateCharacterFlow({
   onSelectModeChange,
   rangeAnchorId,
   onRangeAnchorChange,
+  onStepChange,
+  onClearSelection,
+  shiftRangeActive,
 }: Props) {
   const { toast } = useToast();
-  const [step, setStep] = useState<"mode" | "select" | "form">("mode");
+  const [step, setStep] = useState<SeparateStep>("mode");
   const [nickname, setNickname] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
@@ -66,6 +77,10 @@ export function SeparateCharacterFlow({
   const [filePreviewUrl, setFilePreviewUrl] = useState<string | null>(null);
 
   const targetAuthorId = originMessage?.authorId ?? null;
+
+  useEffect(() => {
+    onStepChange(step);
+  }, [step, onStepChange]);
 
   useEffect(() => {
     if (!active) {
@@ -102,6 +117,21 @@ export function SeparateCharacterFlow({
             if (s.avatarKey) setPresetAvatarKey(s.avatarKey);
             if (s.avatarUrl) setPresetAvatarUrl(s.avatarUrl);
           }
+          // Seed the selection with the character's stored ranges so an edit
+          // keeps them (the PATCH replaces the whole range set).
+          const stored = Array.isArray(s.ranges) ? s.ranges : [];
+          if (stored.length && originMessage) {
+            const union = new Set<string>();
+            for (const r of stored) {
+              rangeIds(
+                messages,
+                r.startMessageId,
+                r.endMessageId,
+                originMessage.authorId
+              ).forEach((mid) => union.add(mid));
+            }
+            if (union.size) onSelectedIdsChange(union);
+          }
         } catch {
           // ignore
         }
@@ -122,6 +152,13 @@ export function SeparateCharacterFlow({
   const orderedSelected = useMemo(() => {
     return messages.filter((m) => selectedIds.has(m.id));
   }, [messages, selectedIds]);
+
+  /** Selected messages grouped into consecutive runs of this author. */
+  const selectedRuns = useMemo(
+    () =>
+      targetAuthorId ? runsForSelection(messages, targetAuthorId, selectedIds) : [],
+    [messages, targetAuthorId, selectedIds]
+  );
 
   const previewAvatarUrl = useMemo(
     () =>
@@ -184,9 +221,12 @@ export function SeparateCharacterFlow({
   }
 
   async function createOrUpdate() {
-    if (!targetAuthorId || orderedSelected.length === 0) return;
-    const startMessageId = orderedSelected[0].id;
-    const endMessageId = orderedSelected[orderedSelected.length - 1].id;
+    if (!targetAuthorId) return;
+    const runs = runsForSelection(messages, targetAuthorId, selectedIds);
+    if (runs.length === 0) {
+      toast("Select at least one message", "error");
+      return;
+    }
 
     setSaving(true);
     try {
@@ -210,8 +250,10 @@ export function SeparateCharacterFlow({
       const body = {
         sectionId,
         discordUserId: targetAuthorId,
-        startMessageId,
-        endMessageId,
+        ranges: runs.map((r) => ({
+          startMessageId: r.startMessageId,
+          endMessageId: r.endMessageId,
+        })),
         nickname: nickname.trim(),
         // avatarKey: undefined is dropped by JSON.stringify (absent field →
         // API keeps existing), matching the previous conditional spread.
@@ -242,7 +284,14 @@ export function SeparateCharacterFlow({
         return;
       }
       if (!res.ok) throw new Error(data.error || "Save failed");
-      toast(editSplitId ? "Character updated" : "Character created", "success");
+      toast(
+        editSplitId
+          ? "Character updated"
+          : runs.length > 1
+            ? `${runs.length} characters created`
+            : "Character created",
+        "success"
+      );
       onSaved();
     } catch (err) {
       toast(err instanceof Error ? err.message : String(err), "error");
@@ -312,12 +361,43 @@ export function SeparateCharacterFlow({
               <div className="text-sm font-semibold text-white">
                 Select messages for this character
               </div>
-              <p className="text-xs text-[var(--discord-muted)]">
-                {selectMode === "select" ? COPY.selectMode : COPY.hoverMode}{" "}
+              <p
+                className={cn(
+                  "text-xs",
+                  shiftRangeActive
+                    ? "text-[var(--discord-accent)]"
+                    : "text-[var(--discord-muted)]"
+                )}
+              >
+                {shiftRangeActive
+                  ? COPY.shiftRangeActive
+                  : selectMode === "select"
+                    ? COPY.selectMode
+                    : COPY.hoverMode}{" "}
                 Selected:{" "}
                 <span className="text-white font-medium">{selectedIds.size}</span>
+                {selectedRuns.length > 1 && (
+                  <>
+                    {" · "}
+                    <span className="text-white font-medium">
+                      {selectedRuns.length}
+                    </span>{" "}
+                    ranges
+                  </>
+                )}
               </p>
-              <div className="flex justify-end gap-2">
+              <p className="text-xs text-[var(--discord-muted)]">
+                {COPY.shiftRange}
+              </p>
+              <div className="flex items-center justify-end gap-2">
+                <button
+                  type="button"
+                  onClick={onClearSelection}
+                  disabled={selectedIds.size === 0}
+                  className="mr-auto text-sm text-[var(--discord-muted)] hover:text-white px-3 py-1.5 disabled:opacity-40"
+                >
+                  {COPY.clearSelection}
+                </button>
                 <button
                   type="button"
                   onClick={onCancel}
@@ -381,8 +461,16 @@ export function SeparateCharacterFlow({
               <p className="text-xs text-[var(--discord-muted)]">
                 Range: {orderedSelected[0]?.id} →{" "}
                 {orderedSelected[orderedSelected.length - 1]?.id} (
-                {orderedSelected.length} messages)
+                {orderedSelected.length}{" "}
+                {orderedSelected.length === 1 ? "message" : "messages"} ·{" "}
+                {selectedRuns.length}{" "}
+                {selectedRuns.length === 1 ? "character" : "characters"})
               </p>
+              {selectedRuns.length > 1 && (
+                <p className="text-xs text-[var(--discord-muted)]">
+                  {COPY.multiRangeNote(selectedRuns.length)}
+                </p>
+              )}
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
@@ -412,38 +500,4 @@ export function SeparateCharacterFlow({
   );
 }
 
-/** Helpers used by MessageList for selection clicks / hover. */
-export function toggleSelectMessage(
-  selected: Set<string>,
-  msg: MessageDto,
-  targetAuthorId: string,
-  toast: (m: string, t?: "error") => void
-): Set<string> {
-  if (msg.authorId !== targetAuthorId) {
-    toast(COPY.sameUserOnly, "error");
-    return selected;
-  }
-  const next = new Set(selected);
-  if (next.has(msg.id)) next.delete(msg.id);
-  else next.add(msg.id);
-  return next;
-}
-
-export function rangeSelectMessages(
-  messages: MessageDto[],
-  startId: string,
-  endId: string,
-  targetAuthorId: string
-): Set<string> {
-  const startIdx = messages.findIndex((m) => m.id === startId);
-  const endIdx = messages.findIndex((m) => m.id === endId);
-  if (startIdx < 0 || endIdx < 0) return new Set();
-  const lo = Math.min(startIdx, endIdx);
-  const hi = Math.max(startIdx, endIdx);
-  const next = new Set<string>();
-  for (let i = lo; i <= hi; i++) {
-    const m = messages[i];
-    if (m.authorId === targetAuthorId) next.add(m.id);
-  }
-  return next;
-}
+/** Selection helpers moved to `@/lib/characterSelection` (unit-tested there). */

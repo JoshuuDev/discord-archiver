@@ -17,6 +17,7 @@
     "test:combine": "npx --yes tsx src/lib/combineRange.test.ts",
     "test:presets": "npx --yes tsx src/lib/presetSort.test.ts",
     "test:clipboard": "npx --yes tsx src/lib/clipboard.test.ts",
+    "test:selection": "npx --yes tsx src/lib/characterSelection.test.ts",
     "test:contact": "npx --yes tsx src/lib/contact.test.ts",
     "test:analytics": "npx --yes tsx src/lib/analytics/analytics.test.ts",
     "test:activity": "npx --yes tsx src/lib/analytics/activity.test.ts",

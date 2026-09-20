@@ -48,10 +48,10 @@ import {
 import { EditSpeakerModal } from "./EditSpeakerModal";
 import {
   SeparateCharacterFlow,
-  rangeSelectMessages,
-  toggleSelectMessage,
   type SelectMode,
+  type SeparateStep,
 } from "./SeparateCharacterFlow";
+import { toggleSelected, unionRangeSelection } from "@/lib/characterSelection";
 import { useToast } from "./Toast";
 
 interface Props {
@@ -437,10 +437,81 @@ export function MessageList({
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
   const [selectMode, setSelectMode] = useState<SelectMode>("select");
   const [rangeAnchorId, setRangeAnchorId] = useState<string | null>(null);
+  const [shiftHeld, setShiftHeld] = useState(false);
+  const [splitStep, setSplitStep] = useState<SeparateStep>("mode");
+  /** Selection captured when the current range started (ranges add, never replace). */
+  const rangeBaselineRef = useRef<Set<string>>(new Set());
   const [sv, setSv] = useState(sectionVersion);
   const [gv, setGv] = useState(globalVersion);
 
   const isEdit = mode === "edit";
+
+  const shiftRangeActive =
+    isEdit && splitActive && splitStep === "select" && shiftHeld;
+  const effectiveMode: SelectMode = shiftRangeActive ? "hover" : selectMode;
+
+  /** Commit the in-progress range, keeping everything already selected. */
+  const commitRange = useCallback(
+    (endMsg?: MessageDto) => {
+      if (!rangeAnchorId || !splitOrigin) return;
+      const next = endMsg
+        ? unionRangeSelection(
+            rangeBaselineRef.current,
+            messages,
+            rangeAnchorId,
+            endMsg.id,
+            splitOrigin.authorId
+          )
+        : new Set(selectedIds); // Shift released: keep what is highlighted
+      rangeBaselineRef.current = next;
+      setSelectedIds(next);
+      setRangeAnchorId(null);
+    },
+    [rangeAnchorId, splitOrigin, messages, selectedIds]
+  );
+
+  // Keyup must see the live anchor without re-subscribing on every change.
+  const commitRangeRef = useRef<(() => void) | null>(null);
+  useEffect(() => {
+    commitRangeRef.current = () => commitRange();
+  }, [commitRange]);
+
+  const clearSelection = useCallback(() => {
+    rangeBaselineRef.current = new Set();
+    setRangeAnchorId(null);
+    setSelectedIds(new Set());
+  }, []);
+
+  // Shift held on the Separate Character Select step = temporary range mode.
+  // Listeners only exist while the tool is on that step, and never fire while
+  // the user is typing.
+  useEffect(() => {
+    if (!isEdit || !splitActive || splitStep !== "select") {
+      setShiftHeld(false);
+      return;
+    }
+    const isTypingTarget = (t: EventTarget | null) =>
+      t instanceof HTMLElement &&
+      (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName));
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== "Shift" || isTypingTarget(e.target)) return;
+      setShiftHeld(true);
+    };
+    const onKeyUp = (e: KeyboardEvent) => {
+      if (e.key !== "Shift") return;
+      setShiftHeld(false);
+      commitRangeRef.current?.();
+    };
+    const onBlur = () => setShiftHeld(false);
+    window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("blur", onBlur);
+    return () => {
+      window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("blur", onBlur);
+    };
+  }, [isEdit, splitActive, splitStep]);
 
   useEffect(() => {
     setSettings(readLocalSettings());
@@ -881,7 +952,7 @@ export function MessageList({
               onSelect: async () => {
                 if (
                   !confirm(
-                    "Delete this character split and restore original speaker?"
+                    "Delete this character (all of its ranges) and restore the original speaker?"
                   )
                 )
                   return;
@@ -979,45 +1050,63 @@ export function MessageList({
   const handleMessageClick = useCallback(
     (msg: MessageDto) => {
       if (!splitActive || !splitOrigin) return;
-      if (selectMode === "select") {
+      if (effectiveMode === "select") {
         setSelectedIds((prev) =>
-          toggleSelectMessage(prev, msg, splitOrigin.authorId, (m) =>
+          toggleSelected(prev, msg, splitOrigin.authorId, (m) =>
             toast(m, "error")
           )
         );
       } else {
-        // hover mode: first click sets anchor, second finalizes
+        // range mode: first click sets the anchor, second finalizes. Later
+        // ranges union onto the selection instead of replacing it.
+        if (msg.authorId !== splitOrigin.authorId) {
+          toast(COPY.sameUserOnly, "error");
+          return;
+        }
         if (!rangeAnchorId) {
-          if (msg.authorId !== splitOrigin.authorId) {
-            toast(COPY.sameUserOnly, "error");
-            return;
-          }
+          rangeBaselineRef.current = new Set(selectedIds);
           setRangeAnchorId(msg.id);
-          setSelectedIds(new Set([msg.id]));
-        } else {
-          if (msg.authorId !== splitOrigin.authorId) {
-            toast(COPY.sameUserOnly, "error");
-            return;
-          }
           setSelectedIds(
-            rangeSelectMessages(messages, rangeAnchorId, msg.id, splitOrigin.authorId)
+            unionRangeSelection(
+              rangeBaselineRef.current,
+              messages,
+              msg.id,
+              msg.id,
+              splitOrigin.authorId
+            )
           );
-          setRangeAnchorId(null);
+        } else {
+          commitRange(msg);
         }
       }
     },
-    [splitActive, splitOrigin, selectMode, rangeAnchorId, messages, toast]
+    [
+      splitActive,
+      splitOrigin,
+      effectiveMode,
+      rangeAnchorId,
+      selectedIds,
+      messages,
+      toast,
+      commitRange,
+    ]
   );
 
   const handleMessageHover = useCallback(
     (msg: MessageDto) => {
-      if (!splitActive || selectMode !== "hover" || !rangeAnchorId || !splitOrigin)
+      if (!splitActive || effectiveMode !== "hover" || !rangeAnchorId || !splitOrigin)
         return;
       setSelectedIds(
-        rangeSelectMessages(messages, rangeAnchorId, msg.id, splitOrigin.authorId)
+        unionRangeSelection(
+          rangeBaselineRef.current,
+          messages,
+          rangeAnchorId,
+          msg.id,
+          splitOrigin.authorId
+        )
       );
     },
-    [splitActive, selectMode, rangeAnchorId, splitOrigin, messages]
+    [splitActive, effectiveMode, rangeAnchorId, splitOrigin, messages]
   );
 
   if (messages.length === 0) {
@@ -1129,7 +1218,7 @@ export function MessageList({
                 : undefined
             }
             onMouseEnter={
-              splitActive && selectMode === "hover"
+              splitActive && effectiveMode === "hover"
                 ? () => handleMessageHover(msg)
                 : undefined
             }
@@ -1630,6 +1719,8 @@ export function MessageList({
           setEditSplitId(null);
           setSelectedIds(new Set());
           setRangeAnchorId(null);
+          rangeBaselineRef.current = new Set();
+          setShiftHeld(false);
         }}
         onSaved={() => {
           setSplitActive(false);
@@ -1637,6 +1728,8 @@ export function MessageList({
           setEditSplitId(null);
           setSelectedIds(new Set());
           setRangeAnchorId(null);
+          rangeBaselineRef.current = new Set();
+          setShiftHeld(false);
           reload();
         }}
         selectedIds={selectedIds}
@@ -1645,6 +1738,9 @@ export function MessageList({
         onSelectModeChange={setSelectMode}
         rangeAnchorId={rangeAnchorId}
         onRangeAnchorChange={setRangeAnchorId}
+        onStepChange={setSplitStep}
+        onClearSelection={clearSelection}
+        shiftRangeActive={shiftRangeActive}
       />
     )}
     </>
