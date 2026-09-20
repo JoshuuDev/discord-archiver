@@ -638,7 +638,7 @@ html[data-text-size="large"] .archive-message-list .discord-content {
 }
 
 html[data-layout="compact"] .archive-message-list {
-  padding-top: 0.5rem;
+  padding-top: 0;
   padding-bottom: 0.5rem;
 }
 html[data-layout="compact"] .archive-message-list [id^="msg-"] {

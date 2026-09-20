@@ -1359,18 +1359,17 @@ export function MessageList({
     <div
       ref={listRef}
       data-scroll-container
-      className="flex-1 overflow-y-auto px-2 sm:px-4 py-3 sm:py-4 archive-message-list"
+      className="flex-1 overflow-y-auto px-2 sm:px-4 pt-0 pb-3 sm:pb-4 archive-message-list"
     >
       {/* Top edge of the loaded window: scrolling up pages back through the
-          session until its first message is on screen. */}
-      <div
-        ref={topSentinelRef}
-        data-top-sentinel
-        className="h-8 flex items-center justify-center py-2"
-      >
+          session until its first message is on screen. Zero height — the gap
+          under the header is one message group, not a strip of empty chrome —
+          and the indicator floats over the content instead of reserving room
+          (it is only visible to a reader already at the top of the window). */}
+      <div ref={topSentinelRef} data-top-sentinel className="relative h-0">
         {loadingOlder && (
-          <div className="flex items-center gap-2 text-sm text-[var(--discord-muted)]">
-            <span className="inline-block w-4 h-4 border-2 border-[var(--discord-muted)] border-t-transparent rounded-full animate-spin" />
+          <div className="absolute top-1 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 px-2 py-0.5 rounded-full bg-[var(--discord-sidebar)] border border-black/20 shadow-md text-xs text-[var(--discord-muted)] whitespace-nowrap">
+            <span className="inline-block w-3 h-3 border-2 border-[var(--discord-muted)] border-t-transparent rounded-full animate-spin" />
             Loading older messages…
           </div>
         )}
