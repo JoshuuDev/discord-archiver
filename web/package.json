@@ -14,6 +14,7 @@
     "test:overlay": "npx --yes tsx src/lib/overlay.test.ts",
     "test:search": "npx --yes tsx src/lib/searchQuery.test.ts",
     "test:scroll": "npx --yes tsx src/lib/scrollPosition.test.ts",
+    "test:paging": "npx --yes tsx src/lib/messagePaging.test.ts",
     "test:combine": "npx --yes tsx src/lib/combineRange.test.ts",
     "test:presets": "npx --yes tsx src/lib/presetSort.test.ts",
     "test:clipboard": "npx --yes tsx src/lib/clipboard.test.ts",

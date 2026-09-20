@@ -154,5 +154,75 @@ console.log("scrollPosition");
   );
 }
 
+{
+  // A prepend inserts a page of older messages ABOVE the loaded window, so every
+  // row below moves down by its height. Re-anchoring has to raise scrollTop by
+  // exactly that much: that is what keeps the reader's row still on screen while
+  // older messages arrive above them (the scroll-up paging feature).
+  const ROWS = 60;
+  const PAGE_HEIGHT = 2000; // height of the older page landing on top
+  let inserted = 0; // 0 before the prepend, PAGE_HEIGHT after
+  let scrollTop = 300;
+  const MAX_SCROLL_TOP = 3000;
+  const rowTop = (i: number) => i * 40 + inserted;
+  const rectOf = (i: number) => ({
+    top: 100 + rowTop(i) - scrollTop,
+    bottom: 100 + rowTop(i) - scrollTop + 40,
+  });
+  const listEl: ScrollableElement = {
+    get scrollTop() {
+      return scrollTop;
+    },
+    set scrollTop(v: number) {
+      scrollTop = Math.max(0, Math.min(MAX_SCROLL_TOP, v));
+    },
+    getBoundingClientRect: () => ({ top: 100, bottom: 700 }),
+    querySelectorAll: (sel: string) =>
+      sel === "[id^='msg-']"
+        ? Array.from({ length: ROWS }, (_, i) => ({
+            id: `msg-m${i}`,
+            getBoundingClientRect: () => rectOf(i),
+          }))
+        : [],
+    querySelector: (sel: string) => {
+      const i = Number(sel.replace(/^#msg-m/, ""));
+      if (!Number.isFinite(i) || i < 0 || i >= ROWS) return null;
+      return { getBoundingClientRect: () => rectOf(i) };
+    },
+  };
+
+  const snap = captureListScroll(listEl);
+  assert(snap.anchorMessageId === "m7", "capture anchors on the first visible row");
+  const offsetBefore = snap.anchorOffset ?? 0;
+
+  inserted = PAGE_HEIGHT; // the prepend
+  const outcome = restoreListScroll(listEl, snap);
+  assert(outcome === "anchor", "prepend correction reports an anchor restore");
+  assert(
+    Math.abs(scrollTop - (300 + PAGE_HEIGHT)) <= 1,
+    "scrollTop rises by the height of the prepended page"
+  );
+  const anchorRect = listEl.querySelector("#msg-m7")?.getBoundingClientRect();
+  assert(
+    Boolean(anchorRect) && Math.abs(anchorRect!.top - 100 - offsetBefore) <= 1,
+    "the row the reader was on did not move on screen"
+  );
+
+  // A prepend the container cannot honour (a short list whose scrollTop cannot
+  // rise) must report "clamped" rather than a silent, wrong landing.
+  const clampedEl: ScrollableElement = {
+    ...listEl,
+    get scrollTop() {
+      return 0;
+    },
+    set scrollTop(_v: number) {},
+  };
+  assert(
+    restoreListScroll(clampedEl, { scrollTop: 0, anchorMessageId: "m7", anchorOffset: -5000 }) ===
+      "clamped",
+    "an unreachable correction reports clamped"
+  );
+}
+
 console.log(`\nscrollPosition: ${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);

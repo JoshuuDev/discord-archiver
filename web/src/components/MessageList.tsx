@@ -1,7 +1,7 @@
 "use client";
 import { withBasePath } from "@/lib/basePath";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { MoreHorizontal } from "lucide-react";
@@ -31,6 +31,11 @@ import {
   saveSharedSectionScroll,
   type ScrollSnapshot,
 } from "@/lib/scrollPosition";
+import {
+  canLoadOlder,
+  mergeOlderMessages,
+  OLDER_PAGE_SIZE,
+} from "@/lib/messagePaging";
 import { discordMessageUrl } from "@/lib/searchQuery";
 import { copyImageOrUrl, copyTextToClipboard } from "@/lib/clipboard";
 import { canAccessAdmin } from "@/lib/roles";
@@ -400,9 +405,24 @@ export function MessageList({
   const [hasMore, setHasMore] = useState(initialHasMore);
   const [nextCursor, setNextCursor] = useState(initialNextCursor);
   const [loading, setLoading] = useState(false);
+  /** Older messages exist above the loaded window (scroll-up paging). */
+  const [hasMoreBefore, setHasMoreBefore] = useState(false);
+  /** The oldest loaded message: the cursor a scroll-up pages back from. */
+  const [prevCursor, setPrevCursor] = useState<string | null>(
+    initialMessages[0]?.id ?? null
+  );
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  /** Bumped per prepend so the correction runs once per commit, not per render. */
+  const [prependTick, setPrependTick] = useState(0);
   const sentinelRef = useRef<HTMLDivElement | null>(null);
   const listRef = useRef<HTMLDivElement | null>(null);
   const loadingRef = useRef(false);
+  const loadingOlderRef = useRef(false);
+  const topSentinelRef = useRef<HTMLDivElement | null>(null);
+  /** True from the moment a prepend starts until its scroll correction lands. */
+  const adjustingScroll = useRef(false);
+  /** Where the reader was looking before a prepend; applied in the layout effect. */
+  const pendingAnchor = useRef<ScrollSnapshot | null>(null);
   const longPressTimer = useRef<number | null>(null);
   const skipScrollReset = useRef(false);
   const didRestoreScroll = useRef(false);
@@ -536,6 +556,10 @@ export function MessageList({
     const el = listRef.current;
     if (!el) return;
     const persist = () => {
+      // Mid-prepend the container holds the pre-correction position (older rows
+      // just landed above the anchor): persisting it would save a spot the
+      // reader is being moved away from.
+      if (adjustingScroll.current) return;
       if (!isCapturableListScroll(el) || !scrollReady.current) return;
       saveSharedSectionScroll(sectionId, captureListScroll(el));
     };
@@ -570,6 +594,8 @@ export function MessageList({
           messages: MessageDto[];
           nextCursor: string | null;
           hasMore: boolean;
+          prevCursor: string | null;
+          hasMoreBefore: boolean;
         };
         if (token !== restoreToken.current) return false;
         if (pendingRestore.current?.snap !== snap) return false;
@@ -577,6 +603,10 @@ export function MessageList({
         setMessages(data.messages);
         setNextCursor(data.nextCursor);
         setHasMore(data.hasMore);
+        // The window carries a little context above the anchor and knows
+        // whether the session continues further back.
+        setPrevCursor(data.prevCursor ?? data.messages[0]?.id ?? null);
+        setHasMoreBefore(Boolean(data.hasMoreBefore));
         return true;
       } catch {
         return false;
@@ -593,6 +623,10 @@ export function MessageList({
     pendingRestore.current = null;
     restoreToken.current += 1;
     flashedHashId.current = null;
+    pendingAnchor.current = null;
+    adjustingScroll.current = false;
+    setHasMoreBefore(false);
+    setPrevCursor(null);
   }, [sectionId]);
 
   // Reset when section changes; keep scroll across editor enter/exit and edit completion
@@ -600,6 +634,10 @@ export function MessageList({
     setMessages(initialMessages);
     setHasMore(initialHasMore);
     setNextCursor(initialNextCursor);
+    // A fresh server page always starts at the session's first message, so the
+    // backward cursor restarts there too (a deep restore re-sets it below).
+    setPrevCursor(initialMessages[0]?.id ?? null);
+    setHasMoreBefore(false);
     setSv(sectionVersion);
     setGv(globalVersion);
 
@@ -709,11 +747,15 @@ export function MessageList({
           messages: MessageDto[];
           nextCursor: string | null;
           hasMore: boolean;
+          prevCursor: string | null;
+          hasMoreBefore: boolean;
         };
         if (cancelled || !data.messages?.some((m) => m.id === id)) return;
         setMessages(data.messages);
         setNextCursor(data.nextCursor);
         setHasMore(data.hasMore);
+        setPrevCursor(data.prevCursor ?? data.messages[0]?.id ?? null);
+        setHasMoreBefore(Boolean(data.hasMoreBefore));
         requestAnimationFrame(() => {
           if (cancelled) return;
           const el = document.getElementById(`msg-${id}`);
@@ -813,6 +855,98 @@ export function MessageList({
     obs.observe(el);
     return () => obs.disconnect();
   }, [loadMore, messages.length]);
+
+  /**
+   * Re-anchor the reader on the row they were looking at before a prepend, so
+   * older messages landing above them never move the viewport. Runs in a layout
+   * effect — after React commits the prepend, before paint — because a passive
+   * effect would show one frame of the shifted list.
+   */
+  const adjustScroll = useCallback(() => {
+    const anchor = pendingAnchor.current;
+    pendingAnchor.current = null;
+    adjustingScroll.current = false;
+    if (!anchor) return;
+    restoreListScroll(listRef.current, anchor);
+  }, []);
+
+  useLayoutEffect(() => {
+    adjustScroll();
+  }, [prependTick, adjustScroll]);
+
+  /**
+   * The mirror of loadMore: page backwards from the oldest loaded message. Used
+   * whenever the reader is not at the start of the session — a search hit, a
+   * deep link, a restored position, an editor-save reload — and keeps going
+   * until the session's first message is on screen.
+   */
+  const loadOlder = useCallback(async () => {
+    const cursor = prevCursor;
+    if (
+      !canLoadOlder({
+        hasMoreBefore,
+        loadingOlder: loadingOlderRef.current,
+        restorePending: pendingRestore.current !== null,
+        scrollReady: scrollReady.current,
+        previousId: cursor,
+      })
+    )
+      return;
+    const el = listRef.current;
+    if (!el || !cursor) return;
+
+    // Where the reader is looking now: everything below this row is about to be
+    // pushed down by the height of the page we prepend.
+    pendingAnchor.current = captureListScroll(el);
+    loadingOlderRef.current = true;
+    adjustingScroll.current = true;
+    setLoadingOlder(true);
+    try {
+      const res = await fetch(
+        withBasePath(
+          `/api/sections/${sectionId}/messages?before=${encodeURIComponent(cursor)}&limit=${OLDER_PAGE_SIZE}`
+        )
+      );
+      if (!res.ok) throw new Error("Failed to load older messages");
+      // SAFETY: this response is produced by our own
+      // /api/sections/[id]/messages route; the cast restates its envelope.
+      const data = (await res.json()) as {
+        messages: MessageDto[];
+        prevCursor: string | null;
+        hasMoreBefore: boolean;
+      };
+      if (!data.messages?.length) {
+        // Nothing left above: the reader has reached the session's first message.
+        setHasMoreBefore(false);
+        adjustScroll();
+        return;
+      }
+      setMessages((prev) => mergeOlderMessages(data.messages, prev));
+      setPrevCursor(data.prevCursor ?? data.messages[0]?.id ?? null);
+      setHasMoreBefore(data.hasMoreBefore);
+      // Triggers the correction once the prepend has been committed.
+      setPrependTick((n) => n + 1);
+    } catch (err) {
+      console.error(err);
+      adjustScroll();
+    } finally {
+      loadingOlderRef.current = false;
+      setLoadingOlder(false);
+    }
+  }, [hasMoreBefore, prevCursor, sectionId, adjustScroll]);
+
+  useEffect(() => {
+    const el = topSentinelRef.current;
+    if (!el) return;
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting) void loadOlder();
+      },
+      { root: listRef.current, rootMargin: "600px" }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [loadOlder, messages.length]);
 
   const scrollToMessage = useCallback((id: string) => {
     const el = document.getElementById(`msg-${id}`);
@@ -1124,6 +1258,20 @@ export function MessageList({
       data-scroll-container
       className="flex-1 overflow-y-auto px-2 sm:px-4 py-3 sm:py-4 archive-message-list"
     >
+      {/* Top edge of the loaded window: scrolling up pages back through the
+          session until its first message is on screen. */}
+      <div
+        ref={topSentinelRef}
+        data-top-sentinel
+        className="h-8 flex items-center justify-center py-2"
+      >
+        {loadingOlder && (
+          <div className="flex items-center gap-2 text-sm text-[var(--discord-muted)]">
+            <span className="inline-block w-4 h-4 border-2 border-[var(--discord-muted)] border-t-transparent rounded-full animate-spin" />
+            Loading older messages…
+          </div>
+        )}
+      </div>
       {messages.map((msg, idx) => {
         const prev = messages[idx - 1];
         const prevKey = prev?.effectiveAuthorKey ?? (prev ? `user:${prev.authorId}` : null);

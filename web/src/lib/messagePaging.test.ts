@@ -1,0 +1,95 @@
+import {
+  beforeAnchorFilter,
+  mergeOlderMessages,
+  canLoadOlder,
+  OLDER_PAGE_SIZE,
+  PRE_ANCHOR_MESSAGES,
+} from "./messagePaging";
+
+let passed = 0;
+let failed = 0;
+
+function assert(cond: boolean, msg: string) {
+  if (cond) {
+    passed++;
+    console.log(`  ✓ ${msg}`);
+  } else {
+    failed++;
+    console.error(`  ✗ ${msg}`);
+  }
+}
+
+console.log("messagePaging");
+
+{
+  const f = beforeAnchorFilter({ id: "m500", createdAt: "2026-01-02T03:04:05.000Z" });
+  assert(Array.isArray(f.OR) && f.OR.length === 2, "before-anchor filter has two tuple branches");
+  assert(
+    JSON.stringify(f.OR[0]) ===
+      JSON.stringify({ createdAt: { lt: "2026-01-02T03:04:05.000Z" } }),
+    "earlier timestamps come first"
+  );
+  assert(
+    JSON.stringify(f.OR[1]) ===
+      JSON.stringify({ createdAt: "2026-01-02T03:04:05.000Z", id: { lt: "m500" } }),
+    "same-timestamp rows break the tie on id, strictly less"
+  );
+
+  // A Date anchor (what Prisma hands back) must survive unchanged.
+  const d = new Date("2026-01-02T03:04:05.000Z");
+  const g = beforeAnchorFilter({ id: "m1", createdAt: d });
+  assert(
+    JSON.stringify(g.OR[0]) === JSON.stringify({ createdAt: { lt: d } }),
+    "Date anchor is passed through"
+  );
+}
+
+{
+  const current = [{ id: "c" }, { id: "d" }];
+  assert(
+    mergeOlderMessages([{ id: "a" }, { id: "b" }], current).map((m) => m.id).join(",") ===
+      "a,b,c,d",
+    "older page is prepended in order"
+  );
+  assert(
+    mergeOlderMessages([{ id: "b" }], current).map((m) => m.id).join(",") === "b,c,d",
+    "an already-loaded id is dropped"
+  );
+  assert(
+    mergeOlderMessages([], current).map((m) => m.id).join(",") === "c,d",
+    "empty page is a no-op"
+  );
+  assert(current.map((m) => m.id).join(",") === "c,d", "input list is not mutated");
+}
+
+{
+  const base = {
+    hasMoreBefore: true,
+    loadingOlder: false,
+    restorePending: false,
+    scrollReady: true,
+    previousId: "m500",
+  };
+  assert(canLoadOlder(base) === true, "loads when there is more and nothing is in flight");
+  assert(canLoadOlder({ ...base, hasMoreBefore: false }) === false, "stops at the session start");
+  assert(canLoadOlder({ ...base, loadingOlder: true }) === false, "one fetch at a time");
+  assert(canLoadOlder({ ...base, restorePending: true }) === false, "a pending restore wins");
+  assert(
+    canLoadOlder({ ...base, scrollReady: false }) === false,
+    "no load while the position is unsettled"
+  );
+  assert(canLoadOlder({ ...base, previousId: null }) === false, "no cursor to page from");
+}
+
+{
+  // The route caps `limit` at 100, so the older page must stay within it.
+  assert(OLDER_PAGE_SIZE === 100, "older page size fits the API's limit cap");
+  assert(PRE_ANCHOR_MESSAGES === 10, "ten messages of context before a jump anchor");
+  assert(
+    PRE_ANCHOR_MESSAGES < OLDER_PAGE_SIZE,
+    "context before a hit is smaller than a full older page"
+  );
+}
+
+console.log(`\nmessagePaging: ${passed} passed, ${failed} failed`);
+if (failed > 0) process.exit(1);
