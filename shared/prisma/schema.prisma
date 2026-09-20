@@ -354,12 +354,16 @@ model MessageContentOverride {
   @@index([deletedAt])
 }
 
-/// Global or per-section speaker display override (nick + avatar).
+/// Global, per-campaign (chapter) or per-section speaker display override (nick + avatar).
+/// Scope is encoded by which columns are set:
+///   sectionId set → this section; chapterId set → this campaign; both null → global.
 model SpeakerOverride {
   id                String    @id @default(cuid())
   discordUserId     String
-  /// null = global
+  /// null = not section-scoped
   sectionId         String?
+  /// null = not campaign-scoped. Chapter (campaign) this override applies to.
+  chapterId         String?
   nickname          String?
   avatarKey         String?
   /// When set, admin preset edits cascade nickname/avatar here until the user detaches.
@@ -374,7 +378,9 @@ model SpeakerOverride {
   characterPreset   CharacterPreset? @relation(fields: [characterPresetId], references: [id], onDelete: SetNull)
 
   @@unique([discordUserId, sectionId])
+  @@unique([discordUserId, chapterId])
   @@index([sectionId])
+  @@index([chapterId])
   @@index([discordUserId])
   @@index([deletedAt])
   @@index([characterPresetId])
@@ -427,6 +433,13 @@ model EditEvent {
 /// Optimistic concurrency watermark per section.
 model SectionOverlayMeta {
   sectionId String   @id
+  version   Int      @default(0)
+  updatedAt DateTime @updatedAt
+}
+
+/// Optimistic concurrency watermark per campaign (chapter) scope.
+model ChapterOverlayMeta {
+  chapterId String   @id
   version   Int      @default(0)
   updatedAt DateTime @updatedAt
 }

@@ -3,6 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/db";
+import { invalidateOverlayCache } from "@/lib/overlay";
 
 /** Fields accepted on chapter create/update/delete bodies; garbage degrades per-field. */
 const chapterBodySchema = z.object({
@@ -209,11 +210,26 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "id required" }, { status: 400 });
   }
 
+  // Campaign-scoped character overrides belong to this chapter: soft-delete them
+  // rather than letting the FK-less chapterId go stale (a nulled chapterId would
+  // silently turn them into global overrides, which is far too broad).
+  const affected = await prisma.speakerOverride.updateMany({
+    where: { chapterId: id, deletedAt: null },
+    data: { deletedAt: new Date(), updatedById: session.discordId },
+  });
+
   // Sections get chapterId SetNull via FK
   await prisma.chapter.delete({ where: { id } });
 
+  if (affected.count > 0) {
+    invalidateOverlayCache();
+  }
+
   return NextResponse.json({
     ok: true,
-    message: "Chapter deleted. Its sections are now unassigned.",
+    message:
+      affected.count > 0
+        ? `Chapter deleted. ${affected.count} campaign-level character override(s) removed.`
+        : "Chapter deleted. Its sections are now unassigned.",
   });
 }

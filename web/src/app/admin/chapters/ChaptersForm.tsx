@@ -180,7 +180,7 @@ export function ChaptersForm({
     if (!activeId) return;
     if (
       !confirm(
-        "Delete this chapter? Sections will become unassigned (not deleted)."
+        "Delete this chapter? Sections will become unassigned (not deleted). Any campaign-level character overrides in it are removed too."
       )
     ) {
       return;

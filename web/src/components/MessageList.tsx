@@ -60,6 +60,11 @@ interface Props {
   mode?: "read" | "edit";
   sectionVersion?: number;
   globalVersion?: number;
+  /** Campaign (chapter) of this section — edit mode only. */
+  chapterId?: string | null;
+  chapterName?: string | null;
+  chapterSectionCount?: number;
+  chapterVersion?: number;
 }
 
 function flashMessageRow(el: HTMLElement) {
@@ -361,6 +366,10 @@ export function MessageList({
   mode = "read",
   sectionVersion = 0,
   globalVersion = 0,
+  chapterId = null,
+  chapterName = null,
+  chapterSectionCount = 0,
+  chapterVersion = 0,
 }: Props) {
   const router = useRouter();
   const { toast } = useToast();
@@ -1476,6 +1485,10 @@ export function MessageList({
         sectionId={sectionId}
         sectionVersion={sv}
         globalVersion={gv}
+        chapterId={chapterId}
+        chapterName={chapterName}
+        chapterSectionCount={chapterSectionCount}
+        chapterVersion={chapterVersion}
         onClose={() => setEditSpeakerMsg(null)}
         onSaved={reload}
       />

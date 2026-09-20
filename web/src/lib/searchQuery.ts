@@ -453,6 +453,8 @@ export type SplitPresetRange = {
 export type SpeakerPresetRef = {
   discordUserId: string;
   sectionId: string | null;
+  /** Campaign (chapter) scope; null unless this ref is campaign-scoped. */
+  chapterId: string | null;
   characterPresetId: string;
   characterPresetName: string;
 };
@@ -482,16 +484,18 @@ function messageInSplitRange(
 
 /**
  * Resolve character preset for a message: active CharacterSplit wins over
- * section/global SpeakerOverride. Used by archive search character:/preset:.
+ * section/campaign/global SpeakerOverride. Used by archive search character:/preset:.
  */
 export function resolveMessageCharacterPreset(opts: {
   messageId: string;
   authorId: string;
   sectionId: string | null | undefined;
+  /** Campaign (chapter) of the message's section, when known. */
+  chapterId?: string | null;
   splits: SplitPresetRange[];
   speakers: SpeakerPresetRef[];
 }): { characterPresetId: string; characterPresetName: string } | null {
-  const { messageId, authorId, sectionId, splits, speakers } = opts;
+  const { messageId, authorId, sectionId, chapterId, splits, speakers } = opts;
 
   if (sectionId) {
     for (const s of splits) {
@@ -506,8 +510,11 @@ export function resolveMessageCharacterPreset(opts: {
     }
   }
 
-  // Prefer section-scoped speaker, then global
+  // Prefer section-scoped speaker, then campaign (chapter), then global.
+  // A campaign row has sectionId null but chapterId set, so both columns must be
+  // checked before calling a row global.
   let global: SpeakerPresetRef | null = null;
+  let campaign: SpeakerPresetRef | null = null;
   for (const sp of speakers) {
     if (sp.discordUserId !== authorId) continue;
     if (sectionId && sp.sectionId === sectionId) {
@@ -516,12 +523,16 @@ export function resolveMessageCharacterPreset(opts: {
         characterPresetName: sp.characterPresetName,
       };
     }
-    if (sp.sectionId == null) global = sp;
+    if (chapterId && sp.sectionId == null && sp.chapterId === chapterId) {
+      campaign = sp;
+    }
+    if (sp.sectionId == null && sp.chapterId == null) global = sp;
   }
-  if (global) {
+  const winner = campaign ?? global;
+  if (winner) {
     return {
-      characterPresetId: global.characterPresetId,
-      characterPresetName: global.characterPresetName,
+      characterPresetId: winner.characterPresetId,
+      characterPresetName: winner.characterPresetName,
     };
   }
   return null;

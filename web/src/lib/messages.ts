@@ -538,7 +538,7 @@ export async function loadOverrideMap(
   // Overlay SpeakerOverride wins
   try {
     const overlay = await loadOverlayForSection(sectionId);
-    const speakers = buildSpeakerMap(overlay, sectionId);
+    const speakers = buildSpeakerMap(overlay);
     for (const id of authorIds) {
       const s = speakers.get(id);
       if (s) {

@@ -34,6 +34,8 @@ deletion requests. Everything below keys on the **Discord user ID (snowflake)**.
 - **`CharacterPresetUsage`** — per-user preset usage stats (`userId`).
 - **`SpeakerOverride`** — display overrides keyed by `discordUserId` (the
   person being overridden); `createdById`/`updatedById` = editor who made it.
+  Scope is `sectionId` (one section), `chapterId` (one campaign/chapter) or
+  neither (global).
 - **`CharacterSplit`** — same shape as SpeakerOverride.
 - **`MessageContentOverride`** — admin edits/hides (`createdById`,
   `updatedById`).

@@ -168,7 +168,7 @@ export async function GET(req: NextRequest) {
       channel: {
         select: { id: true, name: true, guildId: true },
       },
-      section: { select: { id: true, name: true } },
+      section: { select: { id: true, name: true, chapterId: true } },
       reactions: {
         select: { emojiKey: true, emojiName: true },
       },
@@ -191,6 +191,12 @@ export async function GET(req: NextRequest) {
       rows.map((r) => r.sectionId).filter((id): id is string => Boolean(id))
     ),
   ];
+
+  // Campaign (chapter) of each result's section, for campaign-scoped overrides
+  const sectionChapterId = new Map<string, string | null>();
+  for (const r of rows) {
+    if (r.section) sectionChapterId.set(r.section.id, r.section.chapterId);
+  }
 
   const [speakerRows, splitRows] = await Promise.all([
     prisma.speakerOverride.findMany({
@@ -220,6 +226,7 @@ export async function GET(req: NextRequest) {
     speakers.push({
       discordUserId: s.discordUserId,
       sectionId: s.sectionId,
+      chapterId: s.chapterId,
       characterPresetId: s.characterPreset.id,
       characterPresetName: s.characterPreset.name,
     });
@@ -273,6 +280,9 @@ export async function GET(req: NextRequest) {
       messageId: m.id,
       authorId: m.authorId,
       sectionId: m.sectionId,
+      chapterId: m.sectionId
+        ? (sectionChapterId.get(m.sectionId) ?? null)
+        : null,
       splits,
       speakers,
     });

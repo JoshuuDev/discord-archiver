@@ -1,10 +1,57 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { getMinioUrl } from "@/lib/utils";
+
+/** Where a speaker override applies. Encoded by which id columns are set. */
+export type SpeakerScope = "global" | "campaign" | "section";
+
+/** Scope of an override row, derived from which id columns are set. */
+export function speakerScopeOf(row: {
+  sectionId: string | null;
+  chapterId: string | null;
+}): SpeakerScope {
+  if (row.sectionId) return "section";
+  if (row.chapterId) return "campaign";
+  return "global";
+}
+
+/**
+ * Target id columns for a scope. `chapterId` must be resolved server-side from
+ * the section being edited (never trusted from the client).
+ */
+export function speakerScopeColumns(
+  scope: SpeakerScope,
+  ids: { sectionId: string | null; chapterId: string | null }
+): { sectionId: string | null; chapterId: string | null } {
+  if (scope === "section") return { sectionId: ids.sectionId, chapterId: null };
+  if (scope === "campaign") return { sectionId: null, chapterId: ids.chapterId };
+  return { sectionId: null, chapterId: null };
+}
+
+/** Precedence: section > campaign > global. */
+export function pickSpeakerOverride<
+  T extends { sectionId: string | null; chapterId: string | null },
+>(
+  rows: T[],
+  sectionId: string | null,
+  chapterId: string | null
+): T | null {
+  let global: T | null = null;
+  let campaign: T | null = null;
+  for (const row of rows) {
+    if (sectionId && row.sectionId === sectionId) return row;
+    if (chapterId && row.sectionId == null && row.chapterId === chapterId) campaign = row;
+    if (row.sectionId == null && row.chapterId == null) global = row;
+  }
+  return campaign ?? global;
+}
 
 export interface SpeakerOverrideView {
   id: string;
   discordUserId: string;
   sectionId: string | null;
+  chapterId: string | null;
+  scope: SpeakerScope;
   nickname: string | null;
   avatarKey: string | null;
   avatarUrl: string | null;
@@ -24,8 +71,12 @@ export interface CharacterSplitView {
 }
 
 export interface SectionOverlay {
+  sectionId: string;
+  /** Campaign (chapter) of this section; null when the section is unassigned. */
+  chapterId: string | null;
   sectionVersion: number;
   globalVersion: number;
+  chapterVersion: number;
   speakerOverrides: SpeakerOverrideView[];
   characterSplits: CharacterSplitView[];
 }
@@ -43,37 +94,65 @@ type CacheEntry = { expires: number; data: SectionOverlay };
 const cache = new Map<string, CacheEntry>();
 const CACHE_TTL_MS = 8_000;
 
-function cacheKey(sectionId: string, sv: number, gv: number) {
-  return `${sectionId}:s${sv}:g${gv}`;
+function cacheKey(
+  sectionId: string,
+  sv: number,
+  gv: number,
+  cv: number
+) {
+  return `${sectionId}:s${sv}:g${gv}:c${cv}`;
 }
 
 export async function getOverlayVersions(sectionId: string): Promise<{
   sectionVersion: number;
   globalVersion: number;
+  chapterVersion: number;
+  chapterId: string | null;
 }> {
-  const [sectionMeta, globalMeta] = await Promise.all([
+  const [sectionMeta, globalMeta, section] = await Promise.all([
     prisma.sectionOverlayMeta.findUnique({ where: { sectionId } }),
     prisma.globalOverlayMeta.findUnique({ where: { id: "global" } }),
+    prisma.section.findUnique({
+      where: { id: sectionId },
+      select: { chapterId: true },
+    }),
   ]);
+  const chapterId = section?.chapterId ?? null;
+  const chapterMeta = chapterId
+    ? await prisma.chapterOverlayMeta.findUnique({ where: { chapterId } })
+    : null;
   return {
     sectionVersion: sectionMeta?.version ?? 0,
     globalVersion: globalMeta?.version ?? 0,
+    chapterVersion: chapterMeta?.version ?? 0,
+    chapterId,
   };
 }
 
 export async function loadOverlayForSection(
   sectionId: string
 ): Promise<SectionOverlay> {
-  const { sectionVersion, globalVersion } = await getOverlayVersions(sectionId);
-  const key = cacheKey(sectionId, sectionVersion, globalVersion);
+  const { sectionVersion, globalVersion, chapterVersion, chapterId } =
+    await getOverlayVersions(sectionId);
+  const key = cacheKey(sectionId, sectionVersion, globalVersion, chapterVersion);
   const hit = cache.get(key);
   if (hit && hit.expires > Date.now()) return hit.data;
+
+  // Spell out the global branch (both scope columns null) — Prisma's NOT/null
+  // handling is three-valued, so a looser filter can read campaign rows as global.
+  const speakerScopeFilters: Prisma.SpeakerOverrideWhereInput[] = [
+    { sectionId },
+    { sectionId: null, chapterId: null },
+  ];
+  if (chapterId) {
+    speakerScopeFilters.push({ sectionId: null, chapterId });
+  }
 
   const [speakers, splits] = await Promise.all([
     prisma.speakerOverride.findMany({
       where: {
         deletedAt: null,
-        OR: [{ sectionId }, { sectionId: null }],
+        OR: speakerScopeFilters,
       },
     }),
     prisma.characterSplit.findMany({
@@ -82,12 +161,17 @@ export async function loadOverlayForSection(
   ]);
 
   const data: SectionOverlay = {
+    sectionId,
+    chapterId,
     sectionVersion,
     globalVersion,
+    chapterVersion,
     speakerOverrides: speakers.map((s) => ({
       id: s.id,
       discordUserId: s.discordUserId,
       sectionId: s.sectionId,
+      chapterId: s.chapterId,
+      scope: speakerScopeOf(s),
       nickname: s.nickname,
       avatarKey: s.avatarKey,
       avatarUrl: getMinioUrl(s.avatarKey, "avatars"),
@@ -119,19 +203,28 @@ export function invalidateOverlayCache() {
   cache.clear();
 }
 
-/** Build speaker map: section wins over global for same user. */
+/** Build speaker map by precedence: section wins over campaign, campaign over global. */
 export function buildSpeakerMap(
-  overlay: SectionOverlay,
-  sectionId: string
+  overlay: SectionOverlay
 ): Map<string, SpeakerOverrideView> {
   const map = new Map<string, SpeakerOverrideView>();
-  // globals first
+  // globals first (lowest priority)
   for (const s of overlay.speakerOverrides) {
-    if (s.sectionId == null) map.set(s.discordUserId, s);
+    if (s.sectionId == null && s.chapterId == null) {
+      map.set(s.discordUserId, s);
+    }
+  }
+  // campaign (chapter) rows apply to every section in that chapter
+  if (overlay.chapterId) {
+    for (const s of overlay.speakerOverrides) {
+      if (s.sectionId == null && s.chapterId === overlay.chapterId) {
+        map.set(s.discordUserId, s);
+      }
+    }
   }
   // section overrides win
   for (const s of overlay.speakerOverrides) {
-    if (s.sectionId === sectionId) map.set(s.discordUserId, s);
+    if (s.sectionId === overlay.sectionId) map.set(s.discordUserId, s);
   }
   return map;
 }
@@ -209,6 +302,29 @@ export async function bumpSectionVersion(
     }
     const updated = await tx.sectionOverlayMeta.update({
       where: { sectionId },
+      data: { version: { increment: 1 } },
+    });
+    invalidateOverlayCache();
+    return { ok: true as const, version: updated.version };
+  });
+}
+
+export async function bumpChapterVersion(
+  chapterId: string,
+  expectedVersion: number | null
+): Promise<{ ok: true; version: number } | { ok: false; version: number }> {
+  return prisma.$transaction(async (tx) => {
+    let meta = await tx.chapterOverlayMeta.findUnique({ where: { chapterId } });
+    if (!meta) {
+      meta = await tx.chapterOverlayMeta.create({
+        data: { chapterId, version: 0 },
+      });
+    }
+    if (expectedVersion != null && meta.version !== expectedVersion) {
+      return { ok: false as const, version: meta.version };
+    }
+    const updated = await tx.chapterOverlayMeta.update({
+      where: { chapterId },
       data: { version: { increment: 1 } },
     });
     invalidateOverlayCache();

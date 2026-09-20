@@ -164,6 +164,7 @@ console.log("resolveMessageCharacterPreset (split wins over speaker)");
     {
       discordUserId: "u1",
       sectionId: "sec1",
+      chapterId: null,
       characterPresetId: "speaker-preset",
       characterPresetName: "SpeakerNick",
     },
@@ -214,6 +215,89 @@ console.log("resolveMessageCharacterPreset (split wins over speaker)");
     characterPresetName: inRange!.characterPresetName,
   };
   assert(messageMatchesQuery(msg, q), "character: matches split-applied preset");
+}
+
+console.log("resolveMessageCharacterPreset (campaign scope)");
+
+{
+  const speakers = [
+    {
+      discordUserId: "u1",
+      sectionId: null,
+      chapterId: null,
+      characterPresetId: "global-preset",
+      characterPresetName: "GlobalNick",
+    },
+    {
+      discordUserId: "u1",
+      sectionId: null,
+      chapterId: "chapA",
+      characterPresetId: "campaign-preset",
+      characterPresetName: "CampaignNick",
+    },
+    {
+      discordUserId: "u1",
+      sectionId: "sec1",
+      chapterId: null,
+      characterPresetId: "section-preset",
+      characterPresetName: "SectionNick",
+    },
+  ];
+
+  const campaignWins = resolveMessageCharacterPreset({
+    messageId: "10",
+    authorId: "u1",
+    sectionId: "sec2",
+    chapterId: "chapA",
+    splits: [],
+    speakers,
+  });
+  assertEqual(
+    campaignWins?.characterPresetId,
+    "campaign-preset",
+    "campaign beats global inside its chapter"
+  );
+
+  const otherChapter = resolveMessageCharacterPreset({
+    messageId: "10",
+    authorId: "u1",
+    sectionId: "sec9",
+    chapterId: "chapB",
+    splits: [],
+    speakers,
+  });
+  assertEqual(
+    otherChapter?.characterPresetId,
+    "global-preset",
+    "campaign from another chapter ignored"
+  );
+
+  const sectionWins = resolveMessageCharacterPreset({
+    messageId: "10",
+    authorId: "u1",
+    sectionId: "sec1",
+    chapterId: "chapA",
+    splits: [],
+    speakers,
+  });
+  assertEqual(
+    sectionWins?.characterPresetId,
+    "section-preset",
+    "section beats campaign"
+  );
+
+  const unknownChapter = resolveMessageCharacterPreset({
+    messageId: "10",
+    authorId: "u1",
+    sectionId: "sec2",
+    splits: [],
+    speakers,
+  });
+  assertEqual(
+    unknownChapter?.characterPresetId,
+    "global-preset",
+    "unknown chapter falls back to global"
+  );
 }
 
 console.log(`\nsearchQuery: ${passed} passed, ${failed} failed`);

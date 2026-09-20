@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/db";
 import { getMinioUrl } from "@/lib/utils";
 import {
+  bumpChapterVersion,
   bumpGlobalVersion,
   bumpSectionVersion,
   invalidateOverlayCache,
@@ -192,22 +193,41 @@ export async function resolveCharacterPresetId(opts: {
   return { ok: true, characterPresetId: existingPresetId };
 }
 
-/** Bump overlay versions for sections (and global if needed) without concurrency checks. */
+/**
+ * Bump overlay versions for the scopes an edit touched, without concurrency
+ * checks. Each scope has its own watermark: section, campaign (chapter) and global.
+ */
 export async function bumpAffectedOverlayVersions(opts: {
-  sectionIds: (string | null)[];
+  sectionIds?: (string | null)[];
+  chapterIds?: (string | null)[];
+  global?: boolean;
 }): Promise<void> {
   const sections = new Set<string>();
-  let needsGlobal = false;
-  for (const sid of opts.sectionIds) {
-    if (sid == null) needsGlobal = true;
-    else sections.add(sid);
+  const chapters = new Set<string>();
+  for (const sid of opts.sectionIds ?? []) {
+    if (sid) sections.add(sid);
   }
-  if (needsGlobal) {
+  for (const cid of opts.chapterIds ?? []) {
+    if (cid) chapters.add(cid);
+  }
+  if (opts.global) {
     await bumpGlobalVersion(null);
+  }
+  for (const chapterId of chapters) {
+    await bumpChapterVersion(chapterId, null);
   }
   for (const sectionId of sections) {
     await bumpSectionVersion(sectionId, null);
   }
+}
+
+/** Scope columns of a speaker override row, for watermark bumps. */
+function speakerScopeBump(rows: { sectionId: string | null; chapterId: string | null }[]) {
+  return {
+    sectionIds: rows.map((r) => r.sectionId),
+    chapterIds: rows.map((r) => r.chapterId),
+    global: rows.some((r) => !r.sectionId && !r.chapterId),
+  };
 }
 
 /**
@@ -224,7 +244,7 @@ export async function cascadePresetToLinkedEdits(opts: {
 
   const speakers = await prisma.speakerOverride.findMany({
     where: { characterPresetId: presetId, deletedAt: null },
-    select: { id: true, sectionId: true },
+    select: { id: true, sectionId: true, chapterId: true },
   });
   const splits = await prisma.characterSplit.findMany({
     where: { characterPresetId: presetId, deletedAt: null },
@@ -255,12 +275,15 @@ export async function cascadePresetToLinkedEdits(opts: {
     });
   }
 
-  const sectionIds = [
-    ...speakers.map((s) => s.sectionId),
-    ...splits.map((s) => s.sectionId),
-  ];
-  if (sectionIds.length > 0) {
-    await bumpAffectedOverlayVersions({ sectionIds });
+  // Section, campaign (chapter) and global rows each have their own watermark.
+  if (speakers.length > 0 || splits.length > 0) {
+    await bumpAffectedOverlayVersions({
+      ...speakerScopeBump(speakers),
+      sectionIds: [
+        ...speakers.map((s) => s.sectionId),
+        ...splits.map((s) => s.sectionId),
+      ],
+    });
   }
 
   invalidateOverlayCache();
@@ -304,7 +327,7 @@ export async function deleteCharacterPreset(opts: {
 
   const speakers = await prisma.speakerOverride.findMany({
     where: { characterPresetId: presetId, deletedAt: null },
-    select: { id: true, sectionId: true },
+    select: { id: true, sectionId: true, chapterId: true },
   });
   const splits = await prisma.characterSplit.findMany({
     where: { characterPresetId: presetId, deletedAt: null },
@@ -360,6 +383,7 @@ export async function deleteCharacterPreset(opts: {
 
   if (revertLinked && (speakers.length > 0 || splits.length > 0)) {
     await bumpAffectedOverlayVersions({
+      ...speakerScopeBump(speakers),
       sectionIds: [
         ...speakers.map((s) => s.sectionId),
         ...splits.map((s) => s.sectionId),

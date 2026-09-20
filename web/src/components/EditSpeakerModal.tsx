@@ -3,6 +3,7 @@ import { withBasePath } from "@/lib/basePath";
 
 import { useEffect, useMemo, useState } from "react";
 import { COPY } from "@/lib/copy";
+import { cn } from "@/lib/utils";
 import type { MessageDto } from "@/lib/messages";
 import { useToast } from "./Toast";
 import { CharacterProfilePreview } from "./CharacterProfilePreview";
@@ -17,8 +18,27 @@ interface Props {
   sectionId: string;
   sectionVersion: number;
   globalVersion: number;
+  /** Campaign (chapter) of this section; null when the section is unassigned. */
+  chapterId?: string | null;
+  chapterName?: string | null;
+  /** How many sections the campaign covers (shown on the campaign option). */
+  chapterSectionCount?: number;
+  chapterVersion?: number;
   onClose: () => void;
   onSaved: () => void;
+}
+
+/** Modal scope wording ("session") vs API scope wording ("section"). */
+type ModalScope = "session" | "campaign" | "global";
+
+function modalScopeFromApi(value: unknown): ModalScope {
+  if (value === "campaign") return "campaign";
+  if (value === "global") return "global";
+  return "session";
+}
+
+function apiScopeFromModal(scope: ModalScope): "section" | "campaign" | "global" {
+  return scope === "session" ? "section" : scope;
 }
 
 export function EditSpeakerModal({
@@ -27,12 +47,22 @@ export function EditSpeakerModal({
   sectionId,
   sectionVersion,
   globalVersion,
+  chapterId = null,
+  chapterName = null,
+  chapterSectionCount = 0,
+  chapterVersion = 0,
   onClose,
   onSaved,
 }: Props) {
   const { toast } = useToast();
   const [nickname, setNickname] = useState("");
-  const [scope, setScope] = useState<"session" | "global">("session");
+  const [scope, setScope] = useState<ModalScope>("session");
+  /** Which scopes already have an override for this Discord user. */
+  const [existingScopes, setExistingScopes] = useState({
+    section: false,
+    campaign: false,
+    global: false,
+  });
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
   const [existingId, setExistingId] = useState<string | null>(null);
@@ -52,6 +82,7 @@ export function EditSpeakerModal({
     if (!open || !message) return;
     setNickname(message.authorName || "");
     setScope("session");
+    setExistingScopes({ section: false, campaign: false, global: false });
     setFile(null);
     setExistingId(null);
     setExistingAvatarUrl(message.authorAvatar || null);
@@ -65,11 +96,17 @@ export function EditSpeakerModal({
         const res = await fetch(withBasePath(`/api/editor/speaker?discordUserId=${encodeURIComponent(message.authorId)}&sectionId=${encodeURIComponent(sectionId)}`));
         if (!res.ok) return;
         const data = await res.json();
+        if (data.scopes) {
+          setExistingScopes({
+            section: Boolean(data.scopes.section),
+            campaign: Boolean(data.scopes.campaign),
+            global: Boolean(data.scopes.global),
+          });
+        }
         if (data.override) {
           setExistingId(data.override.id);
           if (data.override.nickname) setNickname(data.override.nickname);
-          if (data.override.sectionId == null) setScope("global");
-          else setScope("session");
+          setScope(modalScopeFromApi(data.scope ?? data.override.scope));
           if (data.override.avatarUrl) {
             setExistingAvatarUrl(data.override.avatarUrl);
           }
@@ -120,6 +157,20 @@ export function EditSpeakerModal({
   );
 
   if (!open || !message) return null;
+
+  // Tell the editor when this Discord user is already overridden at another
+  // level, so a save that appears to do nothing is explained.
+  const otherScopeNotes = [
+    scope !== "session" && existingScopes.section
+      ? "This user also has a session override here — the session override wins in this section."
+      : null,
+    scope !== "campaign" && existingScopes.campaign
+      ? `This user also has a campaign override${chapterName ? ` for ${chapterName}` : ""}.`
+      : null,
+    scope !== "global" && existingScopes.global
+      ? "This user also has a global override."
+      : null,
+  ].filter((note): note is string => Boolean(note));
 
   function applyPreset(p: CharacterPresetOption) {
     setNickname(p.name);
@@ -179,13 +230,15 @@ export function EditSpeakerModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           discordUserId: message.authorId,
-          sectionId: scope === "session" ? sectionId : null,
+          scope: apiScopeFromModal(scope),
+          sectionId,
           nickname: nickname.trim() || null,
           // avatarKey: undefined is dropped by JSON.stringify (absent field →
           // API keeps existing), matching the previous conditional spread.
           avatarKey,
           characterPresetId: selectedPresetId,
           baseSectionVersion: sectionVersion,
+          baseChapterVersion: chapterVersion,
           baseGlobalVersion: globalVersion,
         }),
       });
@@ -217,6 +270,7 @@ export function EditSpeakerModal({
         body: JSON.stringify({
           id: existingId,
           baseSectionVersion: sectionVersion,
+          baseChapterVersion: chapterVersion,
           baseGlobalVersion: globalVersion,
         }),
       });
@@ -307,6 +361,43 @@ export function EditSpeakerModal({
                   </span>
                 </span>
               </label>
+              <label
+                className={cn(
+                  "flex items-start gap-2",
+                  chapterId ? "cursor-pointer" : "cursor-not-allowed opacity-60"
+                )}
+              >
+                <input
+                  type="radio"
+                  name="scope"
+                  checked={scope === "campaign"}
+                  onChange={() => setScope("campaign")}
+                  disabled={!chapterId}
+                  className="mt-1"
+                />
+                <span>
+                  <span className="text-sm text-white">
+                    Campaign (this chapter)
+                    {chapterName ? (
+                      <span className="text-[var(--discord-muted)]">
+                        {" "}
+                        — {chapterName}
+                      </span>
+                    ) : null}
+                  </span>
+                  <span className="block text-xs text-[var(--discord-muted)]">
+                    {chapterId
+                      ? `${COPY.campaignScope}${
+                          chapterSectionCount > 0
+                            ? ` Applies to ${chapterSectionCount} section${
+                                chapterSectionCount === 1 ? "" : "s"
+                              }.`
+                            : ""
+                        }`
+                      : "This section isn’t in a campaign yet, so there’s nothing to apply it to."}
+                  </span>
+                </span>
+              </label>
               <label className="flex items-start gap-2 cursor-pointer">
                 <input
                   type="radio"
@@ -323,6 +414,18 @@ export function EditSpeakerModal({
                 </span>
               </label>
             </div>
+            {otherScopeNotes.length > 0 && (
+              <div className="mt-2 space-y-1">
+                {otherScopeNotes.map((note) => (
+                  <p
+                    key={note}
+                    className="text-xs text-amber-300/90 bg-amber-400/10 rounded px-2 py-1"
+                  >
+                    {note}
+                  </p>
+                ))}
+              </div>
+            )}
           </div>
 
           <div>
@@ -345,7 +448,11 @@ export function EditSpeakerModal({
               name={nickname || message.authorName || "Unnamed"}
               avatarUrl={previewAvatarUrl}
               subtitle={
-                scope === "global" ? "Global scope" : "This section only"
+                scope === "global"
+                  ? "Global scope"
+                  : scope === "campaign"
+                    ? `Campaign: ${chapterName ?? "this chapter"}`
+                    : "This section only"
               }
             />
           </div>

@@ -1,8 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
+import type { SpeakerOverride } from "@prisma/client";
 import { requireEditor } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import {
+  bumpChapterVersion,
   bumpGlobalVersion,
   bumpSectionVersion,
   invalidateOverlayCache,
@@ -14,6 +16,9 @@ const editPayloadSchema = z
     nickname: z.string().nullable().optional(),
     avatarKey: z.string().nullable().optional(),
     characterPresetId: z.string().nullable().optional(),
+    sectionId: z.string().nullable().optional(),
+    chapterId: z.string().nullable().optional(),
+    scope: z.string().optional(),
     startMessageId: z.string().optional(),
     endMessageId: z.string().optional(),
   })
@@ -46,7 +51,37 @@ export async function POST(req: NextRequest) {
   const before = z.union([z.null(), editPayloadSchema]).parse(event.payloadBefore);
   const after = z.union([z.null(), editPayloadSchema]).parse(event.payloadAfter);
 
-  if (event.sectionId) {
+  // Scope watermark. A SpeakerOverride row carries its own scope, so bump exactly
+  // that one — a campaign edit must invalidate every section in its chapter, and a
+  // session edit must not touch the global watermark.
+  let speakerEntity: SpeakerOverride | null = null;
+  if (event.entityType === "SpeakerOverride") {
+    speakerEntity = await prisma.speakerOverride.findUnique({
+      where: { id: event.entityId },
+    });
+    if (!speakerEntity) {
+      return NextResponse.json({ error: "Entity gone" }, { status: 404 });
+    }
+    if (speakerEntity.sectionId) {
+      const bump = await bumpSectionVersion(speakerEntity.sectionId, null);
+      if (!bump.ok) {
+        return NextResponse.json(
+          { error: "Conflict", version: bump.version },
+          { status: 409 }
+        );
+      }
+    } else if (speakerEntity.chapterId) {
+      const bump = await bumpChapterVersion(speakerEntity.chapterId, null);
+      if (!bump.ok) {
+        return NextResponse.json(
+          { error: "Conflict", version: bump.version },
+          { status: 409 }
+        );
+      }
+    } else {
+      await bumpGlobalVersion(null);
+    }
+  } else if (event.sectionId) {
     const bump = await bumpSectionVersion(event.sectionId, null);
     if (!bump.ok) {
       return NextResponse.json(
@@ -54,14 +89,10 @@ export async function POST(req: NextRequest) {
         { status: 409 }
       );
     }
-  } else if (event.entityType === "SpeakerOverride") {
-    await bumpGlobalVersion(null);
   }
 
   if (event.entityType === "SpeakerOverride") {
-    const entity = await prisma.speakerOverride.findUnique({
-      where: { id: event.entityId },
-    });
+    const entity = speakerEntity;
     if (!entity) {
       return NextResponse.json({ error: "Entity gone" }, { status: 404 });
     }
@@ -87,6 +118,10 @@ export async function POST(req: NextRequest) {
               before.characterPresetId !== undefined
                 ? before.characterPresetId ?? null
                 : entity.characterPresetId,
+            chapterId:
+              before.chapterId !== undefined
+                ? before.chapterId ?? null
+                : entity.chapterId,
             deletedAt: null,
             version: { increment: 1 },
             updatedById: user.discordId,
@@ -103,6 +138,10 @@ export async function POST(req: NextRequest) {
             before.characterPresetId !== undefined
               ? before.characterPresetId ?? null
               : entity.characterPresetId,
+          chapterId:
+            before.chapterId !== undefined
+              ? before.chapterId ?? null
+              : entity.chapterId,
           deletedAt: null,
           version: { increment: 1 },
           updatedById: user.discordId,

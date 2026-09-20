@@ -24,6 +24,15 @@ export default async function EditorSectionPage({ params }: Props) {
 
   const section = await prisma.section.findUnique({
     where: { id },
+    include: {
+      chapter: {
+        select: {
+          id: true,
+          name: true,
+          _count: { select: { sections: true } },
+        },
+      },
+    },
   });
 
   if (!section) notFound();
@@ -105,6 +114,10 @@ export default async function EditorSectionPage({ params }: Props) {
         mode="edit"
         sectionVersion={versions.sectionVersion}
         globalVersion={versions.globalVersion}
+        chapterId={section.chapter?.id ?? null}
+        chapterName={section.chapter?.name ?? null}
+        chapterSectionCount={section.chapter?._count.sections ?? 0}
+        chapterVersion={versions.chapterVersion}
       />
 
       <EditorCoachmark />

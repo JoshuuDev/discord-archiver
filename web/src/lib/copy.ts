@@ -2,6 +2,8 @@
 
 export const COPY = {
   globalScope: "Applies to every section for this Discord user.",
+  campaignScope:
+    "Every section in this campaign. Other campaigns keep the original name.",
   sessionScope: "Only this section. Other sections keep the original name.",
   selectMode: "Click individual messages from the same user.",
   hoverMode:
@@ -18,7 +20,7 @@ export const COPY = {
     `You’re signed in as ${name}.`,
   coachmark: [
     "Hover any message → click the ⋯ button for actions.",
-    "Edit Character changes the display name for this section or everywhere. Pick a character preset to fill name and picture.",
+    "Edit Character changes the display name for this section, this campaign, or everywhere. Pick a character preset to fill name and picture.",
     "Separate Character splits one person’s messages into different characters.",
   ],
 } as const;
