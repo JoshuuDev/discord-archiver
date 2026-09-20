@@ -1,6 +1,3 @@
-# Site address from env (compose: SITE_ADDRESS).
-# Production: <domain>.com (automatic HTTPS via Let's Encrypt)
-# Local lab: localhost (HTTP on :80)
 {$SITE_ADDRESS:localhost} {
 	# Exact root only — path `/` is a prefix matcher and would catch every URL.
 	@root expression `{path} == "/"`
