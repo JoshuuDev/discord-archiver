@@ -38,6 +38,8 @@ npm run dev -- -H 127.0.0.1 -p 3000
 - Editor/admin routes write ONLY overlay tables (SpeakerOverride, EditEvent, …). Never write archive tables from the web app.
 - A **character** is one `CharacterSplit` row per contiguous range, so one logical character can be several rows. The Separate Character tool normalizes the selection into consecutive runs of that user's messages (`src/lib/characterSelection.ts`) and posts `ranges[]` to `POST /api/editor/splits`; rows sharing `sectionId`+`discordUserId`+`nickname`+`avatarKey`+`characterPresetId` are treated as the same character by the PATCH/DELETE routes.
 - On the Separate Character **Select** step, holding **Shift** is a temporary range mode (the mode radios never move): first click anchors, hovering extends, a second click commits, and further ranges add to the selection instead of replacing it.
+- Picking a session in the sidebar opens it at the top: the click clears that session's remembered position (`clearSharedSectionScroll`). Refresh, Back, search/`#msg-` jumps and the editor round-trip still restore where you were.
+- Scroll-up paging is **level-triggered**, not `IntersectionObserver`: `shouldLoadOlder` (600 px, `src/lib/messagePaging.ts`) is re-checked on every scroll, after every commit that can open a gate, and on container resize. Keep the post-commit re-check — an edge-triggered observer loses the one event that matters when a load is refused while a restore is pending or a page is in flight, and the reader gets stranded at the top of the loaded window.
 - Rendering stays resilient: broken images are hidden, never shown as broken-image icons (MessageList.tsx pattern).
 
 ## Boundaries
