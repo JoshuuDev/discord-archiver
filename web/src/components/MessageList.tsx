@@ -419,6 +419,20 @@ export function MessageList({
   const loadingRef = useRef(false);
   const loadingOlderRef = useRef(false);
   const topSentinelRef = useRef<HTMLDivElement | null>(null);
+  /** The section the container currently shows; read by the leaving effect. */
+  const sectionIdRef = useRef(sectionId);
+  /** The section the previous layout pass settled on (detects a section switch). */
+  const prevSectionRef = useRef<string | null>(null);
+  /**
+   * Last position seen for the section on screen, recorded from the scroll
+   * listener instead of read from the container on demand: a navigation swaps
+   * another session's content (or resets the scroll) into the same DOM node
+   * before the effect cleanup runs, and capturing then would save "top of page"
+   * over the position the reader actually left.
+   */
+  const liveScroll = useRef<{ sectionId: string; snapshot: ScrollSnapshot } | null>(
+    null
+  );
   /** True from the moment a prepend starts until its scroll correction lands. */
   const adjustingScroll = useRef(false);
   /** Where the reader was looking before a prepend; applied in the layout effect. */
@@ -555,22 +569,56 @@ export function MessageList({
   useEffect(() => {
     const el = listRef.current;
     if (!el) return;
-    const persist = () => {
+    /**
+     * Record where the reader is. Runs off the scroll events, so the value
+     * survives a navigation that replaces this section's content (or resets the
+     * container) before the cleanup below runs.
+     */
+    const capture = () => {
       // Mid-prepend the container holds the pre-correction position (older rows
-      // just landed above the anchor): persisting it would save a spot the
-      // reader is being moved away from.
+      // just landed above the anchor): that is not a spot the reader is in.
       if (adjustingScroll.current) return;
-      if (!isCapturableListScroll(el) || !scrollReady.current) return;
-      saveSharedSectionScroll(sectionId, captureListScroll(el));
+      if (sectionIdRef.current !== sectionId) return; // another section is on screen
+      if (!isCapturableListScroll(el)) return;
+      liveScroll.current = { sectionId, snapshot: captureListScroll(el) };
     };
-    el.addEventListener("scroll", persist, { passive: true });
+    const persist = () => {
+      capture();
+      const recorded = liveScroll.current;
+      if (!recorded || recorded.sectionId !== sectionId) return;
+      if (!scrollReady.current) return;
+      saveSharedSectionScroll(sectionId, recorded.snapshot);
+    };
+    el.addEventListener("scroll", capture, { passive: true });
     window.addEventListener("pagehide", persist);
     return () => {
       persist();
-      el.removeEventListener("scroll", persist);
+      el.removeEventListener("scroll", capture);
       window.removeEventListener("pagehide", persist);
     };
   }, [sectionId, messages.length]);
+
+  useLayoutEffect(() => {
+    sectionIdRef.current = sectionId;
+  }, [sectionId]);
+
+  /**
+   * A section→section navigation reuses this container node, which still holds
+   * the outgoing session's offset — and a passive reset paints one frame of it
+   * (clamped to the new session's bottom). Reset before paint whenever this
+   * arrival has no position to restore; when it has one, the verifier below
+   * applies it instead.
+   */
+  useLayoutEffect(() => {
+    if (prevSectionRef.current === null) {
+      prevSectionRef.current = sectionId; // first mount: a fresh node starts at 0
+      return;
+    }
+    if (prevSectionRef.current === sectionId) return;
+    prevSectionRef.current = sectionId;
+    if (loadSharedSectionScroll(sectionId)) return;
+    if (listRef.current) listRef.current.scrollTop = 0;
+  }, [sectionId]);
 
   /**
    * Load the window around a saved anchor that is not in the first page — the

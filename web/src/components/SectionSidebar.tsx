@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { PanelLeftClose } from "lucide-react";
+import { clearSharedSectionScroll } from "@/lib/scrollPosition";
 
 export interface SectionListItem {
   id: string;
@@ -243,7 +244,14 @@ function SectionLink({
       data-track="section-nav"
       data-section-id={s.id}
       href={`/section/${s.id}`}
-      onClick={() => onNavigate?.()}
+      onClick={() => {
+        // Picking a session from the sidebar means "read it from the start":
+        // drop the remembered position so the reader opens at the top instead
+        // of where this session was last left. Refresh, Back, search jumps and
+        // the editor round-trip keep their own restore behavior.
+        clearSharedSectionScroll(s.id);
+        onNavigate?.();
+      }}
       className={`flex items-center gap-2 mx-2 px-2 py-2.5 md:py-1.5 min-h-11 md:min-h-0 rounded transition-colors chrome-focus ${
         s.id === activeId
           ? "bg-[var(--discord-hover)] text-heading"

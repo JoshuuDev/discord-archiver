@@ -3,6 +3,10 @@ import {
   captureListScroll,
   isCapturableListScroll,
   restoreListScroll,
+  sharedSectionScrollKey,
+  saveSharedSectionScroll,
+  loadSharedSectionScroll,
+  clearSharedSectionScroll,
   type ScrollSnapshot,
   type ScrollableElement,
 } from "./scrollPosition";
@@ -222,6 +226,44 @@ console.log("scrollPosition");
       "clamped",
     "an unreachable correction reports clamped"
   );
+}
+
+{
+  // sessionStorage is not a Node global, so the shared-position helpers are
+  // exercised against a minimal Map-backed shim (they only use get/set/remove).
+  const store = new Map<string, string>();
+  const shim = {
+    getItem: (k: string) => (store.has(k) ? store.get(k)! : null),
+    setItem: (k: string, v: string) => void store.set(k, v),
+    removeItem: (k: string) => void store.delete(k),
+  };
+  (globalThis as unknown as { sessionStorage: typeof shim }).sessionStorage = shim;
+
+  assert(
+    sharedSectionScrollKey("secA") !== sharedSectionScrollKey("secB"),
+    "each section has its own shared key"
+  );
+
+  saveSharedSectionScroll("secA", {
+    scrollTop: 4200,
+    anchorMessageId: "m900",
+    anchorOffset: -12,
+  });
+  saveSharedSectionScroll("secB", { scrollTop: 80 });
+  assert(loadSharedSectionScroll("secA")?.anchorMessageId === "m900", "saved position reads back");
+  assert(loadSharedSectionScroll("secA")?.scrollTop === 4200, "saved offset reads back");
+
+  // Picking a section from the sidebar opens it at the top, so its snapshot is
+  // dropped — and only that section's.
+  clearSharedSectionScroll("secA");
+  assert(loadSharedSectionScroll("secA") === null, "cleared section has no position");
+  assert(loadSharedSectionScroll("secB")?.scrollTop === 80, "other sections keep theirs");
+
+  // Junk in the key must not throw a restore into the reader.
+  shim.setItem(sharedSectionScrollKey("junk"), "{not json");
+  assert(loadSharedSectionScroll("junk") === null, "unparseable snapshot is ignored");
+  clearSharedSectionScroll("junk");
+  assert(loadSharedSectionScroll("junk") === null, "clearing junk is harmless");
 }
 
 console.log(`\nscrollPosition: ${passed} passed, ${failed} failed`);

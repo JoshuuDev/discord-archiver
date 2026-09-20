@@ -203,3 +203,18 @@ export function loadSharedSectionScroll(
     return null;
   }
 }
+
+/**
+ * Forget a section's remembered position. Called when the reader picks a
+ * section from the sidebar: that navigation means "start this session from the
+ * beginning", so the arriving reader finds no snapshot to restore and lands at
+ * the top instead of where this session was last read.
+ */
+export function clearSharedSectionScroll(sectionId: string): void {
+  if (!("sessionStorage" in globalThis)) return;
+  try {
+    sessionStorage.removeItem(sharedSectionScrollKey(sectionId));
+  } catch {
+    /* ignore */
+  }
+}
