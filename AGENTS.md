@@ -9,10 +9,10 @@ Discord archive viewer behind archive.example.com. Monorepo: `bot/` (discord.js 
 
 ## Commands
 - Live system runs via docker-compose; per-package npm scripts exist for dev/typecheck only.
-- Web unit tests: no `npm test`. Per-file tsx scripts: `cd web && npm run test:<toc|markdown|mentions|roles|overlay|search|scroll|combine|presets|clipboard>`. They import prisma, so source env first:
+- Web unit tests: no `npm test`. Per-file tsx scripts: `cd web && npm run test:<toc|markdown|mentions|roles|overlay|search|scroll|paging|combine|presets|clipboard|selection|contact|analytics|activity|interaction|capabilities>`. They import prisma, so source env first:
   `set -a; source ../.env; set +a; export DATABASE_URL="postgresql://discord:${POSTGRES_PASSWORD}@127.0.0.1:5432/discord_archive"`
 - Typecheck: `cd web && npx tsc --noEmit`; `cd bot && npm run build` (bot build IS tsc).
-- The real gate is `next build` (typecheck only — Next 16 removed linting from the build). `npm run lint` works (flat config: eslint 9 + eslint-config-next 16) but reports a pre-existing backlog (~43 issues) — not CI-gated; fixing it is a separate task.
+- The real gate is `next build` (typecheck only — Next 16 removed linting from the build). `npm run lint` currently FAILS at config load (`typescript-eslint does not support TS 7.0`, thrown by eslint-config-next) — pre-existing and not CI-gated.
 - DB access: `psql` is not on the host. Query via `docker compose exec -T postgres psql -U discord -d discord_archive -c "..."`.
 
 ## Structure

@@ -4,9 +4,9 @@ Next.js 16.3 App Router, basePath `/archive` (next.config.ts). Reader at `/archi
 
 ## Commands (run from web/)
 - `npm run dev` — next dev.
-- `npm run build` — `next build`; the real gate (typecheck only; Next 16 no longer lints in build). `npm run lint` works (flat config, eslint 9 + eslint-config-next 16) but surfaces ~43 pre-existing issues — fixing them is a separate task.
+- `npm run build` — `next build`; the real gate (typecheck only; Next 16 no longer lints in build). `npm run lint` currently FAILS at config load (`typescript-eslint does not support TS 7.0`, thrown by eslint-config-next) — pre-existing, not CI-gated; the older ~43-issue backlog note applies only once that is resolved.
 - `npx tsc --noEmit` — typecheck.
-- Unit tests: no `npm test`. `npm run test:<toc|markdown|mentions|roles|overlay|search|scroll|combine|presets|clipboard>` — per-file tsx scripts (src/lib/*.test.ts). They import prisma, so source env first:
+- Unit tests: no `npm test`. `npm run test:<toc|markdown|mentions|roles|overlay|search|scroll|paging|combine|presets|clipboard|selection|contact|analytics|activity|interaction|capabilities>` — per-file tsx scripts (src/lib/*.test.ts). They import prisma, so source env first:
   `set -a; source ../.env; set +a; export DATABASE_URL="postgresql://discord:${POSTGRES_PASSWORD}@127.0.0.1:5432/discord_archive"`
 
 ## Test site (host dev server — no containers)
@@ -36,6 +36,8 @@ npm run dev -- -H 127.0.0.1 -p 3000
 - Resolve avatars/mentions/attachments server-side when building DTOs, never in the client.
 - Never emit Discord CDN URLs (cdn.discordapp.com) for identity-critical images — they 404 permanently after avatar changes. Resolve through the MinIO cache (AvatarCache/EmojiCache/Attachment.storageKey) via `getMinioUrl` (src/lib/utils.ts).
 - Editor/admin routes write ONLY overlay tables (SpeakerOverride, EditEvent, …). Never write archive tables from the web app.
+- A **character** is one `CharacterSplit` row per contiguous range, so one logical character can be several rows. The Separate Character tool normalizes the selection into consecutive runs of that user's messages (`src/lib/characterSelection.ts`) and posts `ranges[]` to `POST /api/editor/splits`; rows sharing `sectionId`+`discordUserId`+`nickname`+`avatarKey`+`characterPresetId` are treated as the same character by the PATCH/DELETE routes.
+- On the Separate Character **Select** step, holding **Shift** is a temporary range mode (the mode radios never move): first click anchors, hovering extends, a second click commits, and further ranges add to the selection instead of replacing it.
 - Rendering stays resilient: broken images are hidden, never shown as broken-image icons (MessageList.tsx pattern).
 
 ## Boundaries
