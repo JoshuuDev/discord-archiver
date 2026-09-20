@@ -25,9 +25,11 @@ import {
 } from "@/lib/settings";
 import {
   captureListScroll,
+  isCapturableListScroll,
   loadSharedSectionScroll,
   restoreListScroll,
   saveSharedSectionScroll,
+  type ScrollSnapshot,
 } from "@/lib/scrollPosition";
 import { discordMessageUrl } from "@/lib/searchQuery";
 import { copyImageOrUrl, copyTextToClipboard } from "@/lib/clipboard";
@@ -66,6 +68,19 @@ interface Props {
   chapterSectionCount?: number;
   chapterVersion?: number;
 }
+
+/**
+ * How long a restore keeps re-applying while the content settles, before giving
+ * up and letting the reader's position be persisted again.
+ */
+const RESTORE_DEADLINE_MS = 5000;
+
+/**
+ * How long the restored position must hold still before persistence resumes: a
+ * refresh commits its (usually shorter) list a frame or more after the reload,
+ * and the clamp that follows must not be mistaken for the reader's position.
+ */
+const RESTORE_SETTLE_MS = 300;
 
 function flashMessageRow(el: HTMLElement) {
   if (el.classList.contains("bg-[rgba(88,101,242,0.25)]")) return;
@@ -391,6 +406,16 @@ export function MessageList({
   const longPressTimer = useRef<number | null>(null);
   const skipScrollReset = useRef(false);
   const didRestoreScroll = useRef(false);
+  /** True once this section's position has been restored; gates persistence. */
+  const scrollReady = useRef(false);
+  /** A restore that the loaded pages could not reach yet; retried as they load. */
+  const pendingRestore = useRef<{ snap: ScrollSnapshot; deadline: number } | null>(
+    null
+  );
+  /** Bumped per restore so a superseded one stops touching state. */
+  const restoreToken = useRef(0);
+  /** Bumped to re-run the restore verifier after an async window fetch. */
+  const [restoreTick, setRestoreTick] = useState(0);
   const flashedHashId = useRef<string | null>(null);
 
   const [settings, setSettings] = useState<UserSettings>(readLocalSettings);
@@ -431,11 +456,16 @@ export function MessageList({
     return () => window.removeEventListener(SETTINGS_CHANGED_EVENT, onSettings);
   }, []);
 
-  // Persist scroll while navigating / before unload
+  // Persist scroll while navigating / before unload. Two writes must never
+  // happen: from a container React has already detached (it reads 0 with no
+  // rows, which would wipe the section's real position), and before this
+  // section's position has been restored (a half-restored position would wipe
+  // it just the same).
   useEffect(() => {
     const el = listRef.current;
     if (!el) return;
     const persist = () => {
+      if (!isCapturableListScroll(el) || !scrollReady.current) return;
       saveSharedSectionScroll(sectionId, captureListScroll(el));
     };
     el.addEventListener("scroll", persist, { passive: true });
@@ -447,6 +477,53 @@ export function MessageList({
     };
   }, [sectionId, messages.length]);
 
+  /**
+   * Load the window around a saved anchor that is not in the first page — the
+   * same fetch the #msg- deep link uses — so a position deep in a long section
+   * is reachable instead of clamping to the end of page one. Only applies while
+   * its restore is still pending.
+   */
+  const loadAnchorWindow = useCallback(
+    async (snap: ScrollSnapshot): Promise<boolean> => {
+      const anchorId = snap.anchorMessageId;
+      if (!anchorId) return false;
+      const token = restoreToken.current;
+      try {
+        const res = await fetch(
+          withBasePath(
+            `/api/sections/${sectionId}/messages?around=${encodeURIComponent(anchorId)}&limit=50`
+          )
+        );
+        if (!res.ok) return false;
+        const data = (await res.json()) as {
+          messages: MessageDto[];
+          nextCursor: string | null;
+          hasMore: boolean;
+        };
+        if (token !== restoreToken.current) return false;
+        if (pendingRestore.current?.snap !== snap) return false;
+        if (!data.messages?.some((m) => m.id === anchorId)) return false;
+        setMessages(data.messages);
+        setNextCursor(data.nextCursor);
+        setHasMore(data.hasMore);
+        return true;
+      } catch {
+        return false;
+      }
+    },
+    [sectionId]
+  );
+
+  // Reset restore flags when the section changes, before anything decides
+  // anything about the new section.
+  useEffect(() => {
+    didRestoreScroll.current = false;
+    scrollReady.current = false;
+    pendingRestore.current = null;
+    restoreToken.current += 1;
+    flashedHashId.current = null;
+  }, [sectionId]);
+
   // Reset when section changes; keep scroll across editor enter/exit and edit completion
   useEffect(() => {
     setMessages(initialMessages);
@@ -455,25 +532,29 @@ export function MessageList({
     setSv(sectionVersion);
     setGv(globalVersion);
 
-    const el = listRef.current;
-    if (skipScrollReset.current) {
-      skipScrollReset.current = false;
-      requestAnimationFrame(() => {
-        const snap = loadSharedSectionScroll(sectionId);
-        if (el) restoreListScroll(el, snap);
-      });
+    // Start a restore on first paint for a section and after an edit reload
+    // (reload() clears scrollReady first). Later prop updates — a router.refresh
+    // that did not come from an editor reload — leave the position alone.
+    const shouldRestore = skipScrollReset.current || !didRestoreScroll.current;
+    skipScrollReset.current = false;
+    if (!shouldRestore) {
+      if (!pendingRestore.current) scrollReady.current = true;
+      return;
+    }
+    didRestoreScroll.current = true;
+
+    const snap = loadSharedSectionScroll(sectionId);
+    if (!snap) {
+      if (listRef.current) listRef.current.scrollTop = 0;
+      pendingRestore.current = null;
+      scrollReady.current = true;
       return;
     }
 
-    // First paint for this section: restore shared scroll if present (editor/read switch)
-    if (!didRestoreScroll.current) {
-      didRestoreScroll.current = true;
-      requestAnimationFrame(() => {
-        const snap = loadSharedSectionScroll(sectionId);
-        if (el && snap) restoreListScroll(el, snap);
-        else if (el) el.scrollTop = 0;
-      });
-    }
+    // Hand it to the verifier below, which applies it against the content that
+    // is actually mounted and only then lets persistence resume.
+    pendingRestore.current = { snap, deadline: Date.now() + RESTORE_DEADLINE_MS };
+    setRestoreTick((n) => n + 1);
   }, [
     sectionId,
     initialMessages,
@@ -483,11 +564,48 @@ export function MessageList({
     globalVersion,
   ]);
 
-  // Reset restore flag when section id changes
+  // Apply a pending restore against the mounted content, and re-apply it every
+  // time that content changes. A refresh commits its new props (usually a
+  // shorter list) a frame or more after the effect above runs, so restoring
+  // immediately "succeeds" against the outgoing DOM and the incoming list then
+  // clamps it — that clamp would overwrite the saved position if persistence had
+  // already resumed. So the gate stays shut until the content has held still.
   useEffect(() => {
-    didRestoreScroll.current = false;
-    flashedHashId.current = null;
-  }, [sectionId]);
+    const pending = pendingRestore.current;
+    if (!pending) return;
+    const el = listRef.current;
+    if (!el) return;
+
+    const settle = () => {
+      if (pendingRestore.current !== pending) return;
+      pendingRestore.current = null;
+      scrollReady.current = true;
+    };
+
+    if (Date.now() > pending.deadline) {
+      settle();
+      return;
+    }
+
+    if (restoreListScroll(el, pending.snap) === "none") {
+      // The saved message is not in this page: fetch its window, then re-verify.
+      // The deadline bounds this, so the gate cannot stay shut if that fails.
+      void loadAnchorWindow(pending.snap).then((loaded) => {
+        if (loaded && pendingRestore.current === pending) {
+          setRestoreTick((n) => n + 1);
+        }
+      });
+      const giveUp = window.setTimeout(
+        settle,
+        Math.max(0, pending.deadline - Date.now())
+      );
+      return () => window.clearTimeout(giveUp);
+    }
+
+    // Applied (or as close as this content allows): settle once it holds still.
+    const timer = window.setTimeout(settle, RESTORE_SETTLE_MS);
+    return () => window.clearTimeout(timer);
+  }, [messages.length, hasMore, restoreTick, loadAnchorWindow]);
 
   // Deep-link hash #msg-id — scroll + flash. Retries after pages load, and
   // fetches an around-window if the target is not in the first page.
@@ -553,6 +671,10 @@ export function MessageList({
       saveSharedSectionScroll(sectionId, captureListScroll(listRef.current));
     }
     skipScrollReset.current = true;
+    // The refresh replaces the list with its first page, which clamps the
+    // scroll position and fires a scroll event: gate persistence until the
+    // restore has run, or that clamp overwrites the snapshot saved above.
+    scrollReady.current = false;
     router.refresh();
   }, [router, sectionId]);
 

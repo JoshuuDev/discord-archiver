@@ -1,6 +1,7 @@
 import {
   scrollStorageKey,
   captureListScroll,
+  isCapturableListScroll,
   restoreListScroll,
   type ScrollSnapshot,
   type ScrollableElement,
@@ -8,6 +9,14 @@ import {
 
 let passed = 0;
 let failed = 0;
+
+// Minimal CSS.escape shim: this test runs in plain Node, with no DOM globals.
+// The ids used here are plain [a-z-] so no escaping is needed.
+if (!("CSS" in globalThis)) {
+  (globalThis as unknown as { CSS: { escape(s: string): string } }).CSS = {
+    escape: (s: string) => s,
+  };
+}
 
 function assert(cond: boolean, msg: string) {
   if (cond) {
@@ -65,11 +74,12 @@ console.log("scrollPosition");
     },
   };
 
-  // Patch scrollTop property
+  // Patch scrollTop property (clamps like a real overflow container)
+  const MAX_SCROLL_TOP = 200;
   Object.defineProperty(listEl, "scrollTop", {
     get: () => scrollTop,
     set: (v: number) => {
-      scrollTop = v;
+      scrollTop = Math.max(0, Math.min(MAX_SCROLL_TOP, v));
     },
     configurable: true,
   });
@@ -81,14 +91,67 @@ console.log("scrollPosition");
   // Restore with scrollTop only
   const snap2: ScrollSnapshot = { scrollTop: 75 };
   const ok = restoreListScroll(listEl, snap2);
-  assert(ok, "restore applied");
+  assert(ok === "offset", "restore without anchor uses the offset path");
   assert(scrollTop === 75, "scrollTop restored to 75");
+
+  // Anchor present in the loaded page
+  const snap3: ScrollSnapshot = {
+    scrollTop: 0,
+    anchorMessageId: "b",
+    anchorOffset: 0,
+  };
+  assert(restoreListScroll(listEl, snap3) === "anchor", "restore with a loaded anchor");
+
+  // Anchor NOT in the loaded page (a position deeper than the first page):
+  // report it so the caller can fetch that window instead of clamping short.
+  // ("zz-9999" avoids the mock's loose `sel.includes(id)` match for a/b/c.)
+  const snap4: ScrollSnapshot = {
+    scrollTop: 4000,
+    anchorMessageId: "zz-9999",
+    anchorOffset: 4,
+  };
+  const before = scrollTop;
+  assert(restoreListScroll(listEl, snap4) === "none", "unloaded anchor reports none");
+  assert(scrollTop === before, "unloaded anchor does not move the list");
+
+  // Loaded anchor the list is too short to reach: a real container clamps
+  // scrollTop, and reporting that lets the caller retry as pages arrive
+  // instead of treating a short landing as success.
+  listEl.scrollTop = 75;
+  const snap5: ScrollSnapshot = {
+    scrollTop: 0,
+    anchorMessageId: "c",
+    anchorOffset: -2000,
+  };
+  assert(restoreListScroll(listEl, snap5) === "clamped", "unreachable anchor reports clamped");
+  assert(scrollTop === MAX_SCROLL_TOP, "clamped restore stops at the scroll limit");
 }
 
 {
-  // SAFETY: the snapshot is null, so restoreListScroll returns false before it
+  // SAFETY: the snapshot is null, so restoreListScroll returns "none" before it
   // ever dereferences the (empty) list element.
-  assert(restoreListScroll({} as ScrollableElement, null) === false, "null snapshot no-op");
+  assert(restoreListScroll({} as ScrollableElement, null) === "none", "null snapshot no-op");
+  assert(restoreListScroll(null, { scrollTop: 10 }) === "none", "missing element no-op");
+}
+
+{
+  // A detached node reads scrollTop 0 and holds no rows, so capturing it would
+  // persist "top of page" over the section's real position (React detaches the
+  // container before the unmount cleanup runs).
+  assert(
+    isCapturableListScroll({ isConnected: false } as ScrollableElement) === false,
+    "detached container is not capturable"
+  );
+  assert(isCapturableListScroll(null) === false, "null element is not capturable");
+  assert(isCapturableListScroll(undefined) === false, "undefined element is not capturable");
+  assert(
+    isCapturableListScroll({ isConnected: true } as ScrollableElement) === true,
+    "connected container is capturable"
+  );
+  assert(
+    isCapturableListScroll({} as ScrollableElement) === true,
+    "unknown connectivity is capturable"
+  );
 }
 
 console.log(`\nscrollPosition: ${passed} passed, ${failed} failed`);

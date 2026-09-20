@@ -32,6 +32,8 @@ export interface ScrollableElementChild {
 /** The minimal element surface the scroll helpers actually use. */
 export interface ScrollableElement {
   scrollTop: number;
+  /** false once React has detached the node; absent/unknown counts as connected. */
+  isConnected?: boolean;
   getBoundingClientRect(): { top: number; bottom: number };
   querySelectorAll(selectors: string): Iterable<ScrollableElementChild>;
   querySelector(selectors: string): ScrollableElementChild | null;
@@ -115,31 +117,56 @@ export function captureListScroll(
 }
 
 /**
- * Restore scroll. Prefer anchor message + offset; fall back to scrollTop.
- * Returns true if restore was applied.
+ * A detached element has no layout: its scrollTop reads 0 and its message rows
+ * are already gone, so capturing it would persist "top of page" over the real
+ * position. Unknown connectivity is treated as capturable so element mocks and
+ * non-DOM callers keep working.
+ */
+export function isCapturableListScroll(
+  el: ScrollableElement | null | undefined
+): boolean {
+  if (!el) return false;
+  return el.isConnected !== false;
+}
+
+/**
+ * Which path a restore took: the anchor message it scrolled to, the absolute
+ * offset it applied, a position the list was too short to reach, or nothing at
+ * all (no snapshot, or the anchor message is not in the loaded page).
+ */
+export type RestoreOutcome = "anchor" | "offset" | "clamped" | "none";
+
+/**
+ * Restore scroll. Prefer anchor message + offset; fall back to the absolute
+ * scrollTop for snapshots without an anchor. A snapshot whose anchor is not in
+ * the DOM returns "none" (there is nothing to scroll to yet), and one the list
+ * cannot reach returns "clamped" — both let the caller load more instead of
+ * silently landing the reader short of where they left off.
  */
 export function restoreListScroll(
-  listEl: ScrollableElement,
+  listEl: ScrollableElement | null | undefined,
   snapshot: ScrollSnapshot | null | undefined
-): boolean {
-  if (!snapshot) return false;
+): RestoreOutcome {
+  if (!listEl || !snapshot) return "none";
 
   if (snapshot.anchorMessageId) {
     const el = listEl.querySelector(
       `#msg-${CSS.escape(snapshot.anchorMessageId)}`
     );
-    if (el) {
-      const listRect = listEl.getBoundingClientRect();
-      const elRect = el.getBoundingClientRect();
-      const currentOffset = elRect.top - listRect.top;
-      const delta = currentOffset - (snapshot.anchorOffset ?? 0);
-      listEl.scrollTop = listEl.scrollTop + delta;
-      return true;
-    }
+    if (!el) return "none";
+    const listRect = listEl.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    const currentOffset = elRect.top - listRect.top;
+    const delta = currentOffset - (snapshot.anchorOffset ?? 0);
+    const target = listEl.scrollTop + delta;
+    listEl.scrollTop = target;
+    // The browser clamps scrollTop to the scrollable range: if it could not
+    // honour the request, the list is shorter than this position needs.
+    return Math.abs(listEl.scrollTop - target) <= 1 ? "anchor" : "clamped";
   }
 
   listEl.scrollTop = snapshot.scrollTop;
-  return true;
+  return "offset";
 }
 
 /** Cross-mode key used when entering/exiting editor so position is shared. */
