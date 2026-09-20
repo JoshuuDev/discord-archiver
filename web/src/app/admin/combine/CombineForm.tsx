@@ -30,10 +30,12 @@ export function CombineForm({
   sections,
   channels,
   guilds = [],
+  onDone,
 }: {
   sections: SectionOption[];
   channels: ChannelOption[];
   guilds?: GuildOption[];
+  onDone?: () => void;
 }) {
   const [guildFilter, setGuildFilter] = useState<string>("");
   const [originMode, setOriginMode] = useState<"section" | "channel">("section");
@@ -92,6 +94,7 @@ export function CombineForm({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Request failed");
       setStatus(data.message);
+      onDone?.();
     } catch (err) {
       setStatus(err instanceof Error ? err.message : String(err));
     } finally {

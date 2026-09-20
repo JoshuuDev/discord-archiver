@@ -533,3 +533,57 @@ model UserEvent {
   @@index([type, createdAt])
   @@index([key])
 }
+
+/// One executed "combine channels" run: audit log entry + everything needed to
+/// undo it. Written only by the admin combine tool (never by extraction).
+model CombineAction {
+  id                String   @id @default(cuid())
+  createdAt         DateTime @default(now())
+  /// Actor: Discord id, or "local" for the loopback admin grant.
+  actorId           String?
+  actorName         String?
+  /// section = single origin section | channel = every section on that channel.
+  originMode        String
+  originSectionId   String?
+  originSectionName String?
+  originChannelId   String?
+  originChannelName String?
+  guildId           String?
+  guildName         String?
+  /// Picked sources, denormalized: [{ id, name, messages, messagesInWindow }].
+  sourceChannels    Json?
+  /// Messages moved into origin sections.
+  assigned          Int      @default(0)
+  /// Origin sections that received at least one message.
+  sectionsTouched   Int      @default(0)
+  /// Source messages inside the window that matched no origin section range
+  /// (silently discarded by the range model).
+  gapsFound         Int      @default(0)
+  /// Diagnostic snapshot: window, section ranges, per-section counts, gap
+  /// windows, candidate-scan counters, duration, errors. See lib/combineLog.ts.
+  detail            Json?
+  undoneAt          DateTime?
+  undoneBy          String?
+
+  messages CombineActionMessage[]
+
+  @@index([createdAt])
+  @@index([originChannelId])
+}
+
+/// Rollback map for one combine run: each message it moved, from where to where.
+model CombineActionMessage {
+  actionId          String
+  messageId         String
+  /// Section the message belonged to before the run (null = was unassigned).
+  previousSectionId String?
+  /// Section this run assigned it to; undo only touches rows still in here.
+  targetSectionId   String
+  createdAt         DateTime @default(now())
+
+  action CombineAction @relation(fields: [actionId], references: [id], onDelete: Cascade)
+
+  @@id([actionId, messageId])
+  @@index([messageId])
+  @@index([targetSectionId])
+}

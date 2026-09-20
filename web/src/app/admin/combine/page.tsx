@@ -2,7 +2,7 @@ import { requireAdmin } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
-import { CombineForm } from "./CombineForm";
+import { CombineAdmin } from "./CombineAdmin";
 
 export const dynamic = "force-dynamic";
 
@@ -58,7 +58,9 @@ export default async function CombinePage() {
           source channels. Messages from sources that fall inside each origin
           section&apos;s time range are moved into that section. Filter by
           guild/server to focus large archives. Combined sections show channel
-          names between cross-channel messages in the reader.
+          names between cross-channel messages in the reader. Every run is
+          logged below with the messages it moved and the gaps it left, and can
+          be undone.
         </p>
 
         {sections.length === 0 ? (
@@ -66,7 +68,7 @@ export default async function CombinePage() {
             No sections yet. Create some with the TOC tool first.
           </div>
         ) : (
-          <CombineForm
+          <CombineAdmin
             sections={sections.map((s) => ({
               id: s.id,
               name: s.name,
