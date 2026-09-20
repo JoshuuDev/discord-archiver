@@ -2,7 +2,9 @@ import {
   beforeAnchorFilter,
   mergeOlderMessages,
   canLoadOlder,
+  shouldLoadOlder,
   OLDER_PAGE_SIZE,
+  OLDER_TRIGGER_PX,
   PRE_ANCHOR_MESSAGES,
 } from "./messagePaging";
 
@@ -79,6 +81,28 @@ console.log("messagePaging");
     "no load while the position is unsettled"
   );
   assert(canLoadOlder({ ...base, previousId: null }) === false, "no cursor to page from");
+}
+
+{
+  // Level-triggered trigger: same answer however often it is asked, so a load
+  // refused while a gate was shut fires as soon as the gate opens.
+  assert(shouldLoadOlder({ scrollTop: 0 }) === true, "top of the window triggers");
+  assert(shouldLoadOlder({ scrollTop: 599 }) === true, "just inside the band triggers");
+  assert(shouldLoadOlder({ scrollTop: 600 }) === true, "the threshold itself triggers");
+  assert(shouldLoadOlder({ scrollTop: 601 }) === false, "just outside the band does not");
+  assert(shouldLoadOlder({ scrollTop: 12_000 }) === false, "mid-list does not");
+  assert(
+    shouldLoadOlder({ scrollTop: -8 }) === true,
+    "negative scrollTop (overscroll) triggers"
+  );
+  assert(shouldLoadOlder({ scrollTop: 900, triggerPx: 1000 }) === true, "threshold is tunable");
+  assert(shouldLoadOlder({ scrollTop: 900, triggerPx: 500 }) === false, "tunable both ways");
+  assert(OLDER_TRIGGER_PX === 600, "the default distance matches the old 600px rootMargin");
+  // Asking twice in a row must not change the answer (no edge state to lose).
+  assert(
+    shouldLoadOlder({ scrollTop: 300 }) === shouldLoadOlder({ scrollTop: 300 }),
+    "repeating the check is stable"
+  );
 }
 
 {

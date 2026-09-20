@@ -34,6 +34,7 @@ import {
 import {
   canLoadOlder,
   mergeOlderMessages,
+  shouldLoadOlder,
   OLDER_PAGE_SIZE,
 } from "@/lib/messagePaging";
 import { discordMessageUrl } from "@/lib/searchQuery";
@@ -737,6 +738,11 @@ export function MessageList({
       if (pendingRestore.current !== pending) return;
       pendingRestore.current = null;
       scrollReady.current = true;
+      // Settling only moves refs, so nothing would re-render. Bump the tick: it
+      // re-runs this verifier (a no-op once nothing is pending) and, with it,
+      // the scroll-up check — a reader parked at the top while the restore was
+      // pending must not have to nudge the page to get older messages.
+      setRestoreTick((n) => n + 1);
     };
 
     if (Date.now() > pending.deadline) {
@@ -976,6 +982,10 @@ export function MessageList({
       setPrependTick((n) => n + 1);
     } catch (err) {
       console.error(err);
+      // Remember which page failed: the post-commit checks would otherwise
+      // refetch it on every render (attempt -> failure -> render -> attempt).
+      // A real scroll from the reader retries it on purpose.
+      olderFailure.current = cursor;
       adjustScroll();
     } finally {
       loadingOlderRef.current = false;
@@ -983,18 +993,63 @@ export function MessageList({
     }
   }, [hasMoreBefore, prevCursor, sectionId, adjustScroll]);
 
+  /** Older cursor whose page failed to load; auto-checks wait for a different one. */
+  const olderFailure = useRef<string | null>(null);
+
+  /**
+   * The scroll-up trigger, level-triggered: whenever the container sits within
+   * OLDER_TRIGGER_PX of the top of the loaded window, the next older page
+   * starts. The old IntersectionObserver only fired on band crossings, so a
+   * load refused while a gate was shut (restore pending, page already in
+   * flight) was never retried — the reader had to scroll away from the top and
+   * come back to make the trigger fire again.
+   */
+  const maybeLoadOlder = useCallback(
+    (opts?: { retryFailed?: boolean }) => {
+      const el = listRef.current;
+      if (!el) return;
+      if (!shouldLoadOlder({ scrollTop: el.scrollTop })) return;
+      if (
+        !opts?.retryFailed &&
+        olderFailure.current !== null &&
+        olderFailure.current === prevCursor
+      ) {
+        return; // this page is known-bad; wait for a scroll or a new cursor
+      }
+      if (opts?.retryFailed) olderFailure.current = null;
+      void loadOlder();
+    },
+    [loadOlder, prevCursor]
+  );
+
+  // Reader-driven scroll: also the only path that retries a page that failed.
   useEffect(() => {
-    const el = topSentinelRef.current;
+    const el = listRef.current;
     if (!el) return;
-    const obs = new IntersectionObserver(
-      (entries) => {
-        if (entries[0]?.isIntersecting) void loadOlder();
-      },
-      { root: listRef.current, rootMargin: "600px" }
-    );
-    obs.observe(el);
-    return () => obs.disconnect();
-  }, [loadOlder, messages.length]);
+    const onScroll = () => maybeLoadOlder({ retryFailed: true });
+    el.addEventListener("scroll", onScroll, { passive: true });
+    return () => el.removeEventListener("scroll", onScroll);
+  }, [maybeLoadOlder, sectionId]);
+
+  // ...and once after every commit that can change the picture: a page landed,
+  // a gate opened (restore settled, fetch finished), the window was reloaded.
+  // Without this a reader parked at the top of the window would sit there.
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el) return;
+    const raf = requestAnimationFrame(() => maybeLoadOlder());
+    return () => cancelAnimationFrame(raf);
+  }, [maybeLoadOlder, messages.length, prependTick, restoreTick, sectionId]);
+
+  // Container size changes without a scroll (sidebar toggled, window resized):
+  // re-check so a parked reader is not stranded.
+  useEffect(() => {
+    const el = listRef.current;
+    if (!el || typeof ResizeObserver === "undefined") return;
+    const ro = new ResizeObserver(() => maybeLoadOlder());
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [maybeLoadOlder, sectionId]);
 
   const scrollToMessage = useCallback((id: string) => {
     const el = document.getElementById(`msg-${id}`);

@@ -13,6 +13,28 @@ export const OLDER_PAGE_SIZE = 100;
  */
 export const PRE_ANCHOR_MESSAGES = 10;
 
+/**
+ * How close to the top of the loaded window the reader must be for the next
+ * older page to start loading. This replaces the old IntersectionObserver
+ * `rootMargin: 600px`: the sentinel lives at the container's content top, so
+ * `scrollTop <= 600` is the same distance, measured on every scroll instead of
+ * only on the frame the sentinel crosses the band.
+ */
+export const OLDER_TRIGGER_PX = 600;
+
+/**
+ * Level-triggered "the reader is close enough to the top to page back" test.
+ * Deliberately edge-free: it answers the same way whenever it is asked, so a
+ * load refused while a gate was shut can be retried the moment that gate opens.
+ */
+export function shouldLoadOlder(args: {
+  scrollTop: number;
+  triggerPx?: number;
+}): boolean {
+  const triggerPx = args.triggerPx ?? OLDER_TRIGGER_PX;
+  return args.scrollTop <= triggerPx;
+}
+
 export type MessageOrderKey = { id: string; createdAt: string | Date };
 
 /**
