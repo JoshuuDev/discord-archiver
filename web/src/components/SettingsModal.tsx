@@ -491,9 +491,7 @@ export function SettingsModal({ open, onClose }: Props) {
                   <p className="text-sm leading-relaxed">
                     Discord Archiver is a read-only archive of Discord server history.
                     Messages, attachments, and media are preserved as a
-                    browsable, searchable record. The original messages are
-                    never rewritten — display edits made in Editor Mode are
-                    layered on top of the archive.
+                    browsable, searchable record.
                   </p>
                 </div>
 
