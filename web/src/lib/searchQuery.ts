@@ -2,10 +2,13 @@
  * Discord-style archive search query parsing and pure filter/sort helpers.
  *
  * Filters supported (Discord Help parity subset + extras):
- *   free text keywords
+ *   free text keywords (message text + attachment filenames)
  *   from:<user>  mentions:<user>  has:<type>  before:/after:/during:<date>  in:<channel>
- *   Extra: filename keywords via free text + has:file/image/video; reaction emoji sort;
- *   user id / character preset identity filters.
+ *   Extra: has:file/image/video/sound; character:<preset>, user id filters.
+ *
+ * Names in from:/mentions:/character: are resolved to ids by the API before
+ * filtering (see searchIdentity.ts); this module only sees resolved ids plus
+ * the raw tokens for error reporting.
  */
 
 export type HasFilter =
@@ -37,8 +40,6 @@ export type ParsedSearchQuery = {
   in: string[];
   /** character: preset name/id filter */
   character: string[];
-  /** Sort by most reactions of this emoji key (unicode or custom name/id) */
-  sortReaction: string | null;
   /** Raw remaining for display */
   raw: string;
 };
@@ -110,7 +111,6 @@ export function parseSearchQuery(input: string): ParsedSearchQuery {
     during: null,
     in: [],
     character: [],
-    sortReaction: null,
     raw,
   };
 
@@ -167,23 +167,6 @@ export function parseSearchQuery(input: string): ParsedSearchQuery {
         case "preset":
           result.character.push(val);
           break;
-        case "sort":
-        case "sortby": {
-          // sort:reactions:👍 or sort:👍
-          const parts = val.split(":");
-          if (parts[0]?.toLowerCase() === "reactions" && parts[1]) {
-            result.sortReaction = parts.slice(1).join(":");
-          } else if (parts[0]?.toLowerCase() === "reactions") {
-            // bare sort:reactions ignored without emoji
-          } else {
-            result.sortReaction = val;
-          }
-          break;
-        }
-        case "reactions":
-        case "reaction":
-          result.sortReaction = val;
-          break;
         default:
           // Unknown filter key treated as keyword "key:val"
           result.keywords.push(`${key}:${val}`);
@@ -226,8 +209,6 @@ export type SearchableMessage = {
   hasPoll?: boolean;
   attachmentFilenames?: string[];
   mentionUserIds?: string[];
-  /** Map emojiKey → count */
-  reactionCounts?: Record<string, number>;
   /** Character preset id/name applied to this message (overlay) */
   characterPresetId?: string | null;
   characterPresetName?: string | null;
@@ -235,6 +216,32 @@ export type SearchableMessage = {
 
 function norm(s: string): string {
   return s.trim().toLowerCase();
+}
+
+/** Normalize a name token: trim, lowercase, '_' → space, collapse whitespace. */
+export function normalizeNameToken(token: string): string {
+  return token.trim().toLowerCase().replace(/_/g, " ").replace(/\s+/g, " ");
+}
+
+/**
+ * Case-insensitive substring match of a name token against a name, with '_'
+ * treated as a space so `from:Alice_Angel` finds the display name "Alice Angel".
+ */
+export function nameTokenMatches(
+  token: string,
+  name: string | null | undefined
+): boolean {
+  if (!name) return false;
+  const t = normalizeNameToken(token);
+  if (!t) return false;
+  return normalizeNameToken(name).includes(t);
+}
+
+/** The DB-side search variants of a token: spaced form plus underscore form. */
+export function tokenVariants(token: string): string[] {
+  const t = normalizeNameToken(token);
+  const underscore = t.replace(/ /g, "_");
+  return underscore === t ? [t] : [t, underscore];
 }
 
 function matchesIdentity(
@@ -245,19 +252,15 @@ function matchesIdentity(
   const t = norm(token);
   if (!t) return false;
   if (ids.some((id) => id === token || norm(id) === t)) return true;
-  return names.some((n) => {
-    const nn = norm(n);
-    return nn === t || nn.includes(t) || t.includes(nn);
-  });
+  // Names are matched with '_' as a space, mirroring the server-side name lookup.
+  return names.some((n) => nameTokenMatches(token, n));
 }
 
 function messageHas(msg: SearchableMessage, h: HasFilter): boolean {
   switch (h) {
     case "link":
       return Boolean(
-        msg.hasLink ||
-          /https?:\/\//i.test(msg.content) ||
-          (msg.attachmentFilenames || []).some((f) => false)
+        msg.hasLink || /https?:\/\//i.test(msg.content)
       );
     case "embed":
       return Boolean(msg.hasEmbeds);
@@ -346,13 +349,9 @@ export function messageMatchesQuery(
   }
 
   if (q.keywords.length > 0) {
-    const hay = [
-      msg.content,
-      ...(msg.attachmentFilenames || []),
-      msg.authorUsername,
-      msg.authorDisplayName || "",
-      msg.authorName || "",
-    ]
+    // Keywords match message text and attachment filenames only — people are
+    // searched explicitly with from:/mentions:.
+    const hay = [msg.content, ...(msg.attachmentFilenames || [])]
       .join("\n")
       .toLowerCase();
     for (const kw of q.keywords) {
@@ -363,33 +362,12 @@ export function messageMatchesQuery(
   return true;
 }
 
-/** Sort messages; when sortReaction set, highest count for that emoji first. */
+/** Sort messages: newest first. */
 export function sortSearchResults<T extends SearchableMessage>(
   messages: T[],
-  q: ParsedSearchQuery
+  _q: ParsedSearchQuery
 ): T[] {
   const copy = [...messages];
-  if (q.sortReaction) {
-    const key = q.sortReaction;
-    const keyLower = key.toLowerCase();
-    copy.sort((a, b) => {
-      const ca = reactionCountFor(a, key, keyLower);
-      const cb = reactionCountFor(b, key, keyLower);
-      if (cb !== ca) return cb - ca;
-      // stable-ish: newer first
-      const ta =
-        a.createdAt instanceof Date
-          ? a.createdAt.getTime()
-          : Date.parse(a.createdAt);
-      const tb =
-        b.createdAt instanceof Date
-          ? b.createdAt.getTime()
-          : Date.parse(b.createdAt);
-      return tb - ta;
-    });
-    return copy;
-  }
-  // default: newest first for search results
   copy.sort((a, b) => {
     const ta =
       a.createdAt instanceof Date
@@ -402,21 +380,6 @@ export function sortSearchResults<T extends SearchableMessage>(
     return tb - ta;
   });
   return copy;
-}
-
-function reactionCountFor(
-  msg: SearchableMessage,
-  key: string,
-  keyLower: string
-): number {
-  const counts = msg.reactionCounts || {};
-  if (counts[key] != null) return counts[key];
-  // case-insensitive / partial name match on emoji keys
-  for (const [k, v] of Object.entries(counts)) {
-    if (k === key || k.toLowerCase() === keyLower) return v;
-    if (k.toLowerCase().includes(keyLower)) return v;
-  }
-  return 0;
 }
 
 /** Filter then sort a list (pure). */

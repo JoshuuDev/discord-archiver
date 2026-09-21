@@ -8,6 +8,9 @@ import {
   sortSearchResults,
   discordMessageUrl,
   resolveMessageCharacterPreset,
+  normalizeNameToken,
+  nameTokenMatches,
+  tokenVariants,
   type SearchableMessage,
 } from "./searchQuery";
 
@@ -52,17 +55,35 @@ console.log("parseSearchQuery");
 }
 
 {
-  const q = parseSearchQuery("after:2024-01-15 during:2024-03-10 character:Wizard reactions:🔥");
+  const q = parseSearchQuery("after:2024-01-15 during:2024-03-10 character:Wizard");
   assert(q.after instanceof Date, "after date");
   assert(q.during instanceof Date, "during date");
   assertEqual(q.character, ["Wizard"], "character filter");
-  assertEqual(q.sortReaction, "🔥", "reaction sort emoji");
 }
 
 {
-  const q = parseSearchQuery("sort:reactions:👍 filename_match");
-  assertEqual(q.sortReaction, "👍", "sort:reactions:emoji");
-  assert(q.keywords.includes("filename_match"), "bare keyword kept");
+  const q = parseSearchQuery("hello_world from:Alice_Angel");
+  assertEqual(q.keywords, ["hello_world"], "underscore keyword kept");
+  assertEqual(q.from, ["Alice_Angel"], "underscore name keeps its shape at parse time");
+}
+
+{
+  // Reactions were removed as a filter; they are ordinary keywords now.
+  const q = parseSearchQuery("reactions:👍 sort:reactions:👍");
+  assertEqual(q.keywords, ["reactions:👍", "sort:reactions:👍"], "reaction syntax is plain text");
+}
+
+console.log("name tokens");
+
+{
+  assertEqual(normalizeNameToken("  Alice_Angel "), "alice angel", "underscore becomes a space");
+  assert(nameTokenMatches("Alice_Angel", "Alice Angel"), "underscore token matches spaced name");
+  assert(nameTokenMatches("angel", "Alice Angel"), "partial name matches");
+  assert(nameTokenMatches("alice", "alice_angel"), "spaced token matches underscored name");
+  assert(!nameTokenMatches("bob", "Alice Angel"), "unrelated name does not match");
+  assert(!nameTokenMatches("alice", null), "null name never matches");
+  assertEqual(tokenVariants("Alice_Angel"), ["alice angel", "alice_angel"], "variants include both forms");
+  assertEqual(tokenVariants("alice"), ["alice"], "single form when no space");
 }
 
 console.log("messageMatchesQuery + filterAndSortMessages");
@@ -82,7 +103,6 @@ const base: SearchableMessage = {
   hasLink: false,
   attachmentFilenames: ["quest-map.png", "notes.txt"],
   mentionUserIds: ["u2"],
-  reactionCounts: { "🔥": 5, "👍": 2 },
   characterPresetId: "p1",
   characterPresetName: "Wizard",
 };
@@ -96,7 +116,6 @@ const other: SearchableMessage = {
   channelId: "c2",
   channelName: "offtopic",
   hasAttachments: false,
-  reactionCounts: { "🔥": 1, "👍": 10 },
 };
 
 {
@@ -129,23 +148,26 @@ const other: SearchableMessage = {
 }
 
 {
-  const q = parseSearchQuery("reactions:🔥");
-  const sorted = filterAndSortMessages([other, base], q);
+  // Keywords search message text; people are found with from: only.
+  const q = parseSearchQuery("hello");
   assertEqual(
-    sorted.map((m) => m.id),
-    ["1", "2"],
-    "sort by fire reactions (5 > 1)"
+    filterAndSortMessages([other, base], q).map((m) => m.id),
+    ["1"],
+    "keyword matches message text"
   );
+  assert(!messageMatchesQuery(base, parseSearchQuery("alice")), "keyword does not match the author name");
+  assert(!messageMatchesQuery(base, parseSearchQuery("Alice")), "keyword match is case-insensitive text only");
+
+  // from: resolves the author by username, display name, or with '_' for a space
+  assert(messageMatchesQuery(base, parseSearchQuery("from:alice")), "from: matches username");
+  const underscored: SearchableMessage = { ...base, authorDisplayName: "Alice Angel" };
+  assert(messageMatchesQuery(underscored, parseSearchQuery("from:Alice_Angel")), "from: matches underscored display name");
+  assert(messageMatchesQuery(underscored, parseSearchQuery("from:angel")), "from: matches a partial name");
 }
 
 {
-  const q = parseSearchQuery("sort:reactions:👍");
-  const sorted = sortSearchResults([base, other], q);
-  assertEqual(
-    sorted.map((m) => m.id),
-    ["2", "1"],
-    "sort by thumbs (10 > 2)"
-  );
+  const sorted = sortSearchResults([other, base], parseSearchQuery(""));
+  assertEqual(sorted.map((m) => m.id), ["1", "2"], "results sort newest first");
 }
 
 {
