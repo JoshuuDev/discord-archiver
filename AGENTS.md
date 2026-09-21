@@ -9,7 +9,7 @@ Discord archive viewer behind archive.example.com. Monorepo: `bot/` (discord.js 
 
 ## Commands
 - Live system runs via docker-compose; per-package npm scripts exist for dev/typecheck only.
-- Web unit tests: no `npm test`. Per-file tsx scripts: `cd web && npm run test:<toc|markdown|mentions|roles|overlay|search|scroll|paging|combine|presets|clipboard|selection|contact|analytics|activity|interaction|capabilities>`. They import prisma, so source env first:
+- Web unit tests: no `npm test`. Per-file tsx scripts: `cd web && npm run test:<toc|markdown|mentions|roles|overlay|search|scroll|paging|combine|presets|preset-paging|clipboard|selection|contact|analytics|activity|interaction|capabilities>`. They import prisma, so source env first:
   `set -a; source ../.env; set +a; export DATABASE_URL="postgresql://discord:${POSTGRES_PASSWORD}@127.0.0.1:5432/discord_archive"`
 - Typecheck: `cd web && npx tsc --noEmit`; `cd bot && npm run build` (bot build IS tsc).
 - The real gate is `next build` (typecheck only — Next 16 removed linting from the build). `npm run lint` currently FAILS at config load (`typescript-eslint does not support TS 7.0`, thrown by eslint-config-next) — pre-existing and not CI-gated.

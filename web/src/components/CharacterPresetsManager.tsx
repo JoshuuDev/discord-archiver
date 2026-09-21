@@ -1,7 +1,8 @@
 "use client";
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CharacterProfilePreview } from "@/components/CharacterProfilePreview";
+import { PRESETS_PAGE_SIZE, paginatePresets } from "@/lib/presetPaging";
 import { cn } from "@/lib/utils";
 
 type Preset = {
@@ -25,6 +26,57 @@ interface Props {
   className?: string;
 }
 
+/** Prev/next + page indicator, rendered above and below the catalog list. */
+function PagingControls({
+  page,
+  pageCount,
+  busy,
+  onPrev,
+  onNext,
+  className,
+}: {
+  page: number;
+  pageCount: number;
+  busy?: boolean;
+  onPrev: () => void;
+  onNext: () => void;
+  className?: string;
+}) {
+  if (pageCount <= 1) return null;
+  const btnCls = (disabled: boolean) =>
+    cn(
+      "chrome-focus rounded-md border border-[#1e1f22] bg-[var(--discord-channel)] px-2 py-1 text-xs text-heading disabled:opacity-40 disabled:cursor-not-allowed",
+      !disabled && "hover:bg-[var(--discord-hover)]"
+    );
+  const atStart = busy || page <= 1;
+  const atEnd = busy || page >= pageCount;
+  return (
+    <div className={cn("flex items-center gap-2", className)}>
+      <button
+        type="button"
+        onClick={onPrev}
+        disabled={atStart}
+        className={btnCls(atStart)}
+        aria-label="Previous page of presets"
+      >
+        ← Prev
+      </button>
+      <span className="text-xs text-[var(--discord-muted)] tabular-nums">
+        Page {page} of {pageCount}
+      </span>
+      <button
+        type="button"
+        onClick={onNext}
+        disabled={atEnd}
+        className={btnCls(atEnd)}
+        aria-label="Next page of presets"
+      >
+        Next →
+      </button>
+    </div>
+  );
+}
+
 export function CharacterPresetsManager({
   apiBase,
   avatarUploadUrl,
@@ -41,6 +93,7 @@ export function CharacterPresetsManager({
   const [listSort, setListSort] = useState<"alpha" | "most_used" | "recent">(
     "alpha"
   );
+  const [page, setPage] = useState(1);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -62,6 +115,33 @@ export function CharacterPresetsManager({
     ? "bg-[var(--preset-user-accent)]/15 text-[var(--preset-user-accent)]"
     : "bg-[var(--discord-accent)]/15 text-[#c9cdfb]";
 
+  /** Header row of the catalog card — the scroll anchor when paging. */
+  const listTopRef = useRef<HTMLDivElement | null>(null);
+
+  const paged = useMemo(() => paginatePresets(presets, page), [presets, page]);
+
+  // A new filter/sort is a new list: always start at its first page.
+  useEffect(() => {
+    setPage(1);
+  }, [listQuery, listSort]);
+
+  // Deleting the last row of a page can leave the state past the end of the
+  // list; fold it back onto the clamped page.
+  useEffect(() => {
+    if (page !== paged.page) setPage(paged.page);
+  }, [page, paged.page]);
+
+  const goToPage = useCallback((next: number) => {
+    setPage(next);
+    const reduce = window.matchMedia(
+      "(prefers-reduced-motion: reduce)"
+    ).matches;
+    listTopRef.current?.scrollIntoView({
+      behavior: reduce ? "auto" : "smooth",
+      block: "start",
+    });
+  }, []);
+
   const load = useCallback(
     async (q = "", sort: typeof listSort = listSort) => {
       setLoading(true);
@@ -71,9 +151,12 @@ export function CharacterPresetsManager({
         const res = await fetch(`${apiBase}?${params}`);
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Load failed");
-        setPresets(data.presets || []);
+        const list: Preset[] = data.presets || [];
+        setPresets(list);
+        return list;
       } catch (err) {
         setStatus(err instanceof Error ? err.message : String(err));
+        return null;
       } finally {
         setLoading(false);
       }
@@ -144,6 +227,7 @@ export function CharacterPresetsManager({
     setStatus(null);
     try {
       let avatarKey: string | undefined;
+      let createdId: string | null = null;
       if (file) {
         const form = new FormData();
         form.append("file", file);
@@ -190,10 +274,21 @@ export function CharacterPresetsManager({
         });
         const data = await res.json();
         if (!res.ok) throw new Error(data.error || "Create failed");
+        createdId = data.preset?.id ?? null;
         setStatus("Preset created.");
       }
       resetForm();
-      await load(listQuery);
+      const list = await load(listQuery);
+      // Under A–Z the new preset may land on a later page; follow it so the
+      // create does not look like it did nothing. The usage sorts park a
+      // brand-new preset with no usage, so leave those alone.
+      if (createdId && listSort === "alpha" && list) {
+        const idx = list.findIndex((p) => p.id === createdId);
+        if (idx >= 0) {
+          const targetPage = Math.floor(idx / PRESETS_PAGE_SIZE) + 1;
+          if (targetPage !== paged.page) goToPage(targetPage);
+        }
+      }
     } catch (err) {
       setStatus(err instanceof Error ? err.message : String(err));
     } finally {
@@ -232,13 +327,15 @@ export function CharacterPresetsManager({
     }
   }
 
-  const filteredHint = useMemo(
-    () =>
-      listQuery
-        ? `Showing matches for “${listQuery}”`
-        : `${presets.length} preset${presets.length === 1 ? "" : "s"}`,
-    [listQuery, presets.length]
-  );
+  const listHint = useMemo(() => {
+    if (paged.total === 0) {
+      return listQuery ? `No matches for “${listQuery}”` : "No presets yet";
+    }
+    const range = `${paged.start}–${paged.end} of ${paged.total}`;
+    return listQuery
+      ? `Showing ${range} matches for “${listQuery}”`
+      : `Showing ${range} presets`;
+  }, [listQuery, paged.start, paged.end, paged.total]);
 
   return (
     <div className={cn("space-y-6", className)}>
@@ -358,7 +455,10 @@ export function CharacterPresetsManager({
           accentBorder
         )}
       >
-        <div className="px-4 py-3 border-b border-black/20 flex flex-wrap items-center gap-3">
+        <div
+          ref={listTopRef}
+          className="px-4 py-3 border-b border-black/20 flex flex-wrap items-center gap-3"
+        >
           <div className="text-xs font-semibold uppercase tracking-wide text-[var(--discord-muted)]">
             {catalogLabel}
           </div>
@@ -383,17 +483,25 @@ export function CharacterPresetsManager({
             <option value="recent">Recently used (you)</option>
           </select>
           <span className="text-xs text-[var(--discord-muted)]">
-            {filteredHint}
+            {listHint}
           </span>
+          <PagingControls
+            page={paged.page}
+            pageCount={paged.pageCount}
+            busy={loading}
+            onPrev={() => goToPage(paged.page - 1)}
+            onNext={() => goToPage(paged.page + 1)}
+            className="ml-auto"
+          />
         </div>
 
-        {presets.length === 0 ? (
+        {paged.total === 0 ? (
           <p className="px-4 py-6 text-sm text-[var(--discord-muted)]">
             {loading ? "Loading…" : emptyHint}
           </p>
         ) : (
           <ul className="divide-y divide-black/20">
-            {presets.map((p) => (
+            {paged.items.map((p) => (
               <li key={p.id} className="flex items-center gap-3 px-4 py-3">
                 {p.avatarUrl ? (
                   // eslint-disable-next-line @next/next/no-img-element
@@ -458,6 +566,21 @@ export function CharacterPresetsManager({
               </li>
             ))}
           </ul>
+        )}
+
+        {paged.total > 0 && paged.pageCount > 1 && (
+          <div className="px-4 py-3 border-t border-black/20 flex flex-wrap items-center justify-between gap-3">
+            <span className="text-xs text-[var(--discord-muted)]">
+              {listHint}
+            </span>
+            <PagingControls
+              page={paged.page}
+              pageCount={paged.pageCount}
+              busy={loading}
+              onPrev={() => goToPage(paged.page - 1)}
+              onNext={() => goToPage(paged.page + 1)}
+            />
+          </div>
         )}
       </div>
 
