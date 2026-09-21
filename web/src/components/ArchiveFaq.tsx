@@ -10,7 +10,7 @@ const FAQ_ITEMS: { title: string; body: string }[] = [
   },
   {
     title: "Search",
-    body: "Find messages across the archive (or the current section context when opened from a section). Supports Discord-style filters: from:, mentions:, has: (link, embed, file, image, video, sound, sticker, poll), before:/after:/during: (dates), in: (channel). Free text also matches attachment filenames. Use reactions:emoji or sort:reactions:emoji to sort by that reaction count. character: or preset: filters by character preset.",
+    body: "Find messages across the archive (or the current section context when opened from a section). Supports Discord-style filters: from:, mentions:, has: (link, embed, file, image, video, sound, sticker, poll), before:/after:/during: (dates), in: (channel). Free text matches message text and attachment filenames. from:, mentions: and character: take a username, display name or id — write an underscore instead of a space (from:Alice_Angel). Only messages saved into a session are searchable.",
   },
   {
     title: "Editor Mode",

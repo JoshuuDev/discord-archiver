@@ -6,7 +6,7 @@ Next.js 16.3 App Router, basePath `/archive` (next.config.ts). Reader at `/archi
 - `npm run dev` — next dev.
 - `npm run build` — `next build`; the real gate (typecheck only; Next 16 no longer lints in build). `npm run lint` currently FAILS at config load (`typescript-eslint does not support TS 7.0`, thrown by eslint-config-next) — pre-existing, not CI-gated; the older ~43-issue backlog note applies only once that is resolved.
 - `npx tsc --noEmit` — typecheck.
-- Unit tests: no `npm test`. `npm run test:<toc|markdown|mentions|roles|overlay|search|scroll|paging|combine|presets|preset-paging|clipboard|selection|contact|analytics|activity|interaction|capabilities>` — per-file tsx scripts (src/lib/*.test.ts). They import prisma, so source env first:
+- Unit tests: no `npm test`. `npm run test:<toc|markdown|mentions|roles|overlay|search|where|identity|guards|highlight|scroll|paging|combine|presets|preset-paging|clipboard|selection|contact|analytics|activity|interaction|capabilities>` — per-file tsx scripts (src/lib/*.test.ts). They import prisma, so source env first:
   `set -a; source ../.env; set +a; export DATABASE_URL="postgresql://discord:${POSTGRES_PASSWORD}@127.0.0.1:5432/discord_archive"`
 
 ## Test site (host dev server — no containers)
@@ -31,6 +31,17 @@ npm run dev -- -H 127.0.0.1 -p 3000
 - `src/lib/messages.ts` — Message → DTO mapping; avatar/mention/attachment resolution happens here per page load. Most logic lives in src/lib/*.ts with a matching *.test.ts.
 - `src/app/api/` — route handlers: `/api/sections/[id]/messages` (public reads), `/api/editor/*`, `/api/admin/*`, `/api/search`, `/api/settings`, `/api/user/*`. Path alias `@/*` → `./src/*`.
 - `src/app/(reader)/` — public pages; `src/app/editor/` + `src/app/admin/` — gated areas.
+
+## Archive search
+`GET /api/search` (`src/app/api/search/route.ts`) serves the header search bar. Keep these invariants:
+- **Every filter runs in SQL.** `src/lib/searchWhere.ts` builds the whole WHERE (keywords, from:, mentions:, has:, dates, in:, character:); `MAX_CANDIDATES` only bounds the character-precedence candidate pass — it is *not* a window that decides which messages are searchable. Filters applied in JS after a capped query was the bug that made `has:link`, `character:` and `sort:reactions:` silently search only the last month.
+- **Names resolve server-side.** `src/lib/searchIdentity.ts` turns `from:`/`mentions:`/`character:` tokens (username, display name, preset name, or id) into ids: case-insensitive substring, `_` treated as a space. Unresolved tokens come back in `unresolved` so the UI can say "No author named …". Free text deliberately does **not** match author names — people are found with `from:`.
+- **Only messages in a session are searchable** (`sectionId: { not: null }`); messages without a section cannot be opened in the reader.
+- **Indexes:** the `20260921040000_search_trigram_indexes` migration adds `pg_trgm` GIN indexes on `Message.content`, `Attachment.filename` and the author name columns — substring matching cannot use a btree index, and without them every keyword scans the whole table. On production pre-build them with `CREATE INDEX CONCURRENTLY` (the migration uses `IF NOT EXISTS` and is then a no-op).
+- **Requests are guarded:** 60 s in-process result cache, `Cache-Control: private, max-age=30`, and a 60-req/min per-IP token bucket (429). Superseded (aborted) requests skip analytics.
+- **The client never paints a stale result:** `ArchiveSearchBar` aborts the previous request, clears results on every keystroke, and drops any response whose sequence id is not the current one. While a search runs, only "Searching…" shows.
+- Reaction filters (`reactions:`, `sort:reactions:`) were removed — they could only ever sort inside the capped window, so every score came back 0.
+- Hidden-message filtering uses the `MessageContentOverride` relation (`contentOverride: { is: { hidden: true } }` family), not a `notIn` list of every hidden id.
 
 ## Conventions
 - Resolve avatars/mentions/attachments server-side when building DTOs, never in the client.
