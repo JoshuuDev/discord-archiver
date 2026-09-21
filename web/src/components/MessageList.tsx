@@ -12,10 +12,7 @@ import {
   MESSAGE_TYPE_CONTEXT_MENU_COMMAND,
   cn,
 } from "@/lib/utils";
-import {
-  discordMarkdownToHtml,
-  type DiscordMarkdownOptions,
-} from "@/lib/discordMarkdown";
+import type { DiscordMarkdownOptions } from "@/lib/discordMarkdown";
 import type { MessageDto } from "@/lib/messages";
 import { COPY } from "@/lib/copy";
 import {
@@ -44,6 +41,16 @@ import type { AppRole } from "@prisma/client";
 import { z } from "zod";
 import { EmbedCard, type DiscordEmbed } from "./EmbedCard";
 import { LazyImage } from "./LazyImage";
+import {
+  MessageContentBody,
+  MessageEmbeds,
+  MessageMedia,
+  MessageReplyBar,
+  MessageStickers,
+  embedsFromRaw,
+  stickersFromRaw,
+} from "./MessageContentView";
+import { stripMdLite } from "@/lib/messageText";
 import { ImageInspect, type InspectImageInfo } from "./ImageInspect";
 import { getGifMediaFromEmbed, isGifProviderEmbed, stripGifProviderUrls } from "@/lib/gifEmbeds";
 import { isVideoAttachment } from "@/lib/videoEmbed";
@@ -105,145 +112,9 @@ function flashMessageRow(el: HTMLElement) {
   }, ms);
 }
 
-function GifEmbedMedia({
-  embed,
-  createdAt,
-  onInspect,
-}: {
-  embed: DiscordEmbed;
-  createdAt: string;
-  onInspect: (info: InspectImageInfo) => void;
-}) {
-  const media = getGifMediaFromEmbed(embed);
-  const fallbackUrl = embed.url || media?.src || "";
-  const [dead, setDead] = useState(!media && Boolean(fallbackUrl));
-  const filename = `${(embed.provider?.name || "gif").toLowerCase()}.gif`;
 
-  if (dead || !media) {
-    if (!fallbackUrl) return null;
-    return (
-      <div className="bg-[#2b2d31] border border-[#1e1f22] rounded px-3 py-2 max-w-full">
-        <a
-          href={fallbackUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="text-[#00a8fc] break-all text-sm"
-        >
-          {fallbackUrl}
-        </a>
-        <div className="text-xs text-[var(--discord-muted)]">
-          Image possibly removed
-        </div>
-      </div>
-    );
-  }
 
-  if (media.kind === "video") {
-    return (
-      <video
-        src={media.src}
-        autoPlay
-        loop
-        muted
-        playsInline
-        width={media.width ?? undefined}
-        height={media.height ?? undefined}
-        className="rounded max-h-80 max-w-full sm:max-w-md object-contain bg-transparent cursor-zoom-in"
-        style={{ maxHeight: 320 }}
-        onError={() => setDead(true)}
-        onClick={() =>
-          onInspect({
-            src: media.src,
-            filename,
-            createdAt,
-            width: media.width,
-            height: media.height,
-            size: null,
-          })
-        }
-      />
-    );
-  }
 
-  return (
-    <button
-      type="button"
-      className="p-0 border-0 bg-transparent cursor-zoom-in max-w-full"
-      onClick={() =>
-        onInspect({
-          src: media.src,
-          filename,
-          createdAt,
-          width: media.width,
-          height: media.height,
-          size: null,
-        })
-      }
-    >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src={media.src}
-        alt={embed.provider?.name || embed.title || "GIF"}
-        width={media.width ?? undefined}
-        height={media.height ?? undefined}
-        className="rounded max-h-80 max-w-full object-contain"
-        style={{ maxHeight: 320 }}
-        onError={() => setDead(true)}
-      />
-    </button>
-  );
-}
-
-function Content({
-  content,
-  mdOpts,
-}: {
-  content: string;
-  mdOpts: DiscordMarkdownOptions;
-}) {
-  if (!content) return null;
-  const html = discordMarkdownToHtml(content, mdOpts);
-
-  // Spoiler click-to-reveal (event delegation)
-  return (
-    <div
-      className="text-[15px] leading-[1.375] text-[var(--discord-text)] break-words discord-content"
-      dangerouslySetInnerHTML={{ __html: html }}
-      onClick={(e) => {
-        const t = e.target;
-        if (!(t instanceof HTMLElement)) return;
-        if (t.classList.contains("discord-spoiler")) {
-          t.classList.toggle("revealed");
-        }
-      }}
-    />
-  );
-}
-
-function stripMdLite(
-  s: string,
-  mentionNames?: {
-    users?: Record<string, string>;
-    channels?: Record<string, string>;
-    roles?: Record<string, string>;
-  }
-): string {
-  return s
-    .replace(/```[\s\S]*?```/g, " ")
-    .replace(/`([^`]+)`/g, "$1")
-    .replace(/\*\*(.+?)\*\*/g, "$1")
-    .replace(/__(.+?)__/g, "$1")
-    .replace(/\*(.+?)\*/g, "$1")
-    .replace(/_([^_]+)_/g, "$1")
-    .replace(/~~(.+?)~~/g, "$1")
-    .replace(/\|\|(.+?)\|\|/g, "$1")
-    .replace(/<a?:([a-zA-Z0-9_]+):\d+>/g, ":$1:")
-    .replace(/<@!?(\d+)>/g, (_, id: string) => `@${mentionNames?.users?.[id] || "user"}`)
-    .replace(/<@&(\d+)>/g, (_, id: string) => `@${mentionNames?.roles?.[id] || "role"}`)
-    .replace(/<#(\d+)>/g, (_, id: string) => `#${mentionNames?.channels?.[id] || "channel"}`)
-    .replace(/\n+/g, " ")
-    .trim();
-}
 
 /** Loose shape of the interaction fields on a message `raw` JSON snapshot. */
 const interactionInfoSchema = z
@@ -356,27 +227,6 @@ function messageSnapshots<T>(raw: T): {
     }));
 }
 
-function embedsFromRaw<T>(raw: T): DiscordEmbed[] {
-  const parsed = z
-    .object({ embeds: z.array(z.unknown()).optional() })
-    .catch({})
-    .parse(raw);
-  // SAFETY: embed JSON comes from the extractor's discord.js toJSON() output;
-  // EmbedCard reads only optional fields, so unknown entries degrade safely.
-  return parsed.embeds ? (parsed.embeds as DiscordEmbed[]) : [];
-}
-
-function stickersFromRaw<T>(raw: T): { id: string; name: string; url: string }[] {
-  const parsed = z
-    .object({ stickers: z.array(z.unknown()).optional() })
-    .catch({})
-    .parse(raw);
-  const stickers = parsed.stickers;
-  if (!Array.isArray(stickers)) return [];
-  // SAFETY: sticker JSON comes from the extractor's discord.js toJSON()
-  // output; the renderer reads only id/name/url, tolerating odd shapes.
-  return stickers as { id: string; name: string; url: string }[];
-}
 
 export function MessageList({
   initialMessages,
@@ -1409,15 +1259,6 @@ export function MessageList({
         // Also skip embed images that match attachment CDN paths
         const skipImageUrls = new Set(attUrls);
 
-        const imageAtts = msg.attachments.filter((a) => a.isImage);
-        const videoAtts = msg.attachments.filter(
-          (a) => !a.isImage && isVideoAttachment(a.contentType, a.filename)
-        );
-        const fileAtts = msg.attachments.filter(
-          (a) =>
-            !a.isImage && !isVideoAttachment(a.contentType, a.filename)
-        );
-
         const isSelected = selectedIds.has(msg.id);
 
         return (
@@ -1537,17 +1378,11 @@ export function MessageList({
 
             <div className="min-w-0 flex-1">
               {msg.replyTo && (
-                <button
-                  type="button"
-                  className="discord-reply-bar"
-                  onClick={() => scrollToMessage(msg.replyTo!.id)}
-                >
-                  <span className="text-[var(--discord-muted)] opacity-70">↳</span>
-                  <span className="discord-reply-author">{msg.replyTo.authorName}</span>
-                  <span className="discord-reply-snippet">
-                    {stripMdLite(msg.replyTo.content, msg.mentionNames) || "Attachment"}
-                  </span>
-                </button>
+                <MessageReplyBar
+                  replyTo={msg.replyTo}
+                  preview={stripMdLite(msg.replyTo.content, msg.mentionNames)}
+                  onJump={() => scrollToMessage(msg.replyTo!.id)}
+                />
               )}
 
               {isCommand && interaction && (
@@ -1591,7 +1426,7 @@ export function MessageList({
               )}
 
               {msg.content && (
-                <Content
+                <MessageContentBody
                   content={
                     embeds.some(isGifProviderEmbed)
                       ? stripGifProviderUrls(msg.content)
@@ -1601,118 +1436,20 @@ export function MessageList({
                 />
               )}
 
-              {imageAtts.length > 0 && (
-                <div className="mt-1 grid grid-cols-2 sm:grid-cols-3 gap-2">
-                  {imageAtts.map((att) => (
-                    <button
-                      key={att.id}
-                      type="button"
-                      data-track="attachment-open"
-                      className="block w-full min-w-0 text-left p-0 border-0 bg-transparent cursor-zoom-in"
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setInspectImage({
-                          src: att.url,
-                          filename: att.filename,
-                          createdAt: msg.createdAt,
-                          width: att.width,
-                          height: att.height,
-                          size: att.size,
-                        });
-                      }}
-                    >
-                      <LazyImage
-                        src={att.url}
-                        alt={att.filename}
-                        width={att.width}
-                        height={att.height}
-                        isSpoiler={att.isSpoiler}
-                        maxHeight={320}
-                      />
-                    </button>
-                  ))}
-                </div>
-              )}
-
-              {videoAtts.length > 0 && (
-                <div className="mt-1 flex flex-wrap gap-2">
-                  {videoAtts.map((att) => (
-                    <video
-                      key={att.id}
-                      src={att.url}
-                      controls
-                      playsInline
-                      preload="metadata"
-                      className="discord-inline-video"
-                      width={att.width ?? undefined}
-                      height={att.height ?? undefined}
-                    >
-                      <a href={att.url} target="_blank" rel="noopener noreferrer">
-                        {att.filename}
-                      </a>
-                    </video>
-                  ))}
-                </div>
-              )}
-
-              {fileAtts.length > 0 && (
-                <div className="mt-1 flex flex-wrap gap-2">
-                  {fileAtts.map((att) => (
-                    <a
-                      key={att.id}
-                      href={att.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center gap-2 bg-[#2b2d31] border border-[#1e1f22] rounded px-3 py-2 text-sm hover:bg-[#35373c]"
-                    >
-                      <span className="text-2xl">📄</span>
-                      <div>
-                        <div className="text-[#00a8fc] truncate max-w-[min(200px,50vw)] sm:max-w-[200px]">
-                          {att.filename}
-                        </div>
-                        <div className="text-xs text-[var(--discord-muted)]">
-                          {att.contentType || "file"}
-                        </div>
-                      </div>
-                    </a>
-                  ))}
-                </div>
-              )}
+              <MessageMedia
+                attachments={msg.attachments}
+                createdAt={msg.createdAt}
+                onInspect={setInspectImage}
+              />
 
               {/* Tenor / Giphy / Klipy → full GIF/media like an attachment, not embed chrome */}
-              {embeds.some(isGifProviderEmbed) && (
-                <div className="mt-1 flex flex-wrap gap-2">
-                  {embeds.map((embed, i) => {
-                    if (!isGifProviderEmbed(embed)) return null;
-                    const media = getGifMediaFromEmbed(embed);
-                    if (media && skipImageUrls.has(media.src)) return null;
-                    return (
-                      <GifEmbedMedia
-                        key={`gif-${i}`}
-                        embed={embed}
-                        createdAt={msg.createdAt}
-                        onInspect={setInspectImage}
-                      />
-                    );
-                  })}
-                </div>
-              )}
-
-              {embeds.some((e) => !isGifProviderEmbed(e)) && (
-                <div className="mt-1 flex flex-col gap-1">
-                  {embeds.map((embed, i) =>
-                    isGifProviderEmbed(embed) ? null : (
-                      <EmbedCard
-                        key={i}
-                        embed={embed}
-                        mdOpts={mdOpts}
-                        skipImageUrls={skipImageUrls}
-                      />
-                    )
-                  )}
-                </div>
-              )}
+              <MessageEmbeds
+                embeds={embeds}
+                mdOpts={mdOpts}
+                createdAt={msg.createdAt}
+                onInspect={setInspectImage}
+                skipImageUrls={skipImageUrls}
+              />
 
               {isForward &&
                 snaps.map((snap, i) => (
@@ -1723,7 +1460,9 @@ export function MessageList({
                         {snap.authorName}
                       </span>
                     </div>
-                    {snap.content && <Content content={snap.content} mdOpts={mdOpts} />}
+                    {snap.content && (
+                      <MessageContentBody content={snap.content} mdOpts={mdOpts} />
+                    )}
                     {snap.attachments
                       ?.filter((a) => (a.contentType || "").startsWith("image/"))
                       .map((a) => (
@@ -1794,20 +1533,7 @@ export function MessageList({
                   </div>
                 ))}
 
-              {stickers.length > 0 && (
-                <div className="mt-1 flex flex-wrap gap-2">
-                  {stickers.map((s) => (
-                    <LazyImage
-                      key={s.id}
-                      src={s.url}
-                      alt={s.name}
-                      width={160}
-                      height={160}
-                      maxHeight={160}
-                    />
-                  ))}
-                </div>
-              )}
+              <MessageStickers stickers={stickers} />
             </div>
 
             {!splitActive && messageHasMenu && (
