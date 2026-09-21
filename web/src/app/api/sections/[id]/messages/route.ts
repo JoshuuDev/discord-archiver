@@ -43,19 +43,22 @@ export async function GET(
     (session?.user?.role as AppRole | null | undefined) ?? null;
   const isAdmin = canAccessAdmin(role);
 
-  let hiddenIds: string[] = [];
-  if (!isAdmin) {
-    const allHidden = await prisma.messageContentOverride.findMany({
-      where: { hidden: true, deletedAt: null },
-      select: { messageId: true },
-      take: 20_000,
-    });
-    hiddenIds = allHidden.map((h: { messageId: string }) => h.messageId);
-  }
-
   const baseWhere: Prisma.MessageWhereInput = { sectionId };
-  if (hiddenIds.length) {
-    baseWhere.id = { notIn: hiddenIds };
+  if (!isAdmin) {
+    // Hidden messages are excluded with the override relation (index-backed on
+    // MessageContentOverride.messageId) rather than by loading every hidden id
+    // into a `notIn` list, which had no cap on how much it could grow.
+    // `AND` (not `OR`): the paging filters below set their own top-level `OR`,
+    // and spreading them over this object must not replace the hidden guard.
+    baseWhere.AND = [
+      {
+        OR: [
+          { contentOverride: { is: null } },
+          { contentOverride: { is: { hidden: false } } },
+          { contentOverride: { is: { deletedAt: { not: null } } } },
+        ],
+      },
+    ];
   }
 
   // Backwards page: the older messages a reader reaches by scrolling up, so a

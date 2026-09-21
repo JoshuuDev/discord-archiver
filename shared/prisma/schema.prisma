@@ -101,6 +101,8 @@ model Message {
   section       Section? @relation(fields: [sectionId], references: [id], onDelete: SetNull)
   attachments   Attachment[]
   reactions     MessageReaction[]
+  /// Admin hide / content override row for this message (overlay, not archive data).
+  contentOverride MessageContentOverride?
 
   @@index([channelId, createdAt])
   @@index([sectionId, createdAt])
@@ -348,6 +350,8 @@ model MessageContentOverride {
   createdAt     DateTime  @default(now())
   updatedAt     DateTime  @updatedAt
   deletedAt     DateTime?
+
+  message       Message   @relation(fields: [messageId], references: [id], onDelete: Cascade)
 
   @@index([sectionId])
   @@index([hidden])
