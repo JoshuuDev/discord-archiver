@@ -115,12 +115,12 @@ export function SearchResultRow({
         }}
         className="w-full text-left px-3 py-2.5 hover:bg-[var(--discord-hover)] border-b border-black/10 last:border-0 cursor-pointer focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--discord-focus-ring)]"
       >
-        <div className="flex items-center gap-2 min-w-0">
+        <div className="flex items-start gap-2 min-w-0">
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
             src={message.authorAvatar}
             alt=""
-            className="w-6 h-6 rounded-full flex-shrink-0 object-cover"
+            className="w-8 h-8 rounded-full flex-shrink-0 object-cover mt-0.5"
             onError={(e) => {
               // Same safety net as the reader: a dead URL falls back to Discord's
               // always-available default avatar.
@@ -131,86 +131,101 @@ export function SearchResultRow({
               )}.png`;
             }}
           />
-          <span className="text-sm font-medium text-heading truncate">
-            {message.authorName}
-          </span>
-          {message.authorBot && (
-            <span className="text-[9px] font-semibold uppercase bg-[var(--discord-accent)] text-white px-1 rounded flex-shrink-0">
-              Bot
-            </span>
-          )}
-          <span className="text-[10px] text-[var(--discord-muted)] ml-auto flex-shrink-0">
-            {formatDiscordTimestamp(message.createdAt)}
-          </span>
-        </div>
 
-        {item.sectionName && (
-          <div className="text-[10px] text-[var(--discord-muted)] truncate mt-0.5">
-            #{item.sectionName}
-          </div>
-        )}
+          {/*
+            Body column. Its left edge is exactly where the display name starts,
+            so message text, images and embeds line up with the name (Discord's
+            layout) instead of running back under the avatar.
+          */}
+          <div className="min-w-0 flex-1">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-sm font-medium text-heading truncate">
+                {message.authorName}
+              </span>
+              {message.authorBot && (
+                <span className="text-[9px] font-semibold uppercase bg-[var(--discord-accent)] text-white px-1 rounded flex-shrink-0">
+                  Bot
+                </span>
+              )}
+              <span className="text-[10px] text-[var(--discord-muted)] ml-auto flex-shrink-0">
+                {formatDiscordTimestamp(message.createdAt)}
+              </span>
+            </div>
 
-        {message.replyTo && (
-          <MessageReplyBar
-            replyTo={message.replyTo}
-            preview={stripMdLite(message.replyTo.content, message.mentionNames)}
-            onJump={onOpen}
-          />
-        )}
+            {message.replyTo && (
+              <MessageReplyBar
+                replyTo={message.replyTo}
+                preview={stripMdLite(message.replyTo.content, message.mentionNames)}
+                onJump={onOpen}
+              />
+            )}
 
-        <div className={expanded ? "" : "line-clamp-6"}>
-          <div ref={bodyRef}>
-            {message.content && (
-              <MessageContentBody content={message.content} mdOpts={mdOpts} />
+            <div className={expanded ? "" : "line-clamp-6"}>
+              <div ref={bodyRef}>
+                {message.content && (
+                  <MessageContentBody content={message.content} mdOpts={mdOpts} />
+                )}
+              </div>
+              <MessageMedia {...mediaProps} />
+              <MessageEmbeds
+                embeds={embeds}
+                mdOpts={mdOpts}
+                createdAt={message.createdAt}
+                onInspect={mediaProps.onInspect}
+                skipImageUrls={skipImageUrls}
+              />
+              <MessageStickers stickers={stickers} />
+            </div>
+
+            {(message.content.length > 280 || filenameMatched) && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setExpanded((v) => !v);
+                }}
+                className="mt-1 inline-flex items-center gap-1 text-[11px] text-[#00a8fc] hover:underline"
+              >
+                {expanded ? (
+                  <>
+                    <ChevronUp className="w-3 h-3" aria-hidden /> Show less
+                  </>
+                ) : (
+                  <>
+                    <ChevronDown className="w-3 h-3" aria-hidden /> Show more
+                  </>
+                )}
+              </button>
+            )}
+
+            {filenameMatched && (
+              <div className="mt-1 text-[10px] text-[var(--discord-muted)]">
+                matched in filename:{" "}
+                {message.attachments
+                  .filter((a) => hasSearchTerm(a.filename, terms))
+                  .map((a) => a.filename)
+                  .join(", ")}
+              </div>
+            )}
+
+            {/* Bottom right of the result: reactions (when sorted by them) and
+                the session it came from. */}
+            {((item.reactionCount != null && item.reactionCount > 0) ||
+              item.sectionName) && (
+              <div className="mt-1.5 flex items-center justify-end gap-2 text-[10px] text-[var(--discord-muted)]">
+                {item.reactionCount != null && item.reactionCount > 0 && (
+                  <span className="flex-shrink-0">
+                    {item.reactionCount} reaction
+                    {item.reactionCount === 1 ? "" : "s"}
+                  </span>
+                )}
+                {item.sectionName && (
+                  <span className="truncate max-w-[70%]">#{item.sectionName}</span>
+                )}
+              </div>
             )}
           </div>
-          <MessageMedia {...mediaProps} />
-          <MessageEmbeds
-            embeds={embeds}
-            mdOpts={mdOpts}
-            createdAt={message.createdAt}
-            onInspect={mediaProps.onInspect}
-            skipImageUrls={skipImageUrls}
-          />
-          <MessageStickers stickers={stickers} />
         </div>
-
-        {(message.content.length > 280 || filenameMatched) && (
-          <button
-            type="button"
-            onClick={(e) => {
-              e.stopPropagation();
-              setExpanded((v) => !v);
-            }}
-            className="mt-1 inline-flex items-center gap-1 text-[11px] text-[#00a8fc] hover:underline"
-          >
-            {expanded ? (
-              <>
-                <ChevronUp className="w-3 h-3" aria-hidden /> Show less
-              </>
-            ) : (
-              <>
-                <ChevronDown className="w-3 h-3" aria-hidden /> Show more
-              </>
-            )}
-          </button>
-        )}
-
-        {filenameMatched && (
-          <div className="mt-1 text-[10px] text-[var(--discord-muted)]">
-            matched in filename:{" "}
-            {message.attachments
-              .filter((a) => hasSearchTerm(a.filename, terms))
-              .map((a) => a.filename)
-              .join(", ")}
-          </div>
-        )}
-
-        {item.reactionCount != null && item.reactionCount > 0 && (
-          <div className="mt-1 text-[11px] text-[var(--discord-muted)]">
-            {item.reactionCount} reaction{item.reactionCount === 1 ? "" : "s"}
-          </div>
-        )}
       </div>
 
       {inspectImage && (
