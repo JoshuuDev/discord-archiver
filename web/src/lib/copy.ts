@@ -8,11 +8,6 @@ export const COPY = {
   selectMode: "Click individual messages from the same user.",
   hoverMode:
     "Click the first message, then move to the last. Only that user’s messages are selected.",
-  clearSelection: "Clear selection",
-  shiftRange:
-    "Hold Shift to drag out a range: click the first message, move to the last, then click it to finish. Another range adds to the selection.",
-  shiftRangeActive:
-    "Shift held — click the first message, move to the last, click to finish",
   multiRangeNote: (n: number) =>
     `Saved as ${n} separate characters — one per range, so messages in between keep their original speaker.`,
   conflict: "Someone else updated this item. Reloading the latest version…",

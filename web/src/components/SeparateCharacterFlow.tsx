@@ -5,7 +5,6 @@ import { useEffect, useMemo, useState } from "react";
 import { COPY } from "@/lib/copy";
 import type { MessageDto } from "@/lib/messages";
 import { useToast } from "./Toast";
-import { cn } from "@/lib/utils";
 import { CharacterProfilePreview } from "./CharacterProfilePreview";
 import {
   CharacterPresetSelector,
@@ -14,7 +13,8 @@ import {
 import { runsForSelection, rangeIds } from "@/lib/characterSelection";
 
 export type SelectMode = "select" | "hover";
-export type SeparateStep = "mode" | "select" | "form";
+/** The tool is two cards now: pick a mode, then fill in the character details. */
+type Step = "mode" | "form";
 
 interface Props {
   active: boolean;
@@ -31,14 +31,7 @@ interface Props {
   onSelectedIdsChange: (ids: Set<string>) => void;
   selectMode: SelectMode;
   onSelectModeChange: (mode: SelectMode) => void;
-  rangeAnchorId: string | null;
   onRangeAnchorChange: (id: string | null) => void;
-  /** Current step, lifted so the parent can gate Shift range selection. */
-  onStepChange: (step: SeparateStep) => void;
-  /** Empties the selection (parent owns it). */
-  onClearSelection: () => void;
-  /** True while Shift is held on the Select step. */
-  shiftRangeActive?: boolean;
 }
 
 export function SeparateCharacterFlow({
@@ -54,14 +47,10 @@ export function SeparateCharacterFlow({
   onSelectedIdsChange,
   selectMode,
   onSelectModeChange,
-  rangeAnchorId,
   onRangeAnchorChange,
-  onStepChange,
-  onClearSelection,
-  shiftRangeActive,
 }: Props) {
   const { toast } = useToast();
-  const [step, setStep] = useState<SeparateStep>("mode");
+  const [step, setStep] = useState<Step>("mode");
   const [nickname, setNickname] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [saving, setSaving] = useState(false);
@@ -79,10 +68,6 @@ export function SeparateCharacterFlow({
   const targetAuthorId = originMessage?.authorId ?? null;
 
   useEffect(() => {
-    onStepChange(step);
-  }, [step, onStepChange]);
-
-  useEffect(() => {
     if (!active) {
       setStep("mode");
       setNickname("");
@@ -94,7 +79,7 @@ export function SeparateCharacterFlow({
       setSelectedPresetName(null);
       return;
     }
-    setStep(editSplitId ? "select" : "mode");
+    setStep(editSplitId ? "form" : "mode");
     if (originMessage) {
       setNickname(originMessage.authorName || "");
       setExistingAvatarUrl(originMessage.authorAvatar || null);
@@ -178,10 +163,6 @@ export function SeparateCharacterFlow({
   if (!active || !originMessage || !targetAuthorId) return null;
 
   function continueFromMode() {
-    setStep("select");
-  }
-
-  function continueToForm() {
     if (selectedIds.size === 0) {
       toast("Select at least one message", "error");
       return;
@@ -356,69 +337,6 @@ export function SeparateCharacterFlow({
             </div>
           )}
 
-          {step === "select" && (
-            <div className="space-y-3">
-              <div className="text-sm font-semibold text-white">
-                Select messages for this character
-              </div>
-              <p
-                className={cn(
-                  "text-xs",
-                  shiftRangeActive
-                    ? "text-[var(--discord-accent)]"
-                    : "text-[var(--discord-muted)]"
-                )}
-              >
-                {shiftRangeActive
-                  ? COPY.shiftRangeActive
-                  : selectMode === "select"
-                    ? COPY.selectMode
-                    : COPY.hoverMode}{" "}
-                Selected:{" "}
-                <span className="text-white font-medium">{selectedIds.size}</span>
-                {selectedRuns.length > 1 && (
-                  <>
-                    {" · "}
-                    <span className="text-white font-medium">
-                      {selectedRuns.length}
-                    </span>{" "}
-                    ranges
-                  </>
-                )}
-              </p>
-              <p className="text-xs text-[var(--discord-muted)]">
-                {COPY.shiftRange}
-              </p>
-              <div className="flex items-center justify-end gap-2">
-                <button
-                  type="button"
-                  onClick={onClearSelection}
-                  disabled={selectedIds.size === 0}
-                  className="mr-auto text-sm text-[var(--discord-muted)] hover:text-white px-3 py-1.5 disabled:opacity-40"
-                >
-                  {COPY.clearSelection}
-                </button>
-                <button
-                  type="button"
-                  onClick={onCancel}
-                  className="text-sm text-[var(--discord-muted)] hover:text-white px-3 py-1.5"
-                >
-                  Cancel
-                </button>
-                <button
-                  type="button"
-                  onClick={continueToForm}
-                  className={cn(
-                    "text-sm bg-[var(--discord-accent)] text-white px-3 py-1.5 rounded",
-                    selectedIds.size === 0 && "opacity-50"
-                  )}
-                >
-                  Next
-                </button>
-              </div>
-            </div>
-          )}
-
           {step === "form" && (
             <div className="space-y-3">
               <div className="text-sm font-semibold text-white">
@@ -474,7 +392,7 @@ export function SeparateCharacterFlow({
               <div className="flex justify-end gap-2">
                 <button
                   type="button"
-                  onClick={() => setStep("select")}
+                  onClick={() => setStep("mode")}
                   className="text-sm text-[var(--discord-muted)] hover:text-white px-3 py-1.5"
                 >
                   Back

@@ -55,7 +55,6 @@ import { EditSpeakerModal } from "./EditSpeakerModal";
 import {
   SeparateCharacterFlow,
   type SelectMode,
-  type SeparateStep,
 } from "./SeparateCharacterFlow";
 import { toggleSelected, unionRangeSelection } from "@/lib/characterSelection";
 import { useToast } from "./Toast";
@@ -473,7 +472,6 @@ export function MessageList({
   const [selectMode, setSelectMode] = useState<SelectMode>("select");
   const [rangeAnchorId, setRangeAnchorId] = useState<string | null>(null);
   const [shiftHeld, setShiftHeld] = useState(false);
-  const [splitStep, setSplitStep] = useState<SeparateStep>("mode");
   /** Selection captured when the current range started (ranges add, never replace). */
   const rangeBaselineRef = useRef<Set<string>>(new Set());
   const [sv, setSv] = useState(sectionVersion);
@@ -481,8 +479,7 @@ export function MessageList({
 
   const isEdit = mode === "edit";
 
-  const shiftRangeActive =
-    isEdit && splitActive && splitStep === "select" && shiftHeld;
+  const shiftRangeActive = isEdit && splitActive && shiftHeld;
   const effectiveMode: SelectMode = shiftRangeActive ? "hover" : selectMode;
 
   /** Commit the in-progress range, keeping everything already selected. */
@@ -511,17 +508,11 @@ export function MessageList({
     commitRangeRef.current = () => commitRange();
   }, [commitRange]);
 
-  const clearSelection = useCallback(() => {
-    rangeBaselineRef.current = new Set();
-    setRangeAnchorId(null);
-    setSelectedIds(new Set());
-  }, []);
-
-  // Shift held on the Separate Character Select step = temporary range mode.
-  // Listeners only exist while the tool is on that step, and never fire while
-  // the user is typing.
+  // Shift held anywhere in the Separate Character tool = temporary range mode.
+  // Listeners only exist while the tool is open, and never fire while the user
+  // is typing.
   useEffect(() => {
-    if (!isEdit || !splitActive || splitStep !== "select") {
+    if (!isEdit || !splitActive) {
       setShiftHeld(false);
       return;
     }
@@ -546,7 +537,7 @@ export function MessageList({
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("blur", onBlur);
     };
-  }, [isEdit, splitActive, splitStep]);
+  }, [isEdit, splitActive]);
 
   useEffect(() => {
     setSettings(readLocalSettings());
@@ -1986,11 +1977,7 @@ export function MessageList({
         onSelectedIdsChange={setSelectedIds}
         selectMode={selectMode}
         onSelectModeChange={setSelectMode}
-        rangeAnchorId={rangeAnchorId}
         onRangeAnchorChange={setRangeAnchorId}
-        onStepChange={setSplitStep}
-        onClearSelection={clearSelection}
-        shiftRangeActive={shiftRangeActive}
       />
     )}
     </>

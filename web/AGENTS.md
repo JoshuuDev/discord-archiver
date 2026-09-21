@@ -37,7 +37,7 @@ npm run dev -- -H 127.0.0.1 -p 3000
 - Never emit Discord CDN URLs (cdn.discordapp.com) for identity-critical images — they 404 permanently after avatar changes. Resolve through the MinIO cache (AvatarCache/EmojiCache/Attachment.storageKey) via `getMinioUrl` (src/lib/utils.ts).
 - Editor/admin routes write ONLY overlay tables (SpeakerOverride, EditEvent, …). Never write archive tables from the web app.
 - A **character** is one `CharacterSplit` row per contiguous range, so one logical character can be several rows. The Separate Character tool normalizes the selection into consecutive runs of that user's messages (`src/lib/characterSelection.ts`) and posts `ranges[]` to `POST /api/editor/splits`; rows sharing `sectionId`+`discordUserId`+`nickname`+`avatarKey`+`characterPresetId` are treated as the same character by the PATCH/DELETE routes.
-- On the Separate Character **Select** step, holding **Shift** is a temporary range mode (the mode radios never move): first click anchors, hovering extends, a second click commits, and further ranges add to the selection instead of replacing it.
+- The Separate Character tool is two cards: pick a mode, then fill in the character details (the messages are selected on the page, so the details card carries the only range summary). Holding **Shift** anywhere in the tool is a temporary range mode (the mode radios never move): first click anchors, hovering extends, a second click commits, and further ranges add to the selection instead of replacing it.
 - Picking a session in the sidebar opens it at the top: the click clears that session's remembered position (`clearSharedSectionScroll`). Refresh, Back, search/`#msg-` jumps and the editor round-trip still restore where you were.
 - Scroll-up paging is **level-triggered**, not `IntersectionObserver`: `shouldLoadOlder` (600 px, `src/lib/messagePaging.ts`) is re-checked on every scroll, after every commit that can open a gate, and on container resize. Keep the post-commit re-check — an edge-triggered observer loses the one event that matters when a load is refused while a restore is pending or a page is in flight, and the reader gets stranded at the top of the loaded window.
 - Rendering stays resilient: broken images are hidden, never shown as broken-image icons (MessageList.tsx pattern).
@@ -47,3 +47,13 @@ npm run dev -- -H 127.0.0.1 -p 3000
 - Test files import prisma — never run tests without sourcing .env + DATABASE_URL.
 - Enforce roles (src/lib/roles.ts) on every editor/admin route; don't trust client-side gating.
 
+
+<!-- BEGIN:nextjs-agent-rules -->
+
+# This is NOT the Next.js you know
+
+This version has breaking changes — APIs, conventions, and file structure may all differ from your training data. Read the relevant guide in `node_modules/next/dist/docs/` (resolved from this file's directory; in monorepos the `next` package may not be visible from the repo root) before writing any code. Heed deprecation notices.
+
+This block is written and re-added by `next dev` — verify at `node_modules/next/dist/server/lib/generate-agent-files.js`. Removing it from a diff only re-creates the uncommitted change; committing it with your work keeps the tree clean.
+
+<!-- END:nextjs-agent-rules -->
