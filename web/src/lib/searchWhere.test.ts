@@ -7,6 +7,7 @@ const empty: ResolvedForWhere = {
   mentionIds: [],
   presetSplitScopes: [],
   presetSpeakerScopes: [],
+  filenameMatchIds: [],
 };
 const json = (w: unknown) => JSON.stringify(w);
 const whereFor = (
@@ -22,7 +23,15 @@ assert.ok(whereFor("dragon", empty, { isAdmin: true, sectionId: "sec1" }).includ
 // Free text matches message content and attachment filenames only — never names.
 const keyword = whereFor("aurora");
 assert.ok(keyword.includes('"content"'), "keyword matches content");
-assert.ok(keyword.includes("filename"), "keyword matches attachment filenames");
+assert.ok(
+  !keyword.includes("filename"),
+  "with no filename matches the keyword clause stays a lone content filter (keeps the trigram index usable)"
+);
+const keywordFilename = whereFor("map", { ...empty, filenameMatchIds: ["m9"] });
+assert.ok(
+  keywordFilename.includes('"filename"') === false && keywordFilename.includes('"m9"'),
+  "filename matches are injected as message ids instead of an EXISTS subplan"
+);
 assert.ok(!keyword.includes("authorUsername"), "free text must not search usernames");
 assert.ok(!keyword.includes("authorDisplayName"), "free text must not search display names");
 

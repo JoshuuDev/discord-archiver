@@ -201,11 +201,27 @@ export async function GET(req: NextRequest) {
     presetSpeakerScopes = speakerScopes;
   }
 
+  // Attachment filenames are matched by resolving them to message ids first, so
+  // the keyword clause can stay index-friendly (see ResolvedForWhere).
+  let filenameMatchIds: string[] = [];
+  if (parsed.keywords.length > 0) {
+    const attachmentRows = await prisma.attachment.findMany({
+      where: {
+        OR: parsed.keywords.map((kw) => ({
+          filename: { contains: kw, mode: "insensitive" as const },
+        })),
+      },
+      select: { messageId: true },
+    });
+    filenameMatchIds = [...new Set(attachmentRows.map((a) => a.messageId))];
+  }
+
   const resolved: ResolvedForWhere = {
     authorIds: authors.ids,
     mentionIds: mentioned.ids,
     presetSplitScopes,
     presetSpeakerScopes,
+    filenameMatchIds,
   };
 
   const where = buildSearchWhere(parsed, resolved, { sectionId, isAdmin });

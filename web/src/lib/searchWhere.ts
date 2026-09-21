@@ -21,6 +21,13 @@ export type ResolvedForWhere = {
   presetSplitScopes: { sectionId: string; discordUserId: string }[];
   /** character: presets → speaker override scopes. */
   presetSpeakerScopes: PresetScopeRow[];
+  /**
+   * Messages with an attachment whose filename matches a keyword. Resolved to
+   * ids up front: leaving it as an `attachments: { some: … }` branch inside the
+   * keyword OR makes Postgres plan a hashed subplan, and it cannot BitmapOr a
+   * subplan — which cost the content trigram index the whole search.
+   */
+  filenameMatchIds: string[];
 };
 
 const insens = (value: string) => ({
@@ -64,13 +71,15 @@ export function buildSearchWhere(
 
   // Keywords search message text and attachment filenames. People are searched
   // explicitly with from:, never by free text.
-  for (const kw of parsed.keywords) {
-    and.push({
-      OR: [
-        { content: insens(kw) },
-        { attachments: { some: { filename: insens(kw) } } },
-      ],
-    });
+  if (parsed.keywords.length > 0) {
+    const filenameIds = resolved.filenameMatchIds;
+    for (const kw of parsed.keywords) {
+      const branches: Prisma.MessageWhereInput[] = [{ content: insens(kw) }];
+      // Only add the second branch when it can match something: a lone content
+      // clause keeps the trigram index usable for the common case.
+      if (filenameIds.length > 0) branches.push({ id: { in: filenameIds } });
+      and.push(branches.length === 1 ? branches[0] : { OR: branches });
+    }
   }
 
   if (parsed.mentions.length > 0) {
