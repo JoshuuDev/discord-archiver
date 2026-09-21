@@ -17,6 +17,8 @@
     "test:identity": "npx --yes tsx src/lib/searchIdentity.test.ts",
     "test:guards": "npx --yes tsx src/lib/searchGuards.test.ts",
     "test:highlight": "npx --yes tsx src/lib/searchHighlight.test.ts",
+    "test:search-paging": "npx --yes tsx src/lib/searchPaging.test.ts",
+    "test:multidto": "npx --yes tsx src/lib/messages.multiSection.test.ts",
     "test:scroll": "npx --yes tsx src/lib/scrollPosition.test.ts",
     "test:paging": "npx --yes tsx src/lib/messagePaging.test.ts",
     "test:combine": "npx --yes tsx src/lib/combineRange.test.ts",

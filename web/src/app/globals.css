@@ -628,6 +628,18 @@ a {
   }
 }
 
+/*
+ * A matched search term inside a rendered message (results panel). Applied by
+ * searchHighlightDom after the markdown is in the DOM — the source can't be
+ * marked up without corrupting the markdown.
+ */
+mark.search-hit {
+  background-color: rgba(240, 178, 50, 0.35);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+}
+
 html[data-text-size="small"] .archive-message-list .discord-content {
   font-size: 13px;
   line-height: 1.35;

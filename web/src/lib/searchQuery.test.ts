@@ -3,6 +3,9 @@
  */
 import {
   parseSearchQuery,
+  hasSortToken,
+  sortFromParam,
+  stripSortToken,
   messageMatchesQuery,
   filterAndSortMessages,
   sortSearchResults,
@@ -319,6 +322,70 @@ console.log("resolveMessageCharacterPreset (campaign scope)");
     unknownChapter?.characterPresetId,
     "global-preset",
     "unknown chapter falls back to global"
+  );
+}
+
+console.log("sort: parsing, ordering and the dropdown helper");
+
+{
+  const q = parseSearchQuery("dragon sort:oldest");
+  assertEqual(q.keywords, ["dragon"], "a sort token is not a keyword");
+  assertEqual(q.sort, "oldest", "sort:oldest wins");
+
+  assertEqual(parseSearchQuery("x sort:new").sort, "newest", "sort:new is an alias");
+  assertEqual(parseSearchQuery("x sort:top").sort, "reactions", "sort:top means most reactions");
+  assertEqual(parseSearchQuery("x").sort, "newest", "newest is the default");
+
+  // An unknown sort value stays free text rather than appearing to work.
+  const unknown = parseSearchQuery("x sort:sideways");
+  assertEqual(unknown.sort, "newest", "unknown sort value leaves the default");
+  assertEqual(unknown.keywords, ["x", "sort:sideways"], "and is searched as text");
+
+  assert(hasSortToken("dragon sort:oldest"), "hasSortToken sees a token");
+  assert(hasSortToken("sort:oldest dragon"), "…at the start too");
+  assert(!hasSortToken("dragon"), "and stays quiet without one");
+
+  assertEqual(sortFromParam("OLD"), "oldest", "the query param accepts the same aliases");
+  assertEqual(sortFromParam("reactions"), "reactions", "…including reactions");
+  assertEqual(sortFromParam("sideways"), null, "an unknown param is not a sort");
+  assertEqual(sortFromParam(null), null, "no param is not a sort");
+
+  // The dropdown strips the token so box and button cannot disagree.
+  assertEqual(stripSortToken("dragon sort:oldest"), "dragon", "the token is removed");
+  assertEqual(stripSortToken("a sort:old b"), "a b", "…from the middle without leaving a gap");
+  assertEqual(stripSortToken("a sortby:reactions"), "a", "…including the sortby alias");
+  assertEqual(stripSortToken("dragon"), "dragon", "other text is untouched");
+}
+
+{
+  const at = (d: string) => new Date(`2026-01-${d}T00:00:00.000Z`);
+  const base = { authorId: "u", authorUsername: "u", channelId: "c" };
+  const older = { ...base, id: "1", content: "a", createdAt: at("01"), reactionCount: 0 };
+  const newer = { ...base, id: "2", content: "b", createdAt: at("02"), reactionCount: 0 };
+  const reacted = { ...base, id: "3", content: "c", createdAt: at("03"), reactionCount: 5 };
+
+  assertEqual(
+    sortSearchResults([older, newer, reacted], parseSearchQuery("x")).map((m) => m.id),
+    ["3", "2", "1"],
+    "newest first by default"
+  );
+  assertEqual(
+    sortSearchResults([older, newer, reacted], parseSearchQuery("x sort:oldest")).map((m) => m.id),
+    ["1", "2", "3"],
+    "oldest first reverses the order"
+  );
+  assertEqual(
+    sortSearchResults(
+      [older, newer, reacted],
+      parseSearchQuery("x sort:reactions")
+    ).map((m) => m.id),
+    ["3", "2", "1"],
+    "most reactions first, newest as the tie-break"
+  );
+  assertEqual(
+    sortSearchResults([reacted, older], parseSearchQuery("x sort:reactions"))[0].id,
+    "3",
+    "a low-reaction newer message does not jump the queue"
   );
 }
 

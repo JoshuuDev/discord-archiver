@@ -19,6 +19,8 @@ import {
   MOBILE_NAV_ID,
   ReaderChromeProvider,
 } from "./ReaderChromeContext";
+import { SearchPanelProvider } from "./SearchPanelContext";
+import { SearchResultsPanel } from "./SearchResultsPanel";
 import { cn } from "@/lib/utils";
 
 const WIDTH_KEY = "archiver.sidebarWidth";
@@ -264,6 +266,12 @@ export function ReaderShell({
       mobileNavOpen={mobileNavOpen}
       setMobileNavOpen={setMobileNavOpen}
     >
+      {/*
+        Search state lives here (not in the header bar) so the results panel
+        survives the navigation a result click triggers, and so both reader and
+        editor pages — which this shell wraps — share one search.
+      */}
+      <SearchPanelProvider sectionId={activeSectionId}>
       <div className="flex h-screen h-dvh overflow-hidden">
         {/* Skip links — first tab stops for keyboard users */}
         <a
@@ -372,7 +380,11 @@ export function ReaderShell({
             aria-label="Resize section list"
           />
         )}
+
+        {/* Search results: a real column on desktop, full screen on phones. */}
+        <SearchResultsPanel sectionId={activeSectionId} />
       </div>
+      </SearchPanelProvider>
     </ReaderChromeProvider>
   );
 }

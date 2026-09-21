@@ -7,6 +7,9 @@ import {
   buildSpeakerMap,
   findSplitForMessage,
   loadOverlayForSection,
+  loadOverlaysForSections,
+  type CharacterSplitView,
+  type SectionOverlay,
 } from "@/lib/overlay";
 import {
   parseInteraction,
@@ -168,6 +171,8 @@ type DbMessage = {
   replyToId: string | null;
   raw: unknown;
   channelId: string;
+  /** Session this message was saved into; null = not readable in the reader. */
+  sectionId?: string | null;
   attachments: {
     id: string;
     discordUrl: string;
@@ -505,61 +510,166 @@ export async function loadReplyPreviews(
   return map;
 }
 
+/** A display override resolved for one (section, author) pair. */
+export type AuthorOverride = {
+  nickname: string | null;
+  avatarKey: string | null;
+  version?: number;
+};
+
+/** Per-message override lookup: `(sectionId, authorId) → override`. */
+export type OverrideLookup = (
+  sectionId: string | null,
+  authorId: string
+) => AuthorOverride | undefined;
+
+/** Per-message override lookup plus a page-wide flat view for mentions. */
+export type OverrideResolver = {
+  /** Resolve an author's override inside one section. */
+  for: OverrideLookup;
+  /**
+   * Flat userId → override view, for the page-wide mention-name map: a mention
+   * carries no section of its own, so mentions resolve against the global rows
+   * plus every section in the set (later sections win).
+   */
+  flat: Map<string, AuthorOverride>;
+};
+
 /**
- * Load display overrides: SpeakerOverride (overlay) wins, then legacy UserOverride.
+ * Load display overrides for MANY sections at once: SpeakerOverride (overlay)
+ * wins, then legacy UserOverride, and within each class a section row wins over
+ * a global one.
+ *
+ * The lookup is section-aware rather than one flat map because search results
+ * span sessions: the same person can speak under different names in two
+ * different sections, and each message must resolve in its own.
  */
-export async function loadOverrideMap(
+export async function loadOverrideLookup(
   authorIds: string[],
-  sectionId: string
-): Promise<Map<string, { nickname: string | null; avatarKey: string | null; version?: number }>> {
-  if (authorIds.length === 0) return new Map();
+  sectionIds: string[]
+): Promise<OverrideResolver> {
+  const ids = [...new Set(sectionIds.filter(Boolean))];
+  const flat = new Map<string, AuthorOverride>();
+  if (authorIds.length === 0 || ids.length === 0) return { for: () => undefined, flat };
 
-  const overrideMap = new Map<
-    string,
-    { nickname: string | null; avatarKey: string | null; version?: number }
-  >();
-
-  // Legacy UserOverride first (lowest priority)
+  // Legacy UserOverride (lowest priority), kept per section so a section row
+  // only applies inside its own section.
   const legacy = await prisma.userOverride.findMany({
     where: {
       discordUserId: { in: authorIds },
-      OR: [{ sectionId }, { sectionId: null }],
+      OR: [{ sectionId: { in: ids } }, { sectionId: null }],
     },
   });
+  const legacyBySection = new Map<string, AuthorOverride>();
+  const legacyGlobal = new Map<string, AuthorOverride>();
   for (const o of legacy) {
-    if (o.sectionId === sectionId || !overrideMap.has(o.discordUserId)) {
-      overrideMap.set(o.discordUserId, {
-        nickname: o.nickname,
-        avatarKey: o.avatarKey,
-      });
-    }
+    const value: AuthorOverride = { nickname: o.nickname, avatarKey: o.avatarKey };
+    if (o.sectionId) legacyBySection.set(`${o.sectionId}|${o.discordUserId}`, value);
+    else legacyGlobal.set(o.discordUserId, value);
   }
+  for (const [userId, value] of legacyGlobal) flat.set(userId, value);
+  for (const [key, value] of legacyBySection) flat.set(key.split("|")[1], value);
 
-  // Overlay SpeakerOverride wins
+  // Overlay SpeakerOverride wins. The per-section maps already fold in the
+  // global and campaign scopes (buildSpeakerMap), so a section only needs its
+  // own lookup; the global map covers the rare message with no section.
+  const speakerBySection = new Map<string, Map<string, AuthorOverride>>();
+  const globalSpeakers = new Map<string, AuthorOverride>();
   try {
-    const overlay = await loadOverlayForSection(sectionId);
-    const speakers = buildSpeakerMap(overlay);
-    for (const id of authorIds) {
-      const s = speakers.get(id);
-      if (s) {
-        overrideMap.set(id, {
+    const overlays = await loadOverlayMap(ids);
+    for (const [sectionId, overlay] of overlays) {
+      const speakers = buildSpeakerMap(overlay);
+      const row = new Map<string, AuthorOverride>();
+      for (const [userId, s] of speakers) {
+        const value: AuthorOverride = {
           nickname: s.nickname,
           avatarKey: s.avatarKey,
           version: s.version,
-        });
+        };
+        row.set(userId, value);
+        flat.set(userId, value);
+        if (s.sectionId == null && s.chapterId == null) globalSpeakers.set(userId, value);
       }
+      speakerBySection.set(sectionId, row);
     }
   } catch {
     // Overlay tables may not exist yet during migration; keep legacy only
   }
 
-  return overrideMap;
+  return {
+    flat,
+    for: (sectionId, authorId) => {
+      const section = sectionId ? speakerBySection.get(sectionId)?.get(authorId) : undefined;
+      if (section) return section;
+      const global = globalSpeakers.get(authorId);
+      if (global) return global;
+      return (
+        (sectionId ? legacyBySection.get(`${sectionId}|${authorId}`) : undefined) ??
+        legacyGlobal.get(authorId)
+      );
+    },
+  };
 }
 
+/**
+ * Overlays for a section set. One section goes through the cached single-section
+ * path (the reader's hot path stays two queries); many sections take the batched
+ * loader, which is what archive search needs.
+ */
+export async function loadOverlayMap(
+  sectionIds: string[]
+): Promise<Map<string, SectionOverlay>> {
+  const ids = [...new Set(sectionIds.filter(Boolean))];
+  if (ids.length === 0) return new Map();
+  if (ids.length === 1) {
+    return new Map([[ids[0], await loadOverlayForSection(ids[0])]]);
+  }
+  return loadOverlaysForSections(ids);
+}
+
+/**
+ * Map a reader page: every message belongs to `sectionId`.
+ *
+ * Kept as the reader's entry point (signature unchanged) — `(reader)/section/[id]`,
+ * `/api/sections/[id]/messages` and the editor all call it.
+ */
 export async function mapMessagesToDto(
   messages: DbMessage[],
   sectionId: string
 ): Promise<MessageDto[]> {
+  return buildMessageDtos(messages, [sectionId]);
+}
+
+/**
+ * Map messages from ANY sessions in one pass — archive search results.
+ *
+ * Rows with no section are dropped: they cannot be opened in the reader, so a
+ * result row for one would be a dead end.
+ */
+export async function mapMessagesToDtoMultiSection(
+  messages: DbMessage[]
+): Promise<MessageDto[]> {
+  return buildMessageDtos(
+    messages.filter((m) => Boolean(m.sectionId)),
+    []
+  );
+}
+
+async function buildMessageDtos(
+  messages: DbMessage[],
+  sectionIds: string[]
+): Promise<MessageDto[]> {
+  // Overlays are resolved per section, so the section set is the union of what
+  // the caller named and what the rows actually reference.
+  const sections = [
+    ...new Set([
+      ...sectionIds.filter(Boolean),
+      ...messages
+        .map((m) => m.sectionId)
+        .filter((id): id is string => Boolean(id)),
+    ]),
+  ];
+
   const authorIds = [...new Set(messages.map((m) => m.authorId))];
   const parentIds = messages
     .map((m) => m.replyToId)
@@ -648,11 +758,24 @@ export async function mapMessagesToDto(
     ingestText(ovContent != null ? ovContent : p.content || "");
   }
 
-  // Overrides for authors, reply authors, and anyone mentioned in content
-  const fullOverrides = await loadOverrideMap(
+  // Overrides for authors, reply authors, and anyone mentioned in content.
+  // Section-aware: the same person can be named differently in two sessions, and
+  // a search page holds messages from many.
+  const overrides = await loadOverrideLookup(
     [...new Set([...authorIds, ...replyAuthorIds, ...userIdSet])],
-    sectionId
+    sections
   );
+
+  // Character splits per section (the split range is a section-local fact).
+  const overlayMap = await loadOverlayMap(sections);
+  const splitsBySection = new Map<string, CharacterSplitView[]>();
+  const versionBySection = new Map<string, number>();
+  for (const [id, overlay] of overlayMap) {
+    splitsBySection.set(id, overlay.characterSplits);
+    versionBySection.set(id, overlay.sectionVersion);
+  }
+  const splitsFor = (sectionId: string | null) =>
+    (sectionId ? splitsBySection.get(sectionId) : undefined) ?? [];
 
   // Author display-name cache from Message rows (stand-in for a users table)
   const authorCache = await loadAuthorNameCache([...userIdSet]);
@@ -686,29 +809,48 @@ export async function mapMessagesToDto(
     userIds: userIdSet,
     channelIds: channelIdSet,
     roleIds: roleIdSet,
-    overrideMap: fullOverrides,
+    overrideMap: overrides.flat,
     authorCache,
     channelDbNames,
     rawMentionsList,
   });
 
   // Reply previews with author overrides (and content overrides so edited
-  // reply parents show the same text the reader would).
-  const fullReplyMap = new Map<string, ReplyPreviewDto>();
-  for (const p of parents) {
-    const ov = fullOverrides.get(p.authorId);
-    const ovContent = contentOvMap.get(p.id)?.content;
-    fullReplyMap.set(p.id, {
-      id: p.id,
-      authorName: ov?.nickname || p.authorDisplayName || p.authorUsername,
-      authorAvatar:
-        getMinioUrl(ov?.avatarKey, "avatars") ||
-        avatarCacheMap.get(p.authorId) ||
-        p.authorAvatarUrl ||
-        null,
-      content: ovContent != null ? ovContent : p.content || "",
-    });
+  // reply parents show the same text the reader would). A reply parent carries
+  // no section of its own here, so the preview is resolved once per referencing
+  // section, then fall back to any section for the rare cross-section reply.
+  const sectionsByParent = new Map<string, Set<string>>();
+  for (const m of messages) {
+    if (!m.replyToId) continue;
+    const set = sectionsByParent.get(m.replyToId) ?? new Set<string>();
+    set.add(m.sectionId ?? "");
+    sectionsByParent.set(m.replyToId, set);
   }
+  const fullReplyMap = new Map<string, ReplyPreviewDto>();
+  const replyByParent = new Map<string, ReplyPreviewDto>();
+  for (const p of parents) {
+    const ovContent = contentOvMap.get(p.id)?.content;
+    const content = ovContent != null ? ovContent : p.content || "";
+    for (const sectionKey of sectionsByParent.get(p.id) ?? new Set([""])) {
+      const ov = overrides.for(sectionKey || null, p.authorId);
+      const preview: ReplyPreviewDto = {
+        id: p.id,
+        authorName: ov?.nickname || p.authorDisplayName || p.authorUsername,
+        authorAvatar:
+          getMinioUrl(ov?.avatarKey, "avatars") ||
+          avatarCacheMap.get(p.authorId) ||
+          p.authorAvatarUrl ||
+          null,
+        content,
+      };
+      fullReplyMap.set(`${sectionKey}|${p.id}`, preview);
+      if (!replyByParent.has(p.id)) replyByParent.set(p.id, preview);
+    }
+  }
+  const replyFor = (sectionId: string | null, parentId: string) =>
+    fullReplyMap.get(`${sectionId ?? ""}|${parentId}`) ??
+    replyByParent.get(parentId) ??
+    null;
 
   const emojiUrls = await resolveEmojiUrls(
     messages.map((m) => contentOvMap.get(m.id)?.content ?? m.content)
@@ -721,18 +863,6 @@ export async function mapMessagesToDto(
   }
   if (extraContents.length) {
     Object.assign(emojiUrls, await resolveEmojiUrls(extraContents));
-  }
-
-  // Character splits for this section
-  let splits: Awaited<ReturnType<typeof loadOverlayForSection>>["characterSplits"] =
-    [];
-  let overlayVersion = 0;
-  try {
-    const overlay = await loadOverlayForSection(sectionId);
-    splits = overlay.characterSplits;
-    overlayVersion = overlay.sectionVersion;
-  } catch {
-    // ignore
   }
 
   // Channel metadata when not already joined
@@ -805,7 +935,11 @@ export async function mapMessagesToDto(
   );
 
   return messages.map((m) => {
-    const ov = fullOverrides.get(m.authorId);
+    // Every lookup below is section-local: this message's own session decides
+    // who is speaking, which character range applies, and which overlay version
+    // the editor must bump.
+    const ov = overrides.for(m.sectionId ?? null, m.authorId);
+    const splits = splitsFor(m.sectionId ?? null);
     const split = findSplitForMessage(splits, m.authorId, m.id);
     const contentOv = contentOvMap.get(m.id);
     const chan = channelCache.get(m.channelId);
@@ -839,7 +973,7 @@ export async function mapMessagesToDto(
         ? findSplitForMessage(splits, parsedIx.userId, m.id)
         : null;
       const charOv = parsedIx.userId
-        ? fullOverrides.get(parsedIx.userId)
+        ? overrides.for(m.sectionId ?? null, parsedIx.userId)
         : undefined;
       const histKey = parsedIx.userId
         ? `${parsedIx.userId}@${m.createdAt.toISOString()}`
@@ -886,7 +1020,7 @@ export async function mapMessagesToDto(
       flags: m.flags,
       hasEmbeds: m.hasEmbeds,
       replyToId: m.replyToId,
-      replyTo: m.replyToId ? fullReplyMap.get(m.replyToId) ?? null : null,
+      replyTo: m.replyToId ? replyFor(m.sectionId ?? null, m.replyToId) : null,
       attachments,
       raw: m.raw,
       emojiUrls,
@@ -894,7 +1028,7 @@ export async function mapMessagesToDto(
       effectiveAuthorKey,
       isEdited,
       splitId,
-      overlayVersion,
+      overlayVersion: versionBySection.get(m.sectionId ?? "") ?? 0,
       channelId: m.channelId,
       channelName: chan?.name ?? null,
       guildId: chan?.guildId ?? null,

@@ -160,13 +160,42 @@ export async function loadOverlayForSection(
     }),
   ]);
 
-  const data: SectionOverlay = {
+  const data = buildOverlay({
     sectionId,
     chapterId,
     sectionVersion,
     globalVersion,
     chapterVersion,
-    speakerOverrides: speakers.map((s) => ({
+    speakers,
+    splits,
+  });
+
+  cache.set(key, { expires: Date.now() + CACHE_TTL_MS, data });
+  // Prevent unbounded growth
+  if (cache.size > 200) {
+    const first = cache.keys().next().value;
+    if (first) cache.delete(first);
+  }
+  return data;
+}
+
+/** Map a raw speaker/split row set onto the shape the readers consume. */
+function buildOverlay(input: {
+  sectionId: string;
+  chapterId: string | null;
+  sectionVersion: number;
+  globalVersion: number;
+  chapterVersion: number;
+  speakers: SpeakerOverrideRow[];
+  splits: CharacterSplitRow[];
+}): SectionOverlay {
+  return {
+    sectionId: input.sectionId,
+    chapterId: input.chapterId,
+    sectionVersion: input.sectionVersion,
+    globalVersion: input.globalVersion,
+    chapterVersion: input.chapterVersion,
+    speakerOverrides: input.speakers.map((s) => ({
       id: s.id,
       discordUserId: s.discordUserId,
       sectionId: s.sectionId,
@@ -177,7 +206,7 @@ export async function loadOverlayForSection(
       avatarUrl: getMinioUrl(s.avatarKey, "avatars"),
       version: s.version,
     })),
-    characterSplits: splits.map((s) => ({
+    characterSplits: input.splits.map((s) => ({
       id: s.id,
       sectionId: s.sectionId,
       discordUserId: s.discordUserId,
@@ -189,14 +218,119 @@ export async function loadOverlayForSection(
       version: s.version,
     })),
   };
+}
 
-  cache.set(key, { expires: Date.now() + CACHE_TTL_MS, data });
-  // Prevent unbounded growth
-  if (cache.size > 200) {
-    const first = cache.keys().next().value;
-    if (first) cache.delete(first);
+type SpeakerOverrideRow = {
+  id: string;
+  discordUserId: string;
+  sectionId: string | null;
+  chapterId: string | null;
+  nickname: string | null;
+  avatarKey: string | null;
+  version: number;
+};
+
+type CharacterSplitRow = {
+  id: string;
+  sectionId: string;
+  discordUserId: string;
+  startMessageId: string;
+  endMessageId: string;
+  nickname: string;
+  avatarKey: string | null;
+  version: number;
+};
+
+/**
+ * Overlays for MANY sections in a fixed number of queries.
+ *
+ * Archive search returns messages from any session, so it cannot pay one
+ * overlay load per result the way a section page can. This reads the whole
+ * section set with six queries and reuses buildSpeakerMap per section, so the
+ * section > campaign > global precedence stays defined in exactly one place.
+ *
+ * Deliberately uncached: the caller's section set changes per keystroke, and
+ * the per-section path (loadOverlayForSection) keeps its own cache.
+ */
+export async function loadOverlaysForSections(
+  sectionIds: string[]
+): Promise<Map<string, SectionOverlay>> {
+  const ids = [...new Set(sectionIds.filter(Boolean))];
+  const out = new Map<string, SectionOverlay>();
+  if (ids.length === 0) return out;
+
+  const sections = await prisma.section.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, chapterId: true },
+  });
+  const chapterIds = [
+    ...new Set(
+      sections
+        .map((s) => s.chapterId)
+        .filter((id): id is string => Boolean(id))
+    ),
+  ];
+
+  const [sectionMetas, globalMeta, chapterMetas] = await Promise.all([
+    prisma.sectionOverlayMeta.findMany({ where: { sectionId: { in: ids } } }),
+    prisma.globalOverlayMeta.findUnique({ where: { id: "global" } }),
+    chapterIds.length
+      ? prisma.chapterOverlayMeta.findMany({
+          where: { chapterId: { in: chapterIds } },
+        })
+      : Promise.resolve([]),
+  ]);
+
+  const sectionVersionById = new Map(
+    sectionMetas.map((m) => [m.sectionId, m.version])
+  );
+  const chapterVersionById = new Map(
+    chapterMetas.map((m) => [m.chapterId, m.version])
+  );
+
+  const speakerScopeFilters: Prisma.SpeakerOverrideWhereInput[] = [
+    { sectionId: { in: ids } },
+    // Global scope must be spelled out: a looser filter reads campaign rows as global.
+    { sectionId: null, chapterId: null },
+  ];
+  if (chapterIds.length) {
+    speakerScopeFilters.push({ sectionId: null, chapterId: { in: chapterIds } });
   }
-  return data;
+
+  const [speakers, splits] = await Promise.all([
+    prisma.speakerOverride.findMany({
+      where: { deletedAt: null, OR: speakerScopeFilters },
+    }),
+    prisma.characterSplit.findMany({
+      where: { sectionId: { in: ids }, deletedAt: null },
+    }),
+  ]);
+
+  for (const section of sections) {
+    const chapterId = section.chapterId ?? null;
+    // A section's overlay only carries the scopes that apply to it: its own
+    // rows, its campaign's rows, and the global rows.
+    const sectionSpeakers = speakers.filter(
+      (s) =>
+        s.sectionId === section.id ||
+        (s.sectionId == null &&
+          (s.chapterId == null || (chapterId != null && s.chapterId === chapterId)))
+    );
+    out.set(
+      section.id,
+      buildOverlay({
+        sectionId: section.id,
+        chapterId,
+        sectionVersion: sectionVersionById.get(section.id) ?? 0,
+        globalVersion: globalMeta?.version ?? 0,
+        chapterVersion: chapterId ? chapterVersionById.get(chapterId) ?? 0 : 0,
+        speakers: sectionSpeakers,
+        splits: splits.filter((s) => s.sectionId === section.id),
+      })
+    );
+  }
+
+  return out;
 }
 
 export function invalidateOverlayCache() {

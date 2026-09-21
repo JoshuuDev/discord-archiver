@@ -244,8 +244,8 @@ export function UserChrome({ className, sectionId, compact }: Props) {
           <Settings className="w-5 h-5 md:w-4 md:h-4" />
         </button>
 
-        {/* Far right: archive search */}
-        <ArchiveSearchBar sectionId={sectionFromPath} />
+        {/* Far right: archive search (results open in the panel ReaderShell owns) */}
+        <ArchiveSearchBar />
       </div>
 
       <SettingsModal

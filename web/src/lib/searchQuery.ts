@@ -21,6 +21,12 @@ export type HasFilter =
   | "sticker"
   | "poll";
 
+/**
+ * Result ordering. `newest`/`oldest` walk the archive's (createdAt, id) order;
+ * `reactions` is a beauty contest on the reaction snapshot count.
+ */
+export type SearchSort = "newest" | "oldest" | "reactions";
+
 export type ParsedSearchQuery = {
   /** Unquoted free-text tokens (AND) */
   keywords: string[];
@@ -40,8 +46,21 @@ export type ParsedSearchQuery = {
   in: string[];
   /** character: preset name/id filter */
   character: string[];
+  /** sort: result ordering (default newest) */
+  sort: SearchSort;
   /** Raw remaining for display */
   raw: string;
+};
+
+/** Accepted spellings of each sort, so `sort:new` works like the button. */
+const SORT_VALUES: Record<string, SearchSort> = {
+  newest: "newest",
+  new: "newest",
+  oldest: "oldest",
+  old: "oldest",
+  reactions: "reactions",
+  reaction: "reactions",
+  top: "reactions",
 };
 
 const HAS_VALUES = new Set<string>([
@@ -111,6 +130,7 @@ export function parseSearchQuery(input: string): ParsedSearchQuery {
     during: null,
     in: [],
     character: [],
+    sort: "newest",
     raw,
   };
 
@@ -167,6 +187,15 @@ export function parseSearchQuery(input: string): ParsedSearchQuery {
         case "preset":
           result.character.push(val);
           break;
+        case "sort":
+        case "sortby": {
+          const s = SORT_VALUES[val.toLowerCase()];
+          // An unknown sort value stays free text rather than silently appearing
+          // to work — the same rule as any other unrecognised filter.
+          if (s) result.sort = s;
+          else result.keywords.push(`${key}:${val}`);
+          break;
+        }
         default:
           // Unknown filter key treated as keyword "key:val"
           result.keywords.push(`${key}:${val}`);
@@ -209,6 +238,8 @@ export type SearchableMessage = {
   hasPoll?: boolean;
   attachmentFilenames?: string[];
   mentionUserIds?: string[];
+  /** Reaction snapshot count on this message (MessageReaction rows). */
+  reactionCount?: number;
   /** Character preset id/name applied to this message (overlay) */
   characterPresetId?: string | null;
   characterPresetName?: string | null;
@@ -242,6 +273,28 @@ export function tokenVariants(token: string): string[] {
   const t = normalizeNameToken(token);
   const underscore = t.replace(/ /g, "_");
   return underscore === t ? [t] : [t, underscore];
+}
+
+/** True when the query text itself carries a sort: token. */
+export function hasSortToken(text: string): boolean {
+  return /(^|\s)(sort|sortby):/i.test(text);
+}
+
+/** Parse a `sort=` request param. Unknown or missing → null (caller decides). */
+export function sortFromParam(raw: string | null | undefined): SearchSort | null {
+  if (!raw) return null;
+  return SORT_VALUES[raw.trim().toLowerCase()] ?? null;
+}
+
+/**
+ * Remove any sort: token from the query text, so the sort dropdown and the box
+ * can never disagree about the ordering.
+ */
+export function stripSortToken(text: string): string {
+  return text
+    .replace(/(^|\s)(sort|sortby):(?:"[^"]*"|\S+)/gi, "$1")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function matchesIdentity(
@@ -362,22 +415,45 @@ export function messageMatchesQuery(
   return true;
 }
 
-/** Sort messages: newest first. */
+/**
+ * Times a message: epoch ms, or NaN-safe fallback for malformed rows.
+ */
+function timeOf(m: SearchableMessage): number {
+  return m.createdAt instanceof Date
+    ? m.createdAt.getTime()
+    : Date.parse(m.createdAt);
+}
+
+/**
+ * Order results the way the API's SQL does (`sortSearchResults` is the pure
+ * spec of that order, and the route orders in SQL so paging can use a cursor).
+ *
+ * Ties always break on the message id (Discord snowflakes, compared as
+ * bigints) so equal timestamps have ONE deterministic order — without it, two
+ * pages of a paged search could repeat or skip rows sharing a timestamp.
+ */
 export function sortSearchResults<T extends SearchableMessage>(
   messages: T[],
-  _q: ParsedSearchQuery
+  q: ParsedSearchQuery
 ): T[] {
   const copy = [...messages];
+  if (q.sort === "reactions") {
+    copy.sort((a, b) => {
+      const diff = (b.reactionCount ?? 0) - (a.reactionCount ?? 0);
+      if (diff !== 0) return diff;
+      const t = timeOf(b) - timeOf(a);
+      if (t !== 0) return t;
+      return -compareMessageIds(a.id, b.id);
+    });
+    return copy;
+  }
+  const oldestFirst = q.sort === "oldest";
   copy.sort((a, b) => {
-    const ta =
-      a.createdAt instanceof Date
-        ? a.createdAt.getTime()
-        : Date.parse(a.createdAt);
-    const tb =
-      b.createdAt instanceof Date
-        ? b.createdAt.getTime()
-        : Date.parse(b.createdAt);
-    return tb - ta;
+    const t = oldestFirst ? timeOf(a) - timeOf(b) : timeOf(b) - timeOf(a);
+    if (t !== 0) return t;
+    return oldestFirst
+      ? compareMessageIds(a.id, b.id)
+      : -compareMessageIds(a.id, b.id);
   });
   return copy;
 }
