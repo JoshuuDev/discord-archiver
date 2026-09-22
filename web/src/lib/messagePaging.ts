@@ -69,6 +69,47 @@ export type LoadOlderState = {
   previousId?: string | null;
 };
 
+export type LoadMoreState = {
+  hasMore: boolean;
+  nextCursor?: string | null;
+  loading: boolean;
+  restorePending: boolean;
+  scrollReady: boolean;
+};
+
+/**
+ * Whether a scroll-down may start a fetch. The mirror of `canLoadOlder`, and it
+ * is needed for the same reason: a router.refresh() replaces the list with the
+ * session's first page and re-seeds the forward cursor, so without this gate the
+ * bottom sentinel fires off that page-1 cursor and pages the reader through the
+ * START of the session while the position restore is still in flight.
+ */
+export function canLoadMore(s: LoadMoreState): boolean {
+  return (
+    s.hasMore &&
+    Boolean(s.nextCursor) &&
+    !s.loading &&
+    !s.restorePending &&
+    s.scrollReady
+  );
+}
+
+/**
+ * Whether the page a server re-render just handed us may replace the mounted
+ * window. The rows and their cursors are one unit: swapping them for a page that
+ * does not hold the reader's anchor moves them to the top of the session and
+ * re-seeds `nextCursor` to "the next 50 messages after the session's first page".
+ * A page without the anchor may only change the area around it, through the
+ * `?around=` restore.
+ */
+export function mayReplaceMountedList<T extends { id: string }>(
+  incoming: readonly T[],
+  anchorId: string | null | undefined
+): boolean {
+  if (!anchorId) return true; // fresh arrival: nothing to keep
+  return incoming.some((m) => m.id === anchorId);
+}
+
 /**
  * Whether a scroll-up may start a fetch. The restore gate matters: a
  * router.refresh() from an editor save replaces the list with the session's

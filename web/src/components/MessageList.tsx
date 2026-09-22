@@ -29,7 +29,9 @@ import {
   type ScrollSnapshot,
 } from "@/lib/scrollPosition";
 import {
+  canLoadMore,
   canLoadOlder,
+  mayReplaceMountedList,
   mergeOlderMessages,
   shouldLoadOlder,
   OLDER_PAGE_SIZE,
@@ -288,8 +290,15 @@ export function MessageList({
   /** Where the reader was looking before a prepend; applied in the layout effect. */
   const pendingAnchor = useRef<ScrollSnapshot | null>(null);
   const longPressTimer = useRef<number | null>(null);
-  const skipScrollReset = useRef(false);
-  const didRestoreScroll = useRef(false);
+  /**
+   * Bumped whenever the mounted list is REPLACED (props refresh, ?around= window,
+   * #msg- window). An in-flight page that straddles a replacement belongs to a
+   * list that no longer exists: appending or prepending it would splice the
+   * session's start into a mid-session window, so it is dropped instead.
+   */
+  const listEpoch = useRef(0);
+  /** Which section's messages the mounted list holds (detects a real section switch). */
+  const appliedSectionRef = useRef<string | null>(null);
   /** True once this section's position has been restored; gates persistence. */
   const scrollReady = useRef(false);
   /** A restore that the loaded pages could not reach yet; retried as they load. */
@@ -490,6 +499,7 @@ export function MessageList({
         if (token !== restoreToken.current) return false;
         if (pendingRestore.current?.snap !== snap) return false;
         if (!data.messages?.some((m) => m.id === anchorId)) return false;
+        listEpoch.current += 1;
         setMessages(data.messages);
         setNextCursor(data.nextCursor);
         setHasMore(data.hasMore);
@@ -508,7 +518,6 @@ export function MessageList({
   // Reset restore flags when the section changes, before anything decides
   // anything about the new section.
   useEffect(() => {
-    didRestoreScroll.current = false;
     scrollReady.current = false;
     pendingRestore.current = null;
     restoreToken.current += 1;
@@ -519,40 +528,70 @@ export function MessageList({
     setPrevCursor(null);
   }, [sectionId]);
 
-  // Reset when section changes; keep scroll across editor enter/exit and edit completion
+  /**
+   * A server re-render must never move the reader. The container still holds the
+   * PREVIOUS list when this runs (the state below is set after the commit), so
+   * the first thing it does is capture where the reader is looking. The incoming
+   * page may only replace the mounted window when that window covers where the
+   * reader already is: swapping in a page without their anchor drops them at the
+   * session's first message and re-seeds the forward cursor to page one, which is
+   * what then serves the start of the session on every scroll down.
+   */
   useEffect(() => {
+    const sameSection = appliedSectionRef.current === sectionId;
+    const el = listRef.current;
+    // Only a same-section update can read the reader's place from the DOM.
+    const liveSnap = sameSection && isCapturableListScroll(el) ? captureListScroll(el!) : null;
+    const anchorId = liveSnap?.anchorMessageId ?? null;
+    const stored = loadSharedSectionScroll(sectionId);
+    const snapForPosition = liveSnap?.anchorMessageId ? liveSnap : stored;
+    appliedSectionRef.current = sectionId;
+
+    if (sameSection && !mayReplaceMountedList(initialMessages, anchorId)) {
+      // The reader is deeper in the session than this page goes: keep the mounted
+      // window and its cursors, and refresh the rows around them from the server
+      // (that ?around= window is the only content that can be trusted for a page
+      // the reader is no longer in), then re-apply their position.
+      setSv(sectionVersion);
+      setGv(globalVersion);
+      scrollReady.current = false;
+      if (snapForPosition) {
+        pendingRestore.current = {
+          snap: snapForPosition,
+          deadline: Date.now() + RESTORE_DEADLINE_MS,
+        };
+        setRestoreTick((n) => n + 1);
+        void loadAnchorWindow(snapForPosition);
+      } else {
+        scrollReady.current = true;
+      }
+      return;
+    }
+
+    // Same section (or a fresh arrival / section switch): take the new page and
+    // its cursors, then put the reader back on the row they were reading.
+    listEpoch.current += 1;
     setMessages(initialMessages);
     setHasMore(initialHasMore);
     setNextCursor(initialNextCursor);
     // A fresh server page always starts at the session's first message, so the
-    // backward cursor restarts there too (a deep restore re-sets it below).
+    // backward cursor restarts there too (the restore re-sets it below).
     setPrevCursor(initialMessages[0]?.id ?? null);
     setHasMoreBefore(false);
     setSv(sectionVersion);
     setGv(globalVersion);
 
-    // Start a restore on first paint for a section and after an edit reload
-    // (reload() clears scrollReady first). Later prop updates — a router.refresh
-    // that did not come from an editor reload — leave the position alone.
-    const shouldRestore = skipScrollReset.current || !didRestoreScroll.current;
-    skipScrollReset.current = false;
-    if (!shouldRestore) {
-      if (!pendingRestore.current) scrollReady.current = true;
-      return;
-    }
-    didRestoreScroll.current = true;
-
-    const snap = loadSharedSectionScroll(sectionId);
-    if (!snap) {
+    pendingRestore.current = null;
+    if (!snapForPosition) {
       if (listRef.current) listRef.current.scrollTop = 0;
-      pendingRestore.current = null;
       scrollReady.current = true;
       return;
     }
 
     // Hand it to the verifier below, which applies it against the content that
     // is actually mounted and only then lets persistence resume.
-    pendingRestore.current = { snap, deadline: Date.now() + RESTORE_DEADLINE_MS };
+    scrollReady.current = false;
+    pendingRestore.current = { snap: snapForPosition, deadline: Date.now() + RESTORE_DEADLINE_MS };
     setRestoreTick((n) => n + 1);
   }, [
     sectionId,
@@ -561,6 +600,7 @@ export function MessageList({
     initialNextCursor,
     sectionVersion,
     globalVersion,
+    loadAnchorWindow,
   ]);
 
   // Apply a pending restore against the mounted content, and re-apply it every
@@ -646,6 +686,7 @@ export function MessageList({
           hasMoreBefore: boolean;
         };
         if (cancelled || !data.messages?.some((m) => m.id === id)) return;
+        listEpoch.current += 1;
         setMessages(data.messages);
         setNextCursor(data.nextCursor);
         setHasMore(data.hasMore);
@@ -678,10 +719,11 @@ export function MessageList({
     if (listRef.current) {
       saveSharedSectionScroll(sectionId, captureListScroll(listRef.current));
     }
-    skipScrollReset.current = true;
-    // The refresh replaces the list with its first page, which clamps the
-    // scroll position and fires a scroll event: gate persistence until the
-    // restore has run, or that clamp overwrites the snapshot saved above.
+    // The refresh replaces the list with its first page, which clamps the scroll
+    // position and fires a scroll event: gate persistence until the restore has
+    // run, or that clamp overwrites the snapshot saved above. Whether the page
+    // may replace the list at all is decided in the props effect (it may not
+    // while the reader is deeper in the session than the page goes).
     scrollReady.current = false;
     router.refresh();
   }, [router, sectionId]);
@@ -710,11 +752,25 @@ export function MessageList({
   const developerOptions = Boolean(settings.developerOptions);
 
   const loadMore = useCallback(async () => {
-    if (!hasMore || !nextCursor || loadingRef.current) return;
+    const cursor = nextCursor;
+    // Same gates as the backward direction (canLoadOlder): never page forward
+    // off a list that a refresh just replaced, or off the session's first page
+    // while the position restore is still in flight.
+    if (
+      !canLoadMore({
+        hasMore,
+        nextCursor: cursor,
+        loading: loadingRef.current,
+        restorePending: pendingRestore.current !== null,
+        scrollReady: scrollReady.current,
+      })
+    )
+      return;
+    const epoch = listEpoch.current;
     loadingRef.current = true;
     setLoading(true);
     try {
-      const res = await fetch(withBasePath(`/api/sections/${sectionId}/messages?cursor=${encodeURIComponent(nextCursor)}&limit=50`));
+      const res = await fetch(withBasePath(`/api/sections/${sectionId}/messages?cursor=${encodeURIComponent(cursor!)}&limit=50`));
       if (!res.ok) throw new Error("Failed to load messages");
       // SAFETY: this response is produced by our own
       // /api/sections/[id]/messages route; the cast restates its envelope.
@@ -723,6 +779,10 @@ export function MessageList({
         nextCursor: string | null;
         hasMore: boolean;
       };
+      // The list was replaced while this page was in flight: its rows belong to
+      // a window that is gone, and appending them would splice the start of the
+      // session into the middle of another one.
+      if (epoch !== listEpoch.current) return;
       setMessages((prev) => {
         const seen = new Set(prev.map((m) => m.id));
         const add = data.messages.filter((m) => !seen.has(m.id));
@@ -789,6 +849,7 @@ export function MessageList({
       return;
     const el = listRef.current;
     if (!el || !cursor) return;
+    const epoch = listEpoch.current;
 
     // Where the reader is looking now: everything below this row is about to be
     // pushed down by the height of the page we prepend.
@@ -810,6 +871,13 @@ export function MessageList({
         prevCursor: string | null;
         hasMoreBefore: boolean;
       };
+      // A replacement (a props refresh, an ?around= window) landed while this
+      // page was in flight: prepending it would put older rows above a list they
+      // no longer sit above.
+      if (epoch !== listEpoch.current) {
+        adjustScroll();
+        return;
+      }
       if (!data.messages?.length) {
         // Nothing left above: the reader has reached the session's first message.
         setHasMoreBefore(false);

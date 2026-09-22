@@ -2,6 +2,8 @@ import {
   beforeAnchorFilter,
   mergeOlderMessages,
   canLoadOlder,
+  canLoadMore,
+  mayReplaceMountedList,
   shouldLoadOlder,
   OLDER_PAGE_SIZE,
   OLDER_TRIGGER_PX,
@@ -113,6 +115,47 @@ console.log("messagePaging");
     PRE_ANCHOR_MESSAGES < OLDER_PAGE_SIZE,
     "context before a hit is smaller than a full older page"
   );
+}
+
+{
+  const base = {
+    hasMore: true,
+    nextCursor: "m50",
+    loading: false,
+    restorePending: false,
+    scrollReady: true,
+  };
+  assert(canLoadMore(base) === true, "loads forward when there is more and nothing is in flight");
+  assert(canLoadMore({ ...base, hasMore: false }) === false, "stops at the end of the session");
+  assert(canLoadMore({ ...base, nextCursor: null }) === false, "no cursor to page from");
+  assert(canLoadMore({ ...base, loading: true }) === false, "one fetch at a time");
+  assert(
+    canLoadMore({ ...base, restorePending: true }) === false,
+    "a pending restore wins (the editor-refresh reset case)"
+  );
+  assert(
+    canLoadMore({ ...base, scrollReady: false }) === false,
+    "no load while the position is unsettled"
+  );
+}
+
+{
+  const page = [{ id: "a" }, { id: "b" }];
+  assert(
+    mayReplaceMountedList(page, "a") === true,
+    "a page holding the anchor may replace the list"
+  );
+  assert(
+    mayReplaceMountedList(page, "z") === false,
+    "a page without the anchor may not: it would move the reader to the session start"
+  );
+  assert(mayReplaceMountedList(page, null) === true, "a fresh arrival (no anchor) replaces");
+  assert(mayReplaceMountedList(page, undefined) === true, "an absent anchor replaces");
+  assert(
+    mayReplaceMountedList([], "a") === false,
+    "an empty page never replaces an anchored reader"
+  );
+  assert(mayReplaceMountedList([], null) === true, "an empty page with no anchor is a plain arrival");
 }
 
 console.log(`\nmessagePaging: ${passed} passed, ${failed} failed`);
