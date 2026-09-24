@@ -253,7 +253,7 @@ const CLIENT_RAW_KEYS = [
   "interactionMetadata",
 ] as const;
 
-export function projectRawForClient(raw: unknown): unknown {
+export function projectRawForClient(raw: unknown): Record<string, unknown> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const source = raw as Record<string, unknown>;
   const out: Record<string, unknown> = {};

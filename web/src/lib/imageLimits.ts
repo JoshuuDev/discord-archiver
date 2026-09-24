@@ -14,12 +14,13 @@ export const AVATAR_MAX_UPLOAD_BYTES =
   1024 * 1024;
 
 /**
- * Avatar copies are stored at 128 px: the largest any avatar is painted at is
- * 48 px (the reader's 40 px circle, the preset previews' 48 px), so 128 px is
- * already more than a 2x display can use, and it matches what the bot caches
- * from Discord (~8 KB WebP).
+ * Avatar copies are stored at 512 px. The largest any avatar is painted at is
+ * 48 px, so this is ten times what a 2x display can resolve — room for a
+ * bigger slot later, and still around 10-15 KB per avatar. It also matches the
+ * size the bot's backfill produces for the presets already on disk, so an
+ * uploaded avatar and an old one are served at the same quality.
  */
-export const AVATAR_MAX_DIMENSION = 128;
+export const AVATAR_MAX_DIMENSION = 512;
 
 /** The historical per-avatar byte cap, kept as the compression target. */
 export const AVATAR_MAX_BYTES = 5 * 1024 * 1024;

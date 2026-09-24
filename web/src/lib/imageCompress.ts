@@ -61,6 +61,9 @@ export async function compressImageWithinLimits(
 
   let dimension = opts.maxDimension;
   let smallest: CompressionResult | null = null;
+  // Kept as a plain number as well: the loop below needs the best byte count,
+  // and reading it off `smallest` runs into narrowing across the closure.
+  let smallestBytes = Number.POSITIVE_INFINITY;
 
   const encode = async (quality: number) => {
     const out = await sharp(buffer, { limitInputPixels: MAX_DECODE_PIXELS })
@@ -86,7 +89,10 @@ export async function compressImageWithinLimits(
       originalWidth,
       originalHeight,
     };
-    if (!smallest || result.bytes < smallest.bytes) smallest = result;
+    if (result.bytes < smallestBytes) {
+      smallestBytes = result.bytes;
+      smallest = result;
+    }
     return result;
   };
 
@@ -100,8 +106,8 @@ export async function compressImageWithinLimits(
 
     // Still over: work out the dimension that should fit. Bytes track pixels,
     // so the area ratio (and with it the width) comes from the byte ratio.
-    if (!smallest) break;
-    const ratio = opts.maxBytes / smallest.bytes;
+    if (!Number.isFinite(smallestBytes)) break;
+    const ratio = opts.maxBytes / smallestBytes;
     const next = Math.floor(dimension * Math.sqrt(ratio) * SIZE_SAFETY);
     dimension = Math.max(MIN_DIMENSION, Math.min(dimension - 1, next));
   }
