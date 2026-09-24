@@ -18,6 +18,28 @@ export const s3 = new S3Client({
 
 const AVATARS_BUCKET = process.env.MINIO_BUCKET_AVATARS || "avatars";
 
+/** Bucket name for avatar objects (presets, users, cached Discord avatars). */
+export function avatarsBucket(): string {
+  return AVATARS_BUCKET;
+}
+
+/** Store any object in the bucket avatars live in. */
+export async function putAvatarObject(
+  key: string,
+  body: Buffer,
+  contentType: string
+): Promise<string> {
+  await s3.send(
+    new PutObjectCommand({
+      Bucket: AVATARS_BUCKET,
+      Key: key,
+      Body: body,
+      ContentType: contentType,
+    })
+  );
+  return key;
+}
+
 function extFromContentType(contentType: string): string {
   if (contentType.includes("png")) return ".png";
   if (contentType.includes("gif")) return ".gif";

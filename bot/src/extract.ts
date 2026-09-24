@@ -18,6 +18,12 @@ import {
   sha256,
 } from "./storage.js";
 import { Prisma } from "@prisma/client";
+import {
+  buildDerivatives,
+  pruneDerivativesForAttachments,
+  saveDerivatives,
+  type DerivativeResult,
+} from "./imageDerivatives.js";
 
 type AnyTextChannel = TextChannel | NewsChannel;
 
@@ -648,7 +654,11 @@ async function processAttachment(
     ? V
     : never,
   messageId: string,
-  seenHashes: Map<string, string>
+  seenHashes: Map<string, string>,
+  /** storageKey → copies already built for it, so identical bytes in one
+   * message are encoded once but every attachment row still points at a
+   * derivative. */
+  derivedCache: Map<string, DerivativeResult[]>
 ) {
   try {
     if (att.size > config.ATTACHMENT_WARN_SIZE) {
@@ -672,6 +682,20 @@ async function processAttachment(
       seenHashes.set(contentHash, storageKey);
     }
 
+    const isImage = Boolean(
+      (contentType || att.contentType || "").startsWith("image/")
+    );
+
+    // Build the reader-sized copies while the bytes are in hand: the same file
+    // the browser would have downloaded at full size, at the size it is shown.
+    const derived = await deriveWhileStoring(
+      storageKey,
+      buffer,
+      att.size || buffer.length,
+      isImage,
+      derivedCache
+    );
+
     return {
       discordId: att.id,
       discordUrl: att.url,
@@ -682,10 +706,9 @@ async function processAttachment(
       height: att.height ?? null,
       storageKey,
       contentHash,
-      isImage: Boolean(
-        (contentType || att.contentType || "").startsWith("image/")
-      ),
+      isImage,
       isSpoiler: att.spoiler,
+      derived,
     };
   } catch (err) {
     console.error(`[extract] Failed to store attachment ${att.url}:`, err);
@@ -702,7 +725,39 @@ async function processAttachment(
       contentHash: null,
       isImage: Boolean((att.contentType || "").startsWith("image/")),
       isSpoiler: att.spoiler,
+      derived: null,
     };
+  }
+}
+
+/**
+ * Derived copies are a bonus, never a reason for an extraction to fail: every
+ * failure here is logged and swallowed, and the reader falls back to the
+ * original object.
+ */
+async function deriveWhileStoring(
+  storageKey: string,
+  buffer: Buffer,
+  bytes: number,
+  isImage: boolean,
+  cache: Map<string, DerivativeResult[]>
+): Promise<{ results: DerivativeResult[] } | null> {
+  if (!isImage) return null;
+  const cached = cache.get(storageKey);
+  if (cached) return { results: cached };
+  try {
+    const work = await buildDerivatives({
+      bucket: config.MINIO_BUCKET_ATTACHMENTS,
+      sourceKey: storageKey,
+      buffer,
+      bytes,
+    });
+    if (work.results.length === 0) return null;
+    cache.set(storageKey, work.results);
+    return { results: work.results };
+  } catch (err) {
+    console.warn(`[extract] Image derivatives failed for ${storageKey}:`, err);
+    return null;
   }
 }
 
@@ -751,6 +806,8 @@ export async function extractChannel(options: ExtractOptions): Promise<{
   const attachmentKeepMap = new Map<string, Set<string>>();
   /** Users whose avatar was already cached this run (success or failure) */
   const avatarCacheSeen = new Set<string>();
+  /** storageKey → derived image copies already built this run */
+  const derivedCache = new Map<string, DerivativeResult[]>();
 
   const written = () => created + updated;
 
@@ -874,7 +931,12 @@ export async function extractChannel(options: ExtractOptions): Promise<{
         const seenHashes = new Map<string, string>();
         const keepDiscordIds = new Set<string>();
         for (const att of msg.attachments.values()) {
-          const data = await processAttachment(att, msg.id, seenHashes);
+          const data = await processAttachment(
+            att,
+            msg.id,
+            seenHashes,
+            derivedCache
+          );
           keepDiscordIds.add(data.discordId);
           attachmentBuffer.push({
             messageId: msg.id,
@@ -1004,8 +1066,23 @@ async function upsertAttachments(
   });
 
   for (const a of hashDeduped) {
+    /** The derived copies were built from bytes already in memory; the row is
+     * what tells the reader to prefer them. Never fails the extraction. */
+    const recordDerivatives = async (attachmentId: string) => {
+      if (!a.data.derived?.results.length) return;
+      await saveDerivatives({
+        sourceKind: "attachment",
+        sourceKey: attachmentId,
+        originalKey: a.data.storageKey ?? null,
+        originalBytes: a.data.size,
+        results: a.data.derived.results,
+      }).catch((err) =>
+        console.warn(`[extract] Derivative rows failed for ${attachmentId}:`, err)
+      );
+    };
+
     try {
-      await prisma.attachment.upsert({
+      const row = await prisma.attachment.upsert({
         where: {
           messageId_discordId: {
             messageId: a.messageId,
@@ -1039,9 +1116,13 @@ async function upsertAttachments(
           isSpoiler: a.data.isSpoiler,
         },
       });
+
+      // The derived copies were built from the bytes already in memory; the row
+      // is what tells the reader to use them.
+      if (row.id) await recordDerivatives(row.id);
     } catch (err) {
       console.warn(`[extract] Attachment upsert failed, using create:`, err);
-      await prisma.attachment
+      const created = await prisma.attachment
         .create({
           data: {
             messageId: a.messageId,
@@ -1058,7 +1139,8 @@ async function upsertAttachments(
             isSpoiler: a.data.isSpoiler,
           },
         })
-        .catch(() => {});
+        .catch(() => null);
+      if (created?.id) await recordDerivatives(created.id);
     }
   }
 }
@@ -1087,6 +1169,11 @@ async function resyncAttachmentsForMessages(
       await prisma.attachment.deleteMany({
         where: { id: { in: toDelete } },
       });
+      // Their derivative pointers must not outlive the rows. The MinIO objects
+      // stay: dropping bytes is the one thing this feature never does quietly.
+      await pruneDerivativesForAttachments(toDelete).catch((err) =>
+        console.warn(`[extract] Derivative prune failed:`, err)
+      );
     }
   }
 }

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAdmin } from "@/lib/auth";
-import { uploadPresetAvatar } from "@/lib/storage";
+import { storeUploadedAvatar } from "@/lib/avatarUpload";
+import { AVATAR_MAX_UPLOAD_BYTES, formatMb } from "@/lib/imageLimits";
 import { getMinioUrl } from "@/lib/utils";
 
 /** Upload avatar for a character preset (does not write DB). */
@@ -24,16 +25,28 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Only image files allowed" }, { status: 400 });
   }
 
-  if (file.size > 5 * 1024 * 1024) {
-    return NextResponse.json({ error: "Avatar must be under 5 MB" }, { status: 400 });
+  if (file.size > AVATAR_MAX_UPLOAD_BYTES) {
+    return NextResponse.json(
+      {
+        error: `Images up to ${formatMb(AVATAR_MAX_UPLOAD_BYTES)} are accepted, and anything larger than an avatar needs is resized automatically. This one is ${formatMb(file.size)}.`,
+      },
+      { status: 400 }
+    );
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());
-  const key = await uploadPresetAvatar(buffer, file.type, presetId);
+  const stored = await storeUploadedAvatar({
+    buffer,
+    contentType: file.type,
+    scope: "preset",
+    ownerId: presetId ?? null,
+  });
 
   return NextResponse.json({
     ok: true,
-    avatarKey: key,
-    avatarUrl: getMinioUrl(key, "avatars"),
+    avatarKey: stored.avatarKey,
+    avatarUrl: stored.avatarUrl,
+    originalUrl: getMinioUrl(stored.originalKey, "avatars"),
+    compressed: stored.compressed,
   });
 }

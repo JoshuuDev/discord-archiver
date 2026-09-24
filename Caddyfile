@@ -3,6 +3,12 @@
 	@root expression `{path} == "/"`
 	redir @root /archive 308
 
+	# Compress text responses at the edge. Next gzips its own HTML, but route
+	# handler JSON (the reader's message pages) ships uncompressed without this.
+	# Caddy skips content types that are already compressed, so /files/* images
+	# and video pass through untouched.
+	encode zstd gzip
+
 	# Next.js with basePath /archive — keep the path (do not strip)
 	handle /archive* {
 		reverse_proxy web:3000
@@ -10,6 +16,11 @@
 
 	# MinIO path-style URLs: /files/{bucket}/{key} → /{bucket}/{key}
 	handle_path /files/* {
+		# Object keys are content addressed (uuid or avatar hash) and are never
+		# rewritten, so a browser may keep them forever. Without this MinIO's
+		# Last-Modified/ETag alone leave browsers revalidating on almost every
+		# page load.
+		header Cache-Control "public, max-age=31536000, immutable"
 		reverse_proxy minio:9000
 	}
 

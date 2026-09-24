@@ -9,7 +9,7 @@ Discord archive viewer behind archive.example.com. Monorepo: `bot/` (discord.js 
 
 ## Commands
 - Live system runs via docker-compose; per-package npm scripts exist for dev/typecheck only.
-- Web unit tests: no `npm test`. Per-file tsx scripts: `cd web && npm run test:<toc|markdown|mentions|roles|overlay|search|where|identity|guards|highlight|search-paging|multidto|scroll|paging|combine|presets|preset-paging|clipboard|selection|contact|analytics|activity|interaction|capabilities>`. They import prisma, so source env first:
+- Web unit tests: no `npm test`. Per-file tsx scripts: `cd web && npm run test:<toc|markdown|mentions|roles|overlay|search|where|identity|guards|highlight|search-paging|multidto|scroll|paging|combine|presets|preset-paging|clipboard|selection|contact|analytics|activity|interaction|capabilities|optimize>`. They import prisma, so source env first:
   `set -a; source ../.env; set +a; export DATABASE_URL="postgresql://discord:${POSTGRES_PASSWORD}@127.0.0.1:5432/discord_archive"`
 - Typecheck: `cd web && npx tsc --noEmit`; `cd bot && npm run build` (bot build IS tsc).
 - The real gate is `next build` (typecheck only — Next 16 removed linting from the build). `npm run lint` currently FAILS at config load (`typescript-eslint does not support TS 7.0`, thrown by eslint-config-next) — pre-existing and not CI-gated.
@@ -18,7 +18,7 @@ Discord archive viewer behind archive.example.com. Monorepo: `bot/` (discord.js 
 ## Structure
 - `bot/` — extractor: `/extract` snapshots channel history into immutable Message rows, downloads attachments to MinIO, caches avatars/emoji. See bot/AGENTS.md.
 - `web/` — reader + editor/admin. `src/lib/messages.ts` maps Messages → DTOs (avatar/mention/attachment resolution per page load). See web/AGENTS.md.
-- `shared/prisma/` — single source of truth: `schema.prisma` + hand-written migrations, bind-mounted into both containers.
+- `shared/prisma/` — single source of truth: `schema.prisma` + hand-written migrations, bind-mounted into both containers. `ImageDerivative` (added 2026-09) points at the small second copies of big images (thumb / video / poster) and records `originalKey`; the archive rows are never touched by it.
 - `docker-compose.yml` — all services; postgres on 127.0.0.1:5432; minio console on 127.0.0.1:9001 only; browsers reach objects via Caddy `/files/*` → `MINIO_PUBLIC_URL`.
 - `Caddyfile` — `{$SITE_ADDRESS}` (localhost vs archive.example.com); `/archive*` → web:3000, `/files/*` → minio:9000.
 - `.env` — real secrets (gitignored); `.env.example` documents every var. Never echo/print .env values.
@@ -27,6 +27,7 @@ Discord archive viewer behind archive.example.com. Monorepo: `bot/` (discord.js 
 - Archive tables are IMMUTABLE. `Message` rows only change via `/extract force`. All edits live in overlay tables (SpeakerOverride, CharacterPreset, EditEvent, …) resolved at read time. Never write archive tables from web code.
 - Migrations: hand-written SQL at `shared/prisma/migrations/<YYYYMMDDHHMMSS>_<name>/migration.sql`, prisma-generated format (`-- CreateTable` header). Apply with migrate deploy, never `migrate dev` on the live DB.
 - Never let web serve Discord CDN URLs for identity-critical images. CDN avatar URLs are hash-addressed and 404 forever once the user changes their avatar. Cache image bytes in MinIO at extraction (AvatarCache/EmojiCache/Attachment.storageKey pattern) and resolve through the cache when building DTOs.
+- Big images are served from a small second copy, never by rewriting the original. `ImageDerivative` rows (written by the bot at extraction or by the image backfill) hold the derived object's key; the archive row keeps pointing at the original bytes, which are never modified or deleted. New uploads derive a copy at extraction time, so a fresh image is optimized without a backfill run.
 - MinIO keys: attachments `messages/{messageId}/{uuid}{ext}`; avatars `users/{userId}/{uuid}{ext}` (non-deterministic); emoji `emojis/{emojiId}{ext}` (deterministic, `objectExists` dedupe).
 - Commits: short plain-language titles describing the user-visible change, conventional prefixes (`fix(web): …`, `feat(bot): …`). No class names/ratios/jargon in titles.
 - Prisma client regen gotcha: `npx prisma generate --schema=../shared/prisma/schema.prisma` resolves the schema's realpath to the REPO-ROOT package.json and regenerates into root node_modules. Correct host-side regen (matches Dockerfile): `cd web && cp -r ../shared/prisma ./prisma && npx prisma generate --schema=./prisma/schema.prisma && rm -rf ./prisma` (same for bot/).
@@ -40,7 +41,7 @@ Discord archive viewer behind archive.example.com. Monorepo: `bot/` (discord.js 
 - Typecheck: web `npx tsc --noEmit`, bot `npm run build`.
 - Migrations without touching prod: `docker run --rm -d -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:16-alpine`, then `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres npx prisma migrate deploy --schema=…`, then `docker rm -f <name>`.
 - Deploy: `docker compose build bot web` (background) → `docker compose exec -T web npx prisma migrate deploy --schema=./shared/prisma/schema.prisma` → `docker compose up -d bot web` (background=true) → verify: `curl -s -o /dev/null -w '%{http_code}' https://archive.example.com/archive`, spot-check `authorAvatar` is a archive.example.com/files URL, `docker compose logs` for errors.
-- One-shot data scripts run in the container: `docker compose exec -T bot node dist/backfillAvatars.js` (rebuild the bot image first so dist/ is fresh).
+- One-shot data scripts run in the container: `docker compose exec -T bot node dist/backfillAvatars.js` (rebuild the bot image first so dist/ is fresh). The derived-image backfill must run on the compose network because MinIO is not published to the host: `docker compose run --rm -v "$PWD/out:/out" bot node dist/backfillImages.js --apply --kind=attachments --report=/out/images.json` (reports only without `--apply`; `--kind=avatars` also re-points overlay avatar keys at the small copy, `--no-swap` to skip that).
 - Web iteration without containers: host dev server at http://127.0.0.1:3000/archive against prod DB + bot API (hot reload, no rebuilds) — full recipe + env overrides in web/AGENTS.md ("Test site" section). No second docker stack (hardcoded published ports collide, one Discord token can't run two sessions, fresh DB is empty).
 - Docker-run verification can leave root-owned `.next` → clean with `sudo rm -rf`.
 

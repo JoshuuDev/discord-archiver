@@ -10,7 +10,7 @@
  * MessageList — extracting only this keeps "search results look like the
  * reader" true by construction instead of by copy-paste.
  */
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { z } from "zod";
 import {
   discordMarkdownToHtml,
@@ -55,8 +55,15 @@ export function MessageContentBody({
   content: string;
   mdOpts: DiscordMarkdownOptions;
 }) {
+  // Same content + same lookups (the reader passes one options object for the
+  // whole page) means the same HTML: a code-block-heavy session used to
+  // re-render every message's markdown on every list render.
+  const html = useMemo(
+    () => (content ? discordMarkdownToHtml(content, mdOpts) : ""),
+    [content, mdOpts]
+  );
+
   if (!content) return null;
-  const html = discordMarkdownToHtml(content, mdOpts);
 
   return (
     <div
@@ -203,22 +210,28 @@ export function MessageMedia({
                 e.preventDefault();
                 e.stopPropagation();
                 onInspect({
+                  // The lightbox shows the original object, never the copy the
+                  // grid paints: that is the "view it at full size" path.
                   src: att.url,
                   filename: att.filename,
                   createdAt,
                   width: att.width,
                   height: att.height,
                   size: att.size,
+                  // Plays the looping copy in the lightbox when there is one.
+                  videoSrc: att.videoUrl ?? null,
                 });
               }}
             >
               <LazyImage
-                src={att.url}
+                src={att.displayUrl}
                 alt={att.filename}
                 width={att.width}
                 height={att.height}
                 isSpoiler={att.isSpoiler}
                 maxHeight={maxImageHeight}
+                videoSrc={att.videoUrl ?? null}
+                poster={att.posterUrl ?? null}
               />
             </button>
           ))}

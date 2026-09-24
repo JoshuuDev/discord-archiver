@@ -3,12 +3,19 @@
 import { useEffect } from "react";
 
 export type InspectImageInfo = {
+  /** The original object. */
   src: string;
   filename: string;
   createdAt?: string | Date | null;
   width?: number | null;
   height?: number | null;
   size?: number | null;
+  /**
+   * Looping copy of an animated image, when the archive has one. The lightbox
+   * prefers it (a 60 MB GIF is unplayable) while `src` stays the full-size
+   * original the "Original file" link opens.
+   */
+  videoSrc?: string | null;
 };
 
 function formatBytes(n: number | null | undefined): string {
@@ -71,11 +78,23 @@ export function ImageInspect({ image, onClose }: Props) {
         onClick={(e) => e.stopPropagation()}
       >
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={image.src}
-          alt={image.filename}
-          className="max-w-full max-h-[min(80dvh,780px)] object-contain rounded shadow-2xl"
-        />
+        {image.videoSrc ? (
+          <video
+            src={image.videoSrc}
+            autoPlay
+            loop
+            muted
+            playsInline
+            controls
+            className="max-w-full max-h-[min(80dvh,780px)] object-contain rounded shadow-2xl"
+          />
+        ) : (
+          <img
+            src={image.src}
+            alt={image.filename}
+            className="max-w-full max-h-[min(80dvh,780px)] object-contain rounded shadow-2xl"
+          />
+        )}
         <div className="mt-3 w-full max-w-lg rounded-lg bg-[#111214]/95 border border-white/10 px-4 py-3 text-sm text-[var(--discord-text)]">
           <div className="font-medium text-heading truncate" title={image.filename}>
             {image.filename}
@@ -91,6 +110,22 @@ export function ImageInspect({ image, onClose }: Props) {
             <dd className="text-[var(--discord-text)]">
               {formatBytes(image.size)}
             </dd>
+            {image.videoSrc && (
+              <>
+                <dt>Playing</dt>
+                <dd className="text-[var(--discord-text)]">
+                  Looping copy ·{" "}
+                  <a
+                    href={image.src}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="text-[#00a8fc] hover:underline"
+                  >
+                    original file
+                  </a>
+                </dd>
+              </>
+            )}
           </dl>
           <p className="mt-2 text-[10px] text-[var(--discord-muted)]">
             Click outside the image to close
