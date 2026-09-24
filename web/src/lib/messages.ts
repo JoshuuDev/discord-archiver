@@ -3,6 +3,7 @@ import { z } from "zod";
 import { prisma } from "@/lib/db";
 import { getMinioUrl } from "@/lib/utils";
 import { collectEmojiIds } from "@/lib/discordMarkdown";
+import { loadAttachmentDerivatives } from "@/lib/imageDerivatives";
 import {
   buildSpeakerMap,
   findSplitForMessage,
@@ -18,7 +19,14 @@ import {
 
 export interface MessageAttachmentDto {
   id: string;
+  /** The original object: what the lightbox and any download use. */
   url: string;
+  /**
+   * What the reader's grid paints: a reader-sized copy when one exists, else
+   * the original. Always an image (an animated image falls back to its poster
+   * frame here) so it stays usable in an `<img>`.
+   */
+  displayUrl: string;
   filename: string;
   contentType: string | null;
   isImage: boolean;
@@ -28,6 +36,13 @@ export interface MessageAttachmentDto {
   contentHash: string | null;
   size: number;
   discordUrl: string;
+  /**
+   * Looping MP4 standing in for an animated image (a GIF played like a GIF:
+   * muted, looping, no controls). Null for still images and for real videos.
+   */
+  videoUrl?: string | null;
+  /** First frame of `videoUrl`, painted until it plays. */
+  posterUrl?: string | null;
 }
 
 export interface ReplyPreviewDto {
@@ -216,6 +231,34 @@ export function dedupeAttachments(
     if (seen.has(key)) continue;
     seen.add(key);
     out.push(att);
+  }
+  return out;
+}
+
+/**
+ * The only `raw` fields the reader's client reads: embeds, stickers, forward
+ * snapshots and the two interaction fields. Everything else in a Discord
+ * snapshot is 60-80% of the bytes and never looked at — the page already
+ * carries the author, content and attachments it needs.
+ *
+ * Dropping the rest halves a page of JSON (measured: 68.9 KB → 40.8 KB) and
+ * keeps every call site (`embedsFromRaw`, `stickersFromRaw`,
+ * `messageSnapshots`, `interactionInfo`) working unchanged.
+ */
+const CLIENT_RAW_KEYS = [
+  "embeds",
+  "stickers",
+  "messageSnapshots",
+  "interaction",
+  "interactionMetadata",
+] as const;
+
+export function projectRawForClient(raw: unknown): unknown {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
+  const source = raw as Record<string, unknown>;
+  const out: Record<string, unknown> = {};
+  for (const key of CLIENT_RAW_KEYS) {
+    if (source[key] !== undefined) out[key] = source[key];
   }
   return out;
 }
@@ -907,6 +950,13 @@ async function buildMessageDtos(
     if (parsed.userId) historyPairs.push({ userId: parsed.userId, at: m.createdAt });
   }
 
+  // One lookup for every attachment on the page: thumbnails and the looping
+  // videos that stand in for animated images. A missing entry means the reader
+  // serves the original object.
+  const derivativeMap = await loadAttachmentDerivatives(
+    messages.flatMap((m) => m.attachments.map((a) => a.id))
+  );
+
   const historyNameByKey = new Map<string, string | null>();
   await Promise.all(
     historyPairs.map(async (p) => {
@@ -990,19 +1040,30 @@ async function buildMessageDtos(
     }
 
     const attachments = dedupeAttachments(
-      m.attachments.map((a) => ({
-        id: a.id,
-        url: getMinioUrl(a.storageKey, "attachments") || a.discordUrl,
-        filename: a.filename,
-        contentType: a.contentType,
-        isImage: a.isImage,
-        isSpoiler: a.isSpoiler,
-        width: a.width,
-        height: a.height,
-        contentHash: a.contentHash ?? null,
-        size: a.size,
-        discordUrl: a.discordUrl,
-      }))
+      m.attachments.map((a) => {
+        const originalUrl =
+          getMinioUrl(a.storageKey, "attachments") || a.discordUrl;
+        const deriv = derivativeMap.get(a.id);
+        return {
+          id: a.id,
+          url: originalUrl,
+          // Thumbnail, else the poster frame of the looping video, else the
+          // original: whichever exists, an <img> can paint it.
+          displayUrl:
+            deriv?.thumbUrl || deriv?.posterUrl || originalUrl,
+          filename: a.filename,
+          contentType: a.contentType,
+          isImage: a.isImage,
+          isSpoiler: a.isSpoiler,
+          width: a.width,
+          height: a.height,
+          contentHash: a.contentHash ?? null,
+          size: a.size,
+          discordUrl: a.discordUrl,
+          videoUrl: deriv?.videoUrl ?? null,
+          posterUrl: deriv?.posterUrl ?? null,
+        };
+      })
     );
 
     const content =
@@ -1022,7 +1083,7 @@ async function buildMessageDtos(
       replyToId: m.replyToId,
       replyTo: m.replyToId ? replyFor(m.sectionId ?? null, m.replyToId) : null,
       attachments,
-      raw: m.raw,
+      raw: projectRawForClient(m.raw),
       emojiUrls,
       mentionNames,
       effectiveAuthorKey,

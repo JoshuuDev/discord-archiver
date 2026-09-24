@@ -4,10 +4,19 @@ import { prisma } from "@/lib/db";
 import { mapMessagesToDto, MESSAGE_PAGE_SIZE } from "@/lib/messages";
 import { beforeAnchorFilter, PRE_ANCHOR_MESSAGES } from "@/lib/messagePaging";
 import { auth } from "@/lib/auth";
-import { canAccessAdmin } from "@/lib/roles";
+import { visibleMessageWhere } from "@/lib/messageVisibility";
 import type { AppRole } from "@prisma/client";
 
 export const dynamic = "force-dynamic";
+
+/**
+ * Paging responses are safe to keep briefly in the browser: the archive rows
+ * themselves never change, and the only read-time overlay (hidden messages,
+ * edits) already carries an in-process cache of its own, so this can only add
+ * a few seconds of staleness on a page the reader is scrolling through. It
+ * saves the re-fetch when the reader scrolls a session back and forth.
+ */
+const PAGE_CACHE_HEADER = "private, max-age=30";
 
 const messageInclude = {
   attachments: true,
@@ -41,25 +50,11 @@ export async function GET(
     // SAFETY: the session role is written by the auth callback from the DB
     // role column, whose values are the AppRole enum.
     (session?.user?.role as AppRole | null | undefined) ?? null;
-  const isAdmin = canAccessAdmin(role);
 
-  const baseWhere: Prisma.MessageWhereInput = { sectionId };
-  if (!isAdmin) {
-    // Hidden messages are excluded with the override relation (index-backed on
-    // MessageContentOverride.messageId) rather than by loading every hidden id
-    // into a `notIn` list, which had no cap on how much it could grow.
-    // `AND` (not `OR`): the paging filters below set their own top-level `OR`,
-    // and spreading them over this object must not replace the hidden guard.
-    baseWhere.AND = [
-      {
-        OR: [
-          { contentOverride: { is: null } },
-          { contentOverride: { is: { hidden: false } } },
-          { contentOverride: { is: { deletedAt: { not: null } } } },
-        ],
-      },
-    ];
-  }
+  const baseWhere: Prisma.MessageWhereInput = {
+    sectionId,
+    ...visibleMessageWhere(role),
+  };
 
   // Backwards page: the older messages a reader reaches by scrolling up, so a
   // session entered in the middle can be read back to its first message.
@@ -85,13 +80,16 @@ export async function GET(
     const page: MessageRow[] = (hasMoreBefore ? rows.slice(0, limit) : rows).reverse();
     const messages = await mapMessagesToDto(page, sectionId);
 
-    return NextResponse.json({
-      messages,
-      prevCursor: page[0]?.id ?? null,
-      hasMoreBefore,
-      nextCursor: null,
-      hasMore: false,
-    });
+    return NextResponse.json(
+      {
+        messages,
+        prevCursor: page[0]?.id ?? null,
+        hasMoreBefore,
+        nextCursor: null,
+        hasMore: false,
+      },
+      { headers: { "Cache-Control": PAGE_CACHE_HEADER } }
+    );
   }
 
   let messageWhere: Prisma.MessageWhereInput = baseWhere;
@@ -143,11 +141,14 @@ export async function GET(
   const messages = await mapMessagesToDto(combined, sectionId);
   const nextCursor = hasMore ? page[page.length - 1]?.id ?? null : null;
 
-  return NextResponse.json({
-    messages,
-    nextCursor,
-    hasMore,
-    prevCursor: combined[0]?.id ?? null,
-    hasMoreBefore,
-  });
+  return NextResponse.json(
+    {
+      messages,
+      nextCursor,
+      hasMore,
+      prevCursor: combined[0]?.id ?? null,
+      hasMoreBefore,
+    },
+    { headers: { "Cache-Control": PAGE_CACHE_HEADER } }
+  );
 }

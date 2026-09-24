@@ -1,7 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireEditor } from "@/lib/auth";
-import { uploadAvatar } from "@/lib/storage";
+import { storeUploadedAvatar } from "@/lib/avatarUpload";
+import { AVATAR_MAX_UPLOAD_BYTES, formatMb } from "@/lib/imageLimits";
 import { getMinioUrl } from "@/lib/utils";
 
 /** Upload avatar for overlay (Trusted+). Does not write archive tables. */
@@ -26,16 +27,28 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Only image files allowed" }, { status: 400 });
   }
 
-  if (file.size > 5 * 1024 * 1024) {
-    return NextResponse.json({ error: "Avatar must be under 5 MB" }, { status: 400 });
+  if (file.size > AVATAR_MAX_UPLOAD_BYTES) {
+    return NextResponse.json(
+      {
+        error: `Images up to ${formatMb(AVATAR_MAX_UPLOAD_BYTES)} are accepted, and anything larger than an avatar needs is resized automatically. This one is ${formatMb(file.size)}.`,
+      },
+      { status: 400 }
+    );
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());
-  const key = await uploadAvatar(buffer, discordUserId, file.type);
+  const stored = await storeUploadedAvatar({
+    buffer,
+    contentType: file.type,
+    scope: "user",
+    ownerId: discordUserId,
+  });
 
   return NextResponse.json({
     ok: true,
-    avatarKey: key,
-    avatarUrl: getMinioUrl(key, "avatars"),
+    avatarKey: stored.avatarKey,
+    avatarUrl: stored.avatarUrl,
+    originalUrl: getMinioUrl(stored.originalKey, "avatars"),
+    compressed: stored.compressed,
   });
 }

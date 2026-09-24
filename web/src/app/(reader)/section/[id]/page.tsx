@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import type { AppRole, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { auth } from "@/lib/auth";
-import { canAccessAdmin } from "@/lib/roles";
+import { visibleMessageWhere } from "@/lib/messageVisibility";
 import { MessageList } from "@/components/MessageList";
 import { mapMessagesToDto, MESSAGE_PAGE_SIZE } from "@/lib/messages";
 import { ActiveSectionSetter } from "@/components/ActiveSectionSetter";
@@ -32,22 +32,11 @@ export default async function SectionPage({ params }: Props) {
     // SAFETY: the session role is written by the auth callback from the DB
     // role column, whose values are the AppRole enum.
     (session?.user?.role as AppRole | null | undefined) ?? null;
-  const isAdmin = canAccessAdmin(role);
 
-  let hiddenIds: string[] = [];
-  if (!isAdmin) {
-    const allHidden = await prisma.messageContentOverride.findMany({
-      where: { hidden: true, deletedAt: null },
-      select: { messageId: true },
-      take: 20_000,
-    });
-    hiddenIds = allHidden.map((h) => h.messageId);
-  }
-
-  const messageWhere: Prisma.MessageWhereInput = { sectionId: id };
-  if (hiddenIds.length) {
-    messageWhere.id = { notIn: hiddenIds };
-  }
+  const messageWhere: Prisma.MessageWhereInput = {
+    sectionId: id,
+    ...visibleMessageWhere(role),
+  };
 
   const rows = await prisma.message.findMany({
     where: messageWhere,

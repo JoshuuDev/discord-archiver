@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/auth";
 import { prisma } from "@/lib/db";
-import { uploadAvatar } from "@/lib/storage";
+import { storeUploadedAvatar } from "@/lib/avatarUpload";
+import { AVATAR_MAX_UPLOAD_BYTES, formatMb } from "@/lib/imageLimits";
 import { getMinioUrl } from "@/lib/utils";
 
 export async function POST(req: NextRequest) {
@@ -28,13 +29,25 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Only image files allowed" }, { status: 400 });
   }
 
-  // 5 MB limit for avatars
-  if (file.size > 5 * 1024 * 1024) {
-    return NextResponse.json({ error: "Avatar must be under 5 MB" }, { status: 400 });
+  // Uploads are compressed to what an avatar needs, so this is only a sanity
+  // ceiling (the old 5 MB wall is gone).
+  if (file.size > AVATAR_MAX_UPLOAD_BYTES) {
+    return NextResponse.json(
+      {
+        error: `Images up to ${formatMb(AVATAR_MAX_UPLOAD_BYTES)} are accepted, and anything larger than an avatar needs is resized automatically. This one is ${formatMb(file.size)}.`,
+      },
+      { status: 400 }
+    );
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());
-  const key = await uploadAvatar(buffer, discordUserId, file.type);
+  const stored = await storeUploadedAvatar({
+    buffer,
+    contentType: file.type,
+    scope: "user",
+    ownerId: discordUserId,
+  });
+  const key = stored.avatarKey;
 
   // Upsert the override with the new avatar key
   const existing = await prisma.userOverride.findFirst({
@@ -61,6 +74,8 @@ export async function POST(req: NextRequest) {
     ok: true,
     avatarKey: key,
     avatarUrl: getMinioUrl(key, "avatars"),
+    originalUrl: getMinioUrl(stored.originalKey, "avatars"),
+    compressed: stored.compressed,
     override: record,
   });
 }

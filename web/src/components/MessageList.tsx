@@ -1,7 +1,7 @@
 "use client";
 import { withBasePath } from "@/lib/basePath";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useSession } from "next-auth/react";
 import { MoreHorizontal } from "lucide-react";
@@ -228,6 +228,23 @@ function messageSnapshots<T>(raw: T): {
       }[],
     }));
 }
+
+/**
+ * What one row needs out of its raw snapshot, parsed once per page (see
+ * `derivedByMessage` in the component).
+ */
+interface DerivedMessage {
+  embeds: DiscordEmbed[];
+  stickers: { id: string; name: string; url: string }[];
+  snaps: ReturnType<typeof messageSnapshots>;
+  isForward: boolean;
+  interaction: { userName: string; command: string } | null;
+  /** URLs of the message's own attachments, so embed images can skip them. */
+  skipImageUrls: Set<string>;
+}
+
+/** Shared empty fallback: a missing row must not allocate a new Set per render. */
+const EMPTY_URL_SET: Set<string> = new Set();
 
 
 export function MessageList({
@@ -1255,6 +1272,54 @@ export function MessageList({
     [splitActive, effectiveMode, rangeAnchorId, splitOrigin, messages]
   );
 
+  /**
+   * Everything the render needs out of a message's raw snapshot, parsed once
+   * per page instead of once per message per render. Selection changes, menu
+   * opens and paging flags re-render this list constantly; without this each
+   * of those renders re-ran four JSON parses for every row on screen.
+   */
+  const derivedByMessage = useMemo(() => {
+    const map = new Map<string, DerivedMessage>();
+    for (const msg of messages) {
+      const snaps = messageSnapshots(msg.raw);
+      // Embed images that are really the message's own attachment, by URL.
+      const skipImageUrls = new Set(msg.attachments.map((a) => a.url));
+      for (const a of msg.attachments) {
+        if (a.discordUrl) skipImageUrls.add(a.discordUrl);
+      }
+      map.set(msg.id, {
+        embeds: embedsFromRaw(msg.raw),
+        stickers: stickersFromRaw(msg.raw),
+        snaps,
+        isForward:
+          snaps.length > 0 || (msg.flags & MESSAGE_FLAG_HAS_SNAPSHOT) !== 0,
+        interaction: msg.interaction ?? interactionInfo(msg.raw),
+        skipImageUrls,
+      });
+    }
+    return map;
+  }, [messages]);
+
+  /**
+   * One markdown options object for the whole page.
+   *
+   * The reader hands every message the same emoji/mention lookup objects (they
+   * are built once per page in `buildMessageDtos`), so this is the same object
+   * the per-message copy was rebuilt from on every render. Keeping one stable
+   * identity is what lets the markdown memo in `MessageContentBody` actually
+   * hold across re-renders.
+   */
+  const mdOpts = useMemo<DiscordMarkdownOptions>(() => {
+    const first = messages[0];
+    return {
+      emojiUrls: first?.emojiUrls ?? {},
+      userNames: first?.mentionNames.users ?? {},
+      roleNames: first?.mentionNames.roles ?? {},
+      channelNames: first?.mentionNames.channels ?? {},
+      showLanguageLabels: Boolean(settings.showCodeLanguageLabels),
+    };
+  }, [messages, settings.showCodeLanguageLabels]);
+
   if (messages.length === 0) {
     return (
       <div className="flex-1 flex items-center justify-center text-[var(--discord-muted)]">
@@ -1287,13 +1352,24 @@ export function MessageList({
         const prev = messages[idx - 1];
         const prevKey = prev?.effectiveAuthorKey ?? (prev ? `user:${prev.authorId}` : null);
         const msgKey = msg.effectiveAuthorKey ?? `user:${msg.authorId}`;
+
+        // Parsed once per page (see `derivedByMessage`); the fallbacks only
+        // cover a message that arrived after the memo ran.
+        const derived = derivedByMessage.get(msg.id);
+        const embeds = derived?.embeds ?? [];
+        const stickers = derived?.stickers ?? [];
+        const snaps = derived?.snaps ?? [];
+        const isForward = derived?.isForward ?? false;
+        const interaction = derived?.interaction ?? null;
+        const skipImageUrls = derived?.skipImageUrls ?? EMPTY_URL_SET;
+
         const showHeader =
           !prev ||
           prevKey !== msgKey ||
           new Date(msg.createdAt).getTime() - new Date(prev.createdAt).getTime() >
             7 * 60 * 1000 ||
           Boolean(msg.replyToId) ||
-          Boolean(msg.interaction ?? interactionInfo(msg.raw));
+          Boolean(interaction);
 
         const showChannelDivider =
           Boolean(msg.channelName) &&
@@ -1301,31 +1377,10 @@ export function MessageList({
             prev.channelId !== msg.channelId ||
             prev.channelName !== msg.channelName);
 
-        const mdOpts: DiscordMarkdownOptions = {
-          emojiUrls: msg.emojiUrls,
-          userNames: msg.mentionNames.users,
-          roleNames: msg.mentionNames.roles,
-          channelNames: msg.mentionNames.channels,
-          showLanguageLabels: Boolean(settings.showCodeLanguageLabels),
-        };
-
-        const embeds = embedsFromRaw(msg.raw);
-        const stickers = stickersFromRaw(msg.raw);
-        const snaps = messageSnapshots(msg.raw);
-        const isForward =
-          snaps.length > 0 || (msg.flags & MESSAGE_FLAG_HAS_SNAPSHOT) !== 0;
-        const interaction = msg.interaction ?? interactionInfo(msg.raw);
         const isCommand =
           msg.type === MESSAGE_TYPE_CHAT_INPUT_COMMAND ||
           msg.type === MESSAGE_TYPE_CONTEXT_MENU_COMMAND ||
           Boolean(interaction);
-
-        const attUrls = new Set(msg.attachments.map((a) => a.url));
-        for (const a of msg.attachments) {
-          if (a.discordUrl) attUrls.add(a.discordUrl);
-        }
-        // Also skip embed images that match attachment CDN paths
-        const skipImageUrls = new Set(attUrls);
 
         const isSelected = selectedIds.has(msg.id);
 

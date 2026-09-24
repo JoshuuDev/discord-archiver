@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 
 interface Props {
@@ -13,6 +13,14 @@ interface Props {
   maxHeight?: number;
   isSpoiler?: boolean;
   href?: string;
+  /**
+   * When set, this is an animated image the bot re-encoded to a looping MP4:
+   * it plays like the GIF it replaced (muted, looped, no controls) instead of
+   * as a video with a seek bar. `src` is then only the pre-play fallback.
+   */
+  videoSrc?: string | null;
+  /** First frame of `videoSrc`, painted until it plays. */
+  poster?: string | null;
 }
 
 /** Scaled image dimensions that fit inside the max box. */
@@ -36,6 +44,13 @@ function fitSize(
   };
 }
 
+/**
+ * One image in the reader: lazy box, spoiler reveal, optional GIF-like video.
+ *
+ * The video is not fetched until it is near the viewport, so a page of
+ * messages still downloads only what the reader scrolls to — the point of the
+ * lazy box — while a looping clip behaves like the GIF it replaced.
+ */
 export function LazyImage({
   src,
   alt,
@@ -46,6 +61,8 @@ export function LazyImage({
   maxHeight = 320,
   isSpoiler = false,
   href,
+  videoSrc = null,
+  poster = null,
 }: Props) {
   const [loaded, setLoaded] = useState(false);
   const [error, setError] = useState(false);
@@ -53,6 +70,9 @@ export function LazyImage({
   const [measured, setMeasured] = useState<{ w: number; h: number } | null>(
     null
   );
+  const [inView, setInView] = useState(false);
+  const [videoFailed, setVideoFailed] = useState(false);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
 
   const knownW = width && width > 0 ? width : measured?.w ?? null;
   const knownH = height && height > 0 ? height : measured?.h ?? null;
@@ -64,6 +84,28 @@ export function LazyImage({
     return null;
   }, [knownW, knownH, maxWidth, maxHeight]);
 
+  // Start the clip only once it is close to the viewport (same 300px head
+  // start the reader's own lazy loading uses).
+  useEffect(() => {
+    if (!videoSrc) return;
+    const el = wrapRef.current;
+    if (!el || typeof IntersectionObserver === "undefined") {
+      setInView(true);
+      return;
+    }
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setInView(true);
+          observer.disconnect();
+        }
+      },
+      { rootMargin: "300px" }
+    );
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [videoSrc]);
+
   const onLoad = useCallback(
     (e: React.SyntheticEvent<HTMLImageElement>) => {
       const img = e.currentTarget;
@@ -71,6 +113,19 @@ export function LazyImage({
         setMeasured({ w: img.naturalWidth, h: img.naturalHeight });
       }
       setLoaded(true);
+    },
+    [width, height]
+  );
+
+  const onVideoMeta = useCallback(
+    (e: React.SyntheticEvent<HTMLVideoElement>) => {
+      const video = e.currentTarget;
+      if (
+        (!width || width <= 0 || !height || height <= 0) &&
+        video.videoWidth
+      ) {
+        setMeasured({ w: video.videoWidth, h: video.videoHeight });
+      }
     },
     [width, height]
   );
@@ -93,7 +148,7 @@ export function LazyImage({
         maxWidth: "100%",
       };
 
-  const imgStyle: React.CSSProperties = display
+  const mediaStyle: React.CSSProperties = display
     ? {
         width: "100%",
         height: "100%",
@@ -107,8 +162,56 @@ export function LazyImage({
         display: "block",
       };
 
+  const revealSpoiler = useCallback(
+    (e: React.MouseEvent) => {
+      e.preventDefault();
+      e.stopPropagation();
+      setRevealed(true);
+    },
+    []
+  );
+
+  // A spoiler stays a blurred still until it is revealed: an animated image
+  // must not start playing behind the blur.
+  const showVideo = Boolean(videoSrc) && inView && revealed && !videoFailed;
+
+  const media = showVideo ? (
+    <video
+      src={videoSrc ?? undefined}
+      poster={poster ?? undefined}
+      autoPlay
+      loop
+      muted
+      playsInline
+      preload="auto"
+      onLoadedData={() => setLoaded(true)}
+      onLoadedMetadata={onVideoMeta}
+      onError={() => {
+        // Fall back to the still we already show rather than a broken box.
+        setVideoFailed(true);
+        setLoaded(true);
+      }}
+      style={mediaStyle}
+    />
+  ) : (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src={poster && videoSrc ? poster : src}
+      alt={alt}
+      width={knownW ?? undefined}
+      height={knownH ?? undefined}
+      loading="lazy"
+      onLoad={onLoad}
+      onError={onError}
+      className={cn(!revealed && "blur-xl scale-105")}
+      style={mediaStyle}
+      onClick={isSpoiler && !revealed ? revealSpoiler : undefined}
+    />
+  );
+
   const img = (
     <div
+      ref={wrapRef}
       className={cn(
         "lazy-image-wrap",
         !loaded && "loading",
@@ -118,27 +221,7 @@ export function LazyImage({
       style={wrapStyle}
     >
       {!error ? (
-        // eslint-disable-next-line @next/next/no-img-element
-        <img
-          src={src}
-          alt={alt}
-          width={knownW ?? undefined}
-          height={knownH ?? undefined}
-          loading="lazy"
-          onLoad={onLoad}
-          onError={onError}
-          className={cn(!revealed && "blur-xl scale-105")}
-          style={imgStyle}
-          onClick={
-            isSpoiler && !revealed
-              ? (e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setRevealed(true);
-                }
-              : undefined
-          }
-        />
+        media
       ) : (
         <div className="text-xs text-[var(--discord-muted)] p-3">
           Failed to load image
@@ -148,11 +231,7 @@ export function LazyImage({
         <button
           type="button"
           className="absolute inset-0 z-[2] flex items-center justify-center bg-black/40 text-white text-xs font-semibold uppercase tracking-wide"
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            setRevealed(true);
-          }}
+          onClick={revealSpoiler}
         >
           Spoiler
         </button>
