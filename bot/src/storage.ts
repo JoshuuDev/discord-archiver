@@ -2,6 +2,7 @@ import {
   S3Client,
   PutObjectCommand,
   HeadObjectCommand,
+  GetObjectCommand,
 } from "@aws-sdk/client-s3";
 import { config } from "./config.js";
 import path from "path";
@@ -151,4 +152,44 @@ export async function downloadDiscordFile(
   const arrayBuffer = await res.arrayBuffer();
   const buffer = Buffer.from(arrayBuffer);
   return { buffer, contentType, size: buffer.length };
+}
+
+/** Read an object we already stored (the source of a derived image). */
+export async function downloadObject(
+  bucket: string,
+  key: string
+): Promise<{ buffer: Buffer; contentType: string | null; size: number }> {
+  const res = await s3.send(
+    new GetObjectCommand({ Bucket: bucket, Key: key })
+  );
+  const bytes = await res.Body?.transformToByteArray();
+  if (!bytes) throw new Error(`Empty object body for ${bucket}/${key}`);
+  const buffer = Buffer.from(bytes);
+  return {
+    buffer,
+    contentType: res.ContentType ?? null,
+    size: buffer.length,
+  };
+}
+
+/**
+ * Store a derived image (thumbnail, looping video) under a fresh key next to
+ * its source. Objects are immutable once written, so a re-run stores a new key
+ * rather than overwriting; the derivative row is what points at the current one.
+ */
+export async function uploadDerivative(
+  bucket: string,
+  key: string,
+  body: Buffer,
+  contentType: string
+): Promise<string> {
+  await s3.send(
+    new PutObjectCommand({
+      Bucket: bucket,
+      Key: key,
+      Body: body,
+      ContentType: contentType,
+    })
+  );
+  return key;
 }
