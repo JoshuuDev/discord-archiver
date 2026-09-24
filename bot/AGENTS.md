@@ -6,8 +6,10 @@ Snapshots Discord channel history into the immutable archive (Message, Attachmen
 - `npm run build` — tsc → dist/ (also the typecheck).
 - `npm run dev` — tsx watch src/index.ts.
 - `npm run backfill:avatars` — one-shot avatar cache backfill (src/backfillAvatars.ts).
+- `npm run backfill:images` — one-shot derived-copy backfill (src/backfillImages.ts). Reports only; add `--apply` to write. `--kind=attachments|avatars|all` (default all), `--limit=N`, `--no-swap` (derive avatar copies without re-pointing overlay rows), `--report=path`.
 - Host `prisma:generate` scripts resolve the schema realpath to the repo-root package.json — use the cp-dance from root AGENTS.md, or run inside the container.
-- In-container one-shot: `docker compose exec -T bot node dist/backfillAvatars.js` (rebuild the image first so dist/ is fresh).
+- In-container one-shot: `docker compose exec -T bot node dist/backfillAvatars.js` (rebuild the image first so dist/ is fresh). The image backfill must run on the compose network (MinIO is not published to the host): `docker compose run --rm -v "$PWD/out:/out" bot node dist/backfillImages.js --apply --kind=attachments --report=/out/images.json`.
+- `npm run backfill:images` re-reads the `ImageDerivative` table, so it is resumable: a second run only touches what is missing.
 
 ## Conventions
 - Env parsed/validated in src/config.ts (zod). Required: DISCORD_BOT_TOKEN, DATABASE_URL. MinIO/Redis vars have defaults; `dotenv/config` loads .env.
@@ -16,7 +18,11 @@ Snapshots Discord channel history into the immutable archive (Message, Attachmen
 - Attachments: downloaded bytes → MinIO via `uploadAttachment` (src/storage.ts), storageKey stored on the row. The archived bytes are the source of truth, not the Discord CDN URL.
 - Avatars: src/avatars.ts caches per-user (AvatarCache row, one per user). Skips when hash unchanged; failed fetches recorded for retry; always download at size=128.
 - Emoji: deterministic MinIO keys + `objectExists` dedupe (`uploadEmoji`).
+- Derived copies: src/images.ts + src/imageDerivatives.ts write small second copies of big files into `ImageDerivative` (thumb / video / poster). Extraction derives each image right after it uploads; the archive rows are untouched, and originals are never modified or deleted — `originalKey` on the derivative row records where the original lives.
+  - Stills over ~200 KB get a 1040 px WebP. Animated GIFs get an H.264 MP4 loop (no audio, faststart) plus a WebP poster; the reader plays it muted and looping, exactly like the GIF it replaced, and keeps it distinct from a real video attachment.
+  - sharp counts every frame for an animated input, so `readImageFacts` reads metadata with `limitInputPixels: false` and use `meta.pageHeight` for the real height (otherwise a 54-frame GIF looks 54x too tall). x264 needs even sides: the scale filter rounds width down to an even number too, because odd-width GIFs exist and make the encoder refuse to open.
 
 ## Boundaries
 - Never mutate archive tables outside the extract/backfill flows.
+- Overlay tables (CharacterPreset / SpeakerOverride / CharacterSplit / UserOverride) may be written by the avatar backfill to point `avatarKey` at a small copy — that is the editable layer, and `originalKey` on the derivative row keeps the original reachable.
 - Never commit secrets; DISCORD_BOT_TOKEN lives in root .env (gitignored). No tests exist — verify logic with `npm run build` and container runs.
