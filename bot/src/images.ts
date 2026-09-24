@@ -189,15 +189,22 @@ export async function makeAnimatedVideo(
       "-pix_fmt",
       "yuv420p",
       "-vf",
-      `scale='min(${VIDEO_MAX_WIDTH},iw)':-2:flags=lanczos`,
+      // Both sides must be even for yuv420p/H.264: an odd source width (269px
+      // GIFs exist) makes x264 refuse to open the encoder, so the width is
+      // rounded down to an even number as well as the height.
+      `scale='trunc(min(${VIDEO_MAX_WIDTH},iw)/2)*2':-2:flags=lanczos`,
       "-movflags",
       "+faststart",
       "-an",
       output,
     ]);
     const data = await readFile(output);
+    // Mirrors the scale filter above: even on both sides, never upscaled.
     const width = sourceWidth
-      ? Math.min(VIDEO_MAX_WIDTH, sourceWidth)
+      ? Math.max(
+          2,
+          2 * Math.trunc(Math.min(VIDEO_MAX_WIDTH, sourceWidth) / 2)
+        )
       : VIDEO_MAX_WIDTH;
     const height =
       sourceWidth && sourceHeight

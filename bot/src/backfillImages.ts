@@ -20,6 +20,7 @@ import {
   deriveAttachment,
   deriveAvatar,
   hasDerivative,
+  swapAvatarKey,
   type DerivativeKind,
 } from "./imageDerivatives.js";
 
@@ -32,6 +33,8 @@ interface ReportRow {
   derivativeBytes: number;
   kinds: DerivativeKind[];
   keys: string[];
+  /** Avatar rows only: overlay rows re-pointed at the small copy. */
+  swapped?: number;
   error?: string;
 }
 
@@ -40,6 +43,8 @@ interface Options {
   kind: "attachments" | "avatars" | "all";
   limit: number | null;
   report: string;
+  /** Avatars: re-point overlay rows at the small copy (default on). */
+  swap: boolean;
 }
 
 function parseArgs(argv: string[]): Options {
@@ -48,9 +53,11 @@ function parseArgs(argv: string[]): Options {
     kind: "all",
     limit: null,
     report: "/tmp/image-backfill-report.json",
+    swap: true,
   };
   for (const arg of argv) {
     if (arg === "--apply") opts.apply = true;
+    else if (arg === "--no-swap") opts.swap = false;
     else if (arg.startsWith("--kind=")) {
       const value = arg.slice("--kind=".length);
       if (value === "attachments" || value === "avatars" || value === "all") {
@@ -231,10 +238,23 @@ async function main() {
 
   if (opts.kind === "avatars" || opts.kind === "all") {
     const keys = await loadAvatarKeys(opts.limit);
-    console.log(`[backfill:images] avatars: ${keys.length} distinct keys`);
+    // Skip keys that already have a derivative, and keys that ARE a derivative
+    // (a swapped row points at the small copy, which must not be re-derived).
+    const existing = await prisma.imageDerivative.findMany({
+      where: { sourceKind: "avatar" },
+      select: { sourceKey: true, storageKey: true },
+    });
+    const derivedSources = new Set(existing.map((r) => r.sourceKey));
+    const servedKeys = new Set(existing.map((r) => r.storageKey));
+    const pending = keys.filter(
+      (key) => !derivedSources.has(key) && !servedKeys.has(key)
+    );
+    console.log(
+      `[backfill:images] avatars: ${keys.length} distinct keys, ${pending.length} to do`
+    );
     let failed = 0;
-    for (const key of keys) {
-      if (opts.apply && (await hasDerivative("avatar", key))) continue;
+    let swappedRows = 0;
+    for (const key of pending) {
       if (!opts.apply) {
         rows.push({
           sourceKind: "avatar",
@@ -251,22 +271,29 @@ async function main() {
       try {
         const work = await deriveAvatar({ avatarKey: key });
         if (work.results.length === 0) continue;
+        const thumb = work.results.find((r) => r.kind === "thumb");
+        const swapped =
+          opts.swap && thumb ? await swapAvatarKey(key, thumb.storageKey) : 0;
+        swappedRows += swapped;
         rows.push({
           sourceKind: "avatar",
           sourceKey: key,
           label: key,
           action: work.plan.action,
-          originalBytes: 0,
+          originalBytes: work.results[0].originalBytes,
           derivativeBytes: work.results.reduce((a, r) => a + r.bytes, 0),
           kinds: work.results.map((r) => r.kind),
           keys: work.results.map((r) => r.storageKey),
+          swapped,
         });
       } catch (err) {
         failed++;
         console.warn(`[backfill:images] avatar ${key} failed:`, err);
       }
     }
-    console.log(`[backfill:images] avatars done: ${failed} failed`);
+    console.log(
+      `[backfill:images] avatars done: ${failed} failed, ${swappedRows} overlay rows now use the small copy`
+    );
   }
 
   const originals = rows.reduce((a, r) => a + r.originalBytes, 0);

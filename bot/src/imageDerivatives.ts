@@ -30,6 +30,8 @@ export interface DerivativeResult {
   width: number | null;
   height: number | null;
   bytes: number;
+  /** Size of the object this was derived from (for the reports). */
+  originalBytes: number;
 }
 
 export interface DerivativeWork {
@@ -83,6 +85,7 @@ export async function buildDerivatives(input: {
         width: video.width || null,
         height: video.height || null,
         bytes: video.data.length,
+        originalBytes: input.bytes,
       },
     ];
 
@@ -97,6 +100,7 @@ export async function buildDerivatives(input: {
         width: poster.width || null,
         height: poster.height || null,
         bytes: poster.data.length,
+        originalBytes: input.bytes,
       });
     } catch (err) {
       // A poster is a nicety; the video alone still works.
@@ -118,6 +122,7 @@ export async function buildDerivatives(input: {
         width: thumb.width || null,
         height: thumb.height || null,
         bytes: thumb.data.length,
+        originalBytes: input.bytes,
       },
     ],
   };
@@ -163,6 +168,31 @@ export async function saveDerivatives(input: {
       },
     });
   }
+}
+
+/**
+ * Point every overlay row that stored `originalKey` at the small copy.
+ *
+ * Overlay tables are the editable layer, so this is a normal write — and the
+ * original stays exactly where it was, recorded as `originalKey` on the
+ * derivative row, so a future "use the original" feature can still find it.
+ * Returns how many rows now serve the small copy.
+ */
+export async function swapAvatarKey(
+  originalKey: string,
+  servedKey: string
+): Promise<number> {
+  const where = { avatarKey: originalKey };
+  const data = { avatarKey: servedKey };
+  const [presets, speakers, splits, overrides] = await Promise.all([
+    prisma.characterPreset.updateMany({ where, data }),
+    prisma.speakerOverride.updateMany({ where, data }),
+    prisma.characterSplit.updateMany({ where, data }),
+    prisma.userOverride.updateMany({ where, data }),
+  ]);
+  return (
+    presets.count + speakers.count + splits.count + overrides.count
+  );
 }
 
 /** Does a complete derivative set already exist for this source? */
