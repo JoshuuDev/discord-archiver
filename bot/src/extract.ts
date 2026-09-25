@@ -12,6 +12,10 @@ import { prisma } from "./db.js";
 import { config } from "./config.js";
 import { cacheAvatarForUser } from "./avatars.js";
 import {
+  cacheRemoteImages,
+  collectRemoteImageUrls,
+} from "./remoteImages.js";
+import {
   downloadDiscordFile,
   uploadAttachment,
   uploadEmoji,
@@ -1260,6 +1264,30 @@ async function flushBuffers(
 
   if (attachmentKeepMap.size > 0) {
     await resyncAttachmentsForMessages(attachmentKeepMap);
+  }
+
+  // Images the message only links to (a pasted URL, or an embed card's image)
+  // are copied while the host still serves them — Discord, Tenor and Klipy all
+  // delete these later, and without a copy the reader has nothing to show.
+  const linkedImageUrls = new Set<string>();
+  for (const c of creates) {
+    for (const url of collectRemoteImageUrls(
+      c.raw,
+      typeof c.content === "string" ? c.content : null
+    )) {
+      linkedImageUrls.add(url);
+    }
+  }
+  for (const u of updates) {
+    for (const url of collectRemoteImageUrls(u.data.raw, u.data.content)) {
+      linkedImageUrls.add(url);
+    }
+  }
+  if (linkedImageUrls.size > 0) {
+    const linked = await cacheRemoteImages([...linkedImageUrls], "extract");
+    console.log(
+      `[extract] Linked images: ${linked.cached.length} copied, ${linked.skipped.length} skipped (already held), ${linked.skippedArchived.length} skipped (already in the archive), ${linked.failed.length} failed${linked.deferred > 0 ? `, ${linked.deferred} deferred (per-run cap)` : ""}`
+    );
   }
 
   // Messages must exist first (create/update above) before reaction FK writes
