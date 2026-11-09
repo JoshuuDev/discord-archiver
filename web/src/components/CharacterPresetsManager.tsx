@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CharacterProfilePreview } from "@/components/CharacterProfilePreview";
+import { AvatarInspect, type AvatarInspectInfo } from "@/components/AvatarInspect";
 import { PRESETS_PAGE_SIZE, paginatePresets } from "@/lib/presetPaging";
 import { cn } from "@/lib/utils";
 
@@ -94,6 +95,12 @@ export function CharacterPresetsManager({
     "alpha"
   );
   const [page, setPage] = useState(1);
+  /**
+   * Which preset's picture is being inspected. The row already carries the
+   * name, usage count and note, so a profile card here would only repeat it —
+   * clicking the avatar goes straight to the picture.
+   */
+  const [inspect, setInspect] = useState<AvatarInspectInfo | null>(null);
 
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -504,12 +511,28 @@ export function CharacterPresetsManager({
             {paged.items.map((p) => (
               <li key={p.id} className="flex items-center gap-3 px-4 py-3">
                 {p.avatarUrl ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img
-                    src={p.avatarUrl}
-                    alt=""
-                    className="w-10 h-10 rounded-full object-cover"
-                  />
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      const img = e.currentTarget.querySelector("img");
+                      setInspect({
+                        src: p.avatarUrl as string,
+                        name: p.name,
+                        subtitle: isUser ? "Your preset" : "Shared preset",
+                        width: img?.naturalWidth || null,
+                        height: img?.naturalHeight || null,
+                      });
+                    }}
+                    aria-label={`View ${p.name}'s picture`}
+                    className="chrome-focus h-10 w-10 shrink-0 cursor-zoom-in overflow-hidden rounded-full"
+                  >
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img
+                      src={p.avatarUrl}
+                      alt=""
+                      className="block h-10 w-10 rounded-full object-cover"
+                    />
+                  </button>
                 ) : (
                   <div
                     className={cn(
@@ -636,6 +659,8 @@ export function CharacterPresetsManager({
           </div>
         </div>
       )}
+
+      <AvatarInspect avatar={inspect} onClose={() => setInspect(null)} />
     </div>
   );
 }
