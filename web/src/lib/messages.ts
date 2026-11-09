@@ -83,6 +83,16 @@ export interface MessageDto {
   effectiveAuthorKey: string;
   /** True when speaker override or character split applies. */
   isEdited: boolean;
+  /**
+   * True when a character is speaking: a character split covers the message,
+   * or a speaker override renames the author. An avatar-only override is the
+   * same person with a different picture, so it does not count.
+   */
+  authorIsCharacter: boolean;
+  /** The person behind the character's name, when a character is speaking. */
+  characterPlayedBy: string | null;
+  /** Note on the preset the character was applied from, when there is one. */
+  characterNote: string | null;
   splitId?: string | null;
   overlayVersion?: number;
   /** Source Discord channel (for cross-channel labels in combined sections). */
@@ -505,6 +515,21 @@ async function loadAvatarCacheMap(
   return map;
 }
 
+/** presetId → note, for the characters in play on one page. */
+async function loadPresetNoteMap(presetIds: string[]): Promise<Map<string, string>> {
+  const map = new Map<string, string>();
+  const ids = [...new Set(presetIds.filter(Boolean))];
+  if (ids.length === 0) return map;
+  const rows = await prisma.characterPreset.findMany({
+    where: { id: { in: ids }, deletedAt: null },
+    select: { id: true, note: true },
+  });
+  for (const r of rows) {
+    if (r.note) map.set(r.id, r.note);
+  }
+  return map;
+}
+
 export async function resolveEmojiUrls(contents: string[]): Promise<Record<string, string>> {
   const ids = new Set<string>();
   for (const c of contents) {
@@ -567,6 +592,8 @@ export async function loadReplyPreviews(
 export type AuthorOverride = {
   nickname: string | null;
   avatarKey: string | null;
+  /** Preset the override came from, when it was applied from one. */
+  presetId?: string | null;
   version?: number;
 };
 
@@ -637,6 +664,7 @@ export async function loadOverrideLookup(
         const value: AuthorOverride = {
           nickname: s.nickname,
           avatarKey: s.avatarKey,
+          presetId: s.characterPresetId,
           version: s.version,
         };
         row.set(userId, value);
@@ -858,6 +886,16 @@ async function buildMessageDtos(
     ...replyAuthorIds,
   ]);
 
+  // Notes for the presets the characters on this page were applied from. The
+  // override and split views already carry the link, so this is one query for
+  // the whole page rather than one per message.
+  const presetNoteMap = await loadPresetNoteMap([
+    ...sections.flatMap((id) =>
+      (splitsBySection.get(id) ?? []).map((s) => s.characterPresetId ?? "")
+    ),
+    ...[...overrides.flat.values()].map((o) => o.presetId ?? ""),
+  ]);
+
   const mentionNames = buildMentionNameMaps({
     userIds: userIdSet,
     channelIds: channelIdSet,
@@ -1031,6 +1069,11 @@ async function buildMessageDtos(
       splitId = split.id;
     }
 
+    // A character is speaking when a split covers the message or an override
+    // renames the author. An avatar-only override keeps the person's own name.
+    const presetId = split?.characterPresetId ?? ov?.presetId ?? null;
+    const authorIsCharacter = Boolean(split || ov?.nickname);
+
     const parsedIx = interactionByMessage.get(m.id);
     let interaction: { userName: string; command: string } | null = null;
     if (parsedIx) {
@@ -1103,6 +1146,11 @@ async function buildMessageDtos(
       mentionNames,
       effectiveAuthorKey,
       isEdited,
+      authorIsCharacter,
+      characterPlayedBy: authorIsCharacter
+        ? m.authorDisplayName || m.authorUsername
+        : null,
+      characterNote: presetId ? presetNoteMap.get(presetId) ?? null : null,
       splitId,
       overlayVersion: versionBySection.get(m.sectionId ?? "") ?? 0,
       channelId: m.channelId,
