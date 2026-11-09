@@ -1585,8 +1585,16 @@ export function MessageList({
 
               {showHeader && (
                 <div className="flex items-baseline gap-2 mb-0.5 min-w-0">
-                  <span
-                    className="font-medium text-heading truncate min-w-0 cursor-default"
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      // The row itself is clickable in editor mode (assign to a
+                      // character range) — the name must not do both.
+                      e.stopPropagation();
+                      openAvatarCard(msg, e.currentTarget);
+                    }}
+                    aria-label={`Open ${msg.authorName}'s profile card`}
+                    className="chrome-focus min-w-0 truncate rounded font-medium text-heading hover:underline"
                     onContextMenu={
                       developerOptions
                         ? (e) => {
@@ -1603,7 +1611,7 @@ export function MessageList({
                         Bot
                       </span>
                     )}
-                  </span>
+                  </button>
                   {msg.isHidden && isAdmin && (
                     <span className="text-[10px] uppercase tracking-wide text-amber-400 flex-shrink-0">
                       Hidden
