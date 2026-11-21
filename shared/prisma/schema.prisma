@@ -170,6 +170,30 @@ model EmojiCache {
   updatedAt   DateTime @updatedAt
 }
 
+/// Copy of an image a message only *links* to (a pasted URL, or the image inside
+/// an embed card). Attachments are NOT here — those are downloaded at extraction
+/// and recorded as Attachment rows. Linked URLs point at the original host, which
+/// deletes the file; when that happens the reader has nothing to show unless the
+/// bytes were copied here. One row per canonical URL, so the same image linked
+/// twice (with different expiry tokens) is a single copy.
+model RemoteImage {
+  id          String   @id @default(cuid())
+  /// Canonical URL — expiry/signature and resizing params stripped (the lookup key)
+  url         String   @unique
+  /// MinIO key in the attachments bucket (null when the fetch failed)
+  storageKey  String?
+  contentType String?
+  bytes       Int?
+  /// 'extract' (copied while snapshotting) | 'backfill' (one-shot recovery run)
+  origin      String   @default("extract")
+  /// Set when a fetch failed (404 / timeout) so it is not retried on every extraction
+  fetchError  String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([storageKey])
+}
+
 /// Cached Discord avatar image (one row per user — the user's current avatar as of last fetch).
 /// Served from MinIO so archives survive Discord CDN avatar churn (old hashes 404).
 model AvatarCache {

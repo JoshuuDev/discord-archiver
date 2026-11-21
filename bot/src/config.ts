@@ -44,6 +44,11 @@ const envSchema = z.object({
         .filter(Boolean)
     ),
   ATTACHMENT_WARN_SIZE: z.coerce.number().default(50 * 1024 * 1024),
+  // Linked-image copies (pasted image URLs, embed card images). A dead URL must
+  // never slow an extraction down, so each run is capped; anything skipped is
+  // still listed in the report and picked up by the next run.
+  REMOTE_IMAGE_MAX_BYTES: z.coerce.number().default(25 * 1024 * 1024),
+  REMOTE_IMAGE_MAX_PER_RUN: z.coerce.number().default(500),
 });
 
 export const config = envSchema.parse(process.env);

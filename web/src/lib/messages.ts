@@ -5,6 +5,10 @@ import { getMinioUrl } from "@/lib/utils";
 import { collectEmojiIds } from "@/lib/discordMarkdown";
 import { loadAttachmentDerivatives } from "@/lib/imageDerivatives";
 import {
+  loadRemoteImageMap,
+  rewriteEmbedImageUrls,
+} from "@/lib/remoteImages";
+import {
   buildSpeakerMap,
   findSplitForMessage,
   loadOverlayForSection,
@@ -253,12 +257,18 @@ const CLIENT_RAW_KEYS = [
   "interactionMetadata",
 ] as const;
 
-export function projectRawForClient(raw: unknown): Record<string, unknown> {
+export function projectRawForClient(
+  raw: unknown,
+  remoteImages?: Map<string, string>
+): Record<string, unknown> {
   if (!raw || typeof raw !== "object" || Array.isArray(raw)) return {};
   const source = raw as Record<string, unknown>;
   const out: Record<string, unknown> = {};
   for (const key of CLIENT_RAW_KEYS) {
     if (source[key] !== undefined) out[key] = source[key];
+  }
+  if (remoteImages && remoteImages.size > 0 && out.embeds !== undefined) {
+    out.embeds = rewriteEmbedImageUrls(out.embeds, remoteImages);
   }
   return out;
 }
@@ -957,6 +967,11 @@ async function buildMessageDtos(
     messages.flatMap((m) => m.attachments.map((a) => a.id))
   );
 
+  // Linked images (a pasted URL, or an embed card's picture) are served from the
+  // archive's own copy when one was kept; a dead URL without a copy keeps its
+  // original value and renders as it does today.
+  const remoteImageMap = await loadRemoteImageMap(messages.map((m) => m.raw));
+
   const historyNameByKey = new Map<string, string | null>();
   await Promise.all(
     historyPairs.map(async (p) => {
@@ -1083,7 +1098,7 @@ async function buildMessageDtos(
       replyToId: m.replyToId,
       replyTo: m.replyToId ? replyFor(m.sectionId ?? null, m.replyToId) : null,
       attachments,
-      raw: projectRawForClient(m.raw),
+      raw: projectRawForClient(m.raw, remoteImageMap),
       emojiUrls,
       mentionNames,
       effectiveAuthorKey,

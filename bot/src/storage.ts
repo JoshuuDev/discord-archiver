@@ -141,6 +141,49 @@ export async function uploadAvatarCache(
   return key;
 }
 
+/**
+ * Store a copy of an image a message only links to, under a deterministic key
+ * derived from its canonical URL (`remote/{sha256}{ext}`). One object per URL:
+ * re-running a backfill re-uses the bytes already stored.
+ */
+export async function uploadRemoteImage(
+  buffer: Buffer,
+  url: string,
+  contentType: string | null
+): Promise<string> {
+  const fromType = contentType?.includes("png")
+    ? ".png"
+    : contentType?.includes("gif")
+      ? ".gif"
+      : contentType?.includes("webp")
+        ? ".webp"
+        : contentType?.includes("jpeg") || contentType?.includes("jpg")
+          ? ".jpg"
+          : contentType?.includes("mp4")
+            ? ".mp4"
+            : contentType?.includes("webm")
+              ? ".webm"
+              : "";
+  const fromUrl = (path.extname(new URL(url).pathname) || "").toLowerCase();
+  const ext = fromType || (fromUrl.length <= 5 ? fromUrl : "");
+  const digest = createHash("sha256").update(url).digest("hex").slice(0, 32);
+  const key = `remote/${digest}${ext}`;
+
+  const exists = await objectExists(config.MINIO_BUCKET_ATTACHMENTS, key);
+  if (!exists) {
+    await s3.send(
+      new PutObjectCommand({
+        Bucket: config.MINIO_BUCKET_ATTACHMENTS,
+        Key: key,
+        Body: buffer,
+        ContentType: contentType || "application/octet-stream",
+      })
+    );
+  }
+
+  return key;
+}
+
 export async function downloadDiscordFile(
   url: string
 ): Promise<{ buffer: Buffer; contentType: string | null; size: number }> {

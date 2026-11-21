@@ -14,7 +14,7 @@ deletion requests. Everything below keys on the **Discord user ID (snowflake)**.
 | Store | Where | Contents |
 |---|---|---|
 | PostgreSQL | `postgres_data` volume, db `discord_archive` | All tables below |
-| MinIO | `minio_data` volume, buckets `avatars` + `attachments` | Cached avatars `users/{userId}/{uuid}{ext}`, message attachments `messages/{messageId}/{uuid}{ext}`, uploaded preset/override avatars (keys in `avatarKey`/`storageKey` columns) |
+| MinIO | `minio_data` volume, buckets `avatars` + `attachments` | Cached avatars `users/{userId}/{uuid}{ext}`, message attachments `messages/{messageId}/{uuid}{ext}`, uploaded preset/override avatars (keys in `avatarKey`/`storageKey` columns), copies of images a message only linked to `remote/{sha256}{ext}` |
 | Caddy logs | `./caddy-logs/` | IPs/timestamps of web requests (transient log data) |
 | Contact form | — | Emails via Resend (3rd-party provider); **nothing stored** in our systems |
 
@@ -51,6 +51,7 @@ deletion requests. Everything below keys on the **Discord user ID (snowflake)**.
 - **`MessageReaction`** — `userId`, `username` per reaction.
 - **`Attachment`** — message-scoped (MinIO bytes under the message id).
 - **`AvatarCache`** — `userId` → cached avatar MinIO key (one row per user).
+- **`RemoteImage`** — canonical URL → cached copy of an image a message only linked to (pasted link or embed card, the Discord proxy form included). A row with no `storageKey` records a URL that no longer answers anywhere.
 - Extraction/reader tables with no personal data: `Guild`, `Channel`,
   `Section`, `Chapter`, `EmojiCache`, `ExtractionJob`, `SectionOverlayMeta`,
   `GlobalOverlayMeta`.
