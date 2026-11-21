@@ -45,10 +45,12 @@ const envSchema = z.object({
     ),
   ATTACHMENT_WARN_SIZE: z.coerce.number().default(50 * 1024 * 1024),
   // Linked-image copies (pasted image URLs, embed card images). A dead URL must
-  // never slow an extraction down, so each run is capped; anything skipped is
-  // still listed in the report and picked up by the next run.
+  // never slow an extraction down, so each run is capped and each fetch is
+  // time-limited; anything skipped is still listed in the report and picked up
+  // by the next run.
   REMOTE_IMAGE_MAX_BYTES: z.coerce.number().default(25 * 1024 * 1024),
   REMOTE_IMAGE_MAX_PER_RUN: z.coerce.number().default(500),
+  REMOTE_IMAGE_TIMEOUT_MS: z.coerce.number().default(15000),
 });
 
 export const config = envSchema.parse(process.env);

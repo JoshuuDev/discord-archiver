@@ -55,6 +55,8 @@ export interface SpeakerOverrideView {
   nickname: string | null;
   avatarKey: string | null;
   avatarUrl: string | null;
+  /** Preset this override was applied from, when it came from one. */
+  characterPresetId: string | null;
   version: number;
 }
 
@@ -67,6 +69,8 @@ export interface CharacterSplitView {
   nickname: string;
   avatarKey: string | null;
   avatarUrl: string | null;
+  /** Preset this split was applied from, when it came from one. */
+  characterPresetId: string | null;
   version: number;
 }
 
@@ -204,6 +208,7 @@ function buildOverlay(input: {
       nickname: s.nickname,
       avatarKey: s.avatarKey,
       avatarUrl: getMinioUrl(s.avatarKey, "avatars"),
+      characterPresetId: s.characterPresetId,
       version: s.version,
     })),
     characterSplits: input.splits.map((s) => ({
@@ -215,6 +220,7 @@ function buildOverlay(input: {
       nickname: s.nickname,
       avatarKey: s.avatarKey,
       avatarUrl: getMinioUrl(s.avatarKey, "avatars"),
+      characterPresetId: s.characterPresetId,
       version: s.version,
     })),
   };
@@ -227,6 +233,7 @@ type SpeakerOverrideRow = {
   chapterId: string | null;
   nickname: string | null;
   avatarKey: string | null;
+  characterPresetId: string | null;
   version: number;
 };
 
@@ -238,6 +245,7 @@ type CharacterSplitRow = {
   endMessageId: string;
   nickname: string;
   avatarKey: string | null;
+  characterPresetId: string | null;
   version: number;
 };
 

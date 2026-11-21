@@ -62,6 +62,7 @@ function override(
     nickname,
     avatarKey: null,
     avatarUrl: null,
+    characterPresetId: null,
     version: 1,
   };
 }

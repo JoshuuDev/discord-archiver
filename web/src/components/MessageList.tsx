@@ -54,6 +54,9 @@ import {
 } from "./MessageContentView";
 import { stripMdLite } from "@/lib/messageText";
 import { ImageInspect, type InspectImageInfo } from "./ImageInspect";
+import { AvatarInspect, type AvatarInspectInfo } from "./AvatarInspect";
+import { AvatarProfileCard, type AvatarCardSize } from "./AvatarProfileCard";
+import { buildAvatarCard } from "@/lib/avatarCard";
 import { getGifMediaFromEmbed, isGifProviderEmbed, stripGifProviderUrls } from "@/lib/gifEmbeds";
 import { isVideoAttachment } from "@/lib/videoEmbed";
 import {
@@ -330,6 +333,13 @@ export function MessageList({
 
   const [settings, setSettings] = useState<UserSettings>(readLocalSettings);
   const [inspectImage, setInspectImage] = useState<InspectImageInfo | null>(null);
+  const [avatarCard, setAvatarCard] = useState<{
+    msg: MessageDto;
+    anchor: HTMLElement;
+  } | null>(null);
+  const [avatarInspect, setAvatarInspect] = useState<AvatarInspectInfo | null>(
+    null
+  );
   const [editContentMsg, setEditContentMsg] = useState<MessageDto | null>(null);
   const [editContentDraft, setEditContentDraft] = useState("");
 
@@ -767,6 +777,51 @@ export function MessageList({
   }
 
   const developerOptions = Boolean(settings.developerOptions);
+
+  /**
+   * Clicking an avatar opens its profile card; clicking the same one again
+   * closes it. The card's copy (and the developer-only tag) comes from the pure
+   * model, so the gate lives in one tested place.
+   */
+  const openAvatarCard = useCallback(
+    (msg: MessageDto, anchor: HTMLElement) => {
+      setAvatarInspect(null);
+      setAvatarCard((current) =>
+        current?.msg.id === msg.id && current.anchor === anchor
+          ? null
+          : { msg, anchor }
+      );
+    },
+    []
+  );
+
+  const avatarCardModel = useMemo(
+    () =>
+      avatarCard
+        ? buildAvatarCard({
+            name: avatarCard.msg.authorName,
+            isCharacter: avatarCard.msg.authorIsCharacter,
+            playedBy: avatarCard.msg.characterPlayedBy,
+            note: avatarCard.msg.characterNote,
+            developerOptions,
+          })
+        : null,
+    [avatarCard, developerOptions]
+  );
+
+  const inspectAvatarPicture = useCallback(
+    (size: AvatarCardSize) => {
+      if (!avatarCard || !avatarCardModel) return;
+      setAvatarInspect({
+        src: avatarCard.msg.authorAvatar,
+        name: avatarCardModel.title,
+        subtitle: avatarCardModel.subtitle,
+        width: size.width,
+        height: size.height,
+      });
+    },
+    [avatarCard, avatarCardModel]
+  );
 
   const loadMore = useCallback(async () => {
     const cursor = nextCursor;
@@ -1460,34 +1515,46 @@ export function MessageList({
             }
           >
             {showHeader ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={msg.authorAvatar}
-                alt=""
-                className="w-8 h-8 sm:w-10 sm:h-10 rounded-full flex-shrink-0 mt-0.5 object-cover cursor-default"
-                onError={(e) => {
-                  // Safety net: any URL that 404s (e.g. dead Discord CDN hash)
-                  // falls back to Discord's always-available default avatar.
-                  const img = e.currentTarget;
-                  if (
-                    img.src.includes("cdn.discordapp.com/embed/avatars/")
-                  ) {
-                    return;
-                  }
-                  img.src = `https://cdn.discordapp.com/embed/avatars/${Number(
-                    BigInt(msg.authorId) % BigInt(5)
-                  )}.png`;
+              <button
+                type="button"
+                onClick={(e) => {
+                  // The row itself is clickable in editor mode (assign to a
+                  // character range) — the avatar must not do both.
+                  e.stopPropagation();
+                  openAvatarCard(msg, e.currentTarget);
                 }}
-                onContextMenu={
-                  developerOptions
-                    ? (e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        openMenu(e, msg, "profile");
-                      }
-                    : undefined
-                }
-              />
+                aria-label={`View ${msg.authorName}'s profile picture`}
+                className="chrome-focus mt-0.5 w-8 shrink-0 cursor-pointer self-start rounded-full sm:w-10"
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img
+                  src={msg.authorAvatar}
+                  alt=""
+                  className="block h-8 w-8 rounded-full object-cover sm:h-10 sm:w-10"
+                  onError={(e) => {
+                    // Safety net: any URL that 404s (e.g. dead Discord CDN hash)
+                    // falls back to Discord's always-available default avatar.
+                    const img = e.currentTarget;
+                    if (
+                      img.src.includes("cdn.discordapp.com/embed/avatars/")
+                    ) {
+                      return;
+                    }
+                    img.src = `https://cdn.discordapp.com/embed/avatars/${Number(
+                      BigInt(msg.authorId) % BigInt(5)
+                    )}.png`;
+                  }}
+                  onContextMenu={
+                    developerOptions
+                      ? (e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          openMenu(e, msg, "profile");
+                        }
+                      : undefined
+                  }
+                />
+              </button>
             ) : (
               <div className="w-8 sm:w-10 flex-shrink-0 flex justify-center pt-0.5">
                 <span className="text-[10px] text-[var(--discord-muted)] opacity-0 group-hover:opacity-100 leading-5 whitespace-nowrap">
@@ -1518,8 +1585,16 @@ export function MessageList({
 
               {showHeader && (
                 <div className="flex items-baseline gap-2 mb-0.5 min-w-0">
-                  <span
-                    className="font-medium text-heading truncate min-w-0 cursor-default"
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      // The row itself is clickable in editor mode (assign to a
+                      // character range) — the name must not do both.
+                      e.stopPropagation();
+                      openAvatarCard(msg, e.currentTarget);
+                    }}
+                    aria-label={`Open ${msg.authorName}'s profile card`}
+                    className="chrome-focus min-w-0 truncate rounded font-medium text-heading hover:underline"
                     onContextMenu={
                       developerOptions
                         ? (e) => {
@@ -1536,7 +1611,7 @@ export function MessageList({
                         Bot
                       </span>
                     )}
-                  </span>
+                  </button>
                   {msg.isHidden && isAdmin && (
                     <span className="text-[10px] uppercase tracking-wide text-amber-400 flex-shrink-0">
                       Hidden
@@ -1710,6 +1785,24 @@ export function MessageList({
       )}
 
     <ImageInspect image={inspectImage} onClose={() => setInspectImage(null)} />
+
+    {avatarCard && avatarCardModel && !avatarInspect && (
+      <AvatarProfileCard
+        anchor={avatarCard.anchor}
+        src={avatarCard.msg.authorAvatar}
+        name={avatarCardModel.title}
+        subtitle={avatarCardModel.subtitle}
+        tag={avatarCardModel.tag}
+        note={avatarCardModel.note}
+        onInspect={inspectAvatarPicture}
+        onClose={() => setAvatarCard(null)}
+      />
+    )}
+
+    <AvatarInspect
+      avatar={avatarInspect}
+      onClose={() => setAvatarInspect(null)}
+    />
 
     {editContentMsg && isAdmin && (
       <div
