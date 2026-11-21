@@ -1,6 +1,6 @@
 import { prisma } from "./db.js";
 import { config } from "./config.js";
-import { downloadDiscordFile, uploadRemoteImage } from "./storage.js";
+import { downloadRemoteImage, uploadRemoteImage } from "./storage.js";
 
 /**
  * Params that describe how a host renders or authorises a URL, not which file it
@@ -187,12 +187,12 @@ export async function cacheRemoteImages(
     }
 
     try {
-      const { buffer, contentType } = await downloadDiscordFile(url);
-      if (buffer.length > config.REMOTE_IMAGE_MAX_BYTES) {
-        throw new Error(
-          `too large (${(buffer.length / 1024 / 1024).toFixed(1)} MB)`
-        );
-      }
+      // The download enforces the byte ceiling while it streams, refuses a host
+      // that is not public, and caps its own redirects.
+      const { buffer, contentType } = await downloadRemoteImage(url, {
+        maxBytes: config.REMOTE_IMAGE_MAX_BYTES,
+        timeoutMs: config.REMOTE_IMAGE_TIMEOUT_MS,
+      });
       const key = await uploadRemoteImage(buffer, url, contentType);
       await prisma.remoteImage.upsert({
         where: { url },
