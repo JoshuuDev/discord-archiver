@@ -291,7 +291,7 @@ async function testAttachmentDtos() {
         channel: { select: { id: true, name: true, guildId: true } },
       },
     });
-    const dto = (await mapMessagesToDto(rows, rows[0]?.sectionId ?? ""))
+    const dto = (await mapMessagesToDto(rows, rows[0]?.sectionId ?? "", null))
       .flatMap((m) => m.attachments)
       .find((a) => a.id === attachment.id);
     if (!dto) {
@@ -336,7 +336,7 @@ async function testAttachmentDtos() {
       channel: { select: { id: true, name: true, guildId: true } },
     },
   });
-  const dto = (await mapMessagesToDto(rows, rows[0]?.sectionId ?? ""))
+  const dto = (await mapMessagesToDto(rows, rows[0]?.sectionId ?? "", null))
     .flatMap((m) => m.attachments)
     .find((a) => a.id === gifAttachment.id);
   assert(

@@ -73,7 +73,7 @@ export async function GET(
     });
     const hasMoreBefore = rows.length > limit;
     const page: MessageRow[] = (hasMoreBefore ? rows.slice(0, limit) : rows).reverse();
-    const messages = await mapMessagesToDto(page, sectionId);
+    const messages = await mapMessagesToDto(page, sectionId, role);
 
     return NextResponse.json(
       {
@@ -133,7 +133,7 @@ export async function GET(
   const hasMore = rows.length > limit;
   const page = hasMore ? rows.slice(0, limit) : rows;
   const combined: MessageRow[] = [...prePage, ...page];
-  const messages = await mapMessagesToDto(combined, sectionId);
+  const messages = await mapMessagesToDto(combined, sectionId, role);
   const nextCursor = hasMore ? page[page.length - 1]?.id ?? null : null;
 
   return NextResponse.json(

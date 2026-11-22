@@ -377,6 +377,14 @@ export function MessageReplyBar({
   preview: string;
   onJump: () => void;
 }) {
+  if (replyTo.hidden) {
+    return (
+      <div className="discord-reply-bar cursor-default">
+        <span className="text-[var(--discord-muted)] opacity-70">↳</span>
+        <span className="discord-reply-snippet italic">Message hidden</span>
+      </div>
+    );
+  }
   return (
     <button type="button" className="discord-reply-bar" onClick={onJump}>
       <span className="text-[var(--discord-muted)] opacity-70">↳</span>

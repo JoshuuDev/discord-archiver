@@ -530,7 +530,7 @@ export async function GET(req: NextRequest) {
           .map((r) => byId.get(r.id))
           .filter((r): r is NonNullable<typeof r> => Boolean(r));
         const counts = new Map(rows.map((r) => [r.id, r.reactionCount]));
-        const dtos = await mapMessagesToDtoMultiSection(ordered);
+        const dtos = await mapMessagesToDtoMultiSection(ordered, role);
         const rowById = new Map(ordered.map((r) => [r.id, r]));
         return dtos.flatMap((message) => {
           const row = rowById.get(message.id);

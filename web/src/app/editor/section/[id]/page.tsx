@@ -57,7 +57,7 @@ export default async function EditorSectionPage({ params }: Props) {
 
   const hasMore = rows.length > MESSAGE_PAGE_SIZE;
   const page = hasMore ? rows.slice(0, MESSAGE_PAGE_SIZE) : rows;
-  const messages = await mapMessagesToDto(page, id);
+  const messages = await mapMessagesToDto(page, id, role);
   const nextCursor = hasMore ? page[page.length - 1]?.id ?? null : null;
   const versions = await getOverlayVersions(id);
 
