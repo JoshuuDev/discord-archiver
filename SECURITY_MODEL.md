@@ -13,11 +13,11 @@ Discord Archiver archives Discord server history and serves it at `archive.examp
 | **Editor** | `web/src/app/editor/`, `web/src/app/api/editor/`, `web/src/app/api/user/`, `web/src/app/api/settings/` | Trusted users write overlay tables (speaker overrides, splits, presets, avatars); users manage private presets/settings. |
 | **Admin** | `web/src/app/admin/`, `web/src/app/api/admin/` (excluding local-login) | Roles/permissions, TOC/sections/chapters, combine, analytics. |
 | **Bot** | `bot/src/` (extract, storage, remoteImages, avatars, images) | Holds the Discord bot token; fetches attacker-influenced URLs from message text (guarded in `downloadRemoteImage`). |
-| **Infra** | `docker-compose.yml`, `Caddyfile`, `*/Dockerfile`, `shared/prisma/`, `.github/` | Caddy is the only public listener (80/443); Postgres/Redis/MinIO console bound to 127.0.0.1; MinIO buckets `attachments`/`avatars` are anonymous-download via `/files/*`. |
+| **Infra** | `docker-compose.yml`, `Caddyfile`, `*/Dockerfile`, `shared/prisma/`, `.github/` | Caddy is the only public listener (80/443); Postgres/Redis/MinIO console bound to 127.0.0.1; MinIO buckets `attachments`/`avatars` allow anonymous `s3:GetObject` only (`minio/policies/`, no listing), served via `/files/*`. |
 
 ## Trust boundaries and entry points
 - **Internet → Caddy → web** (`/archive*`): anyone. Public: reader pages, `GET /api/sections/[id]/messages`, `GET /api/search`, `POST /api/events` (analytics beacon), `POST /api/contact`. Signed-in (any Discord account): `/api/settings`, `/api/user/*`. TRUSTED+: `/api/editor/*`. Admin/capability-gated: `/api/admin/*`.
-- **Internet → Caddy → MinIO** (`/files/*`): anonymous object reads; keys are UUID / sha256 / Discord id based.
+- **Internet → Caddy → MinIO** (`/files/*`): anonymous GET/HEAD of a single object key; Caddy rejects bucket roots, dot segments and query strings. Keys are UUID / sha256 / Discord id based and cannot be listed.
 - **Discord → bot**: slash commands (`/extract` gated by server admin or `ADMIN_USER_IDS`/`ADMIN_ROLE_IDS`), message content and embed URLs from any server member (stored and later rendered; remote images fetched server-side).
 - **Caddy → X-Forwarded-For**: local-admin login trusts the rightmost XFF entry; rate limiters use the leftmost entry.
 

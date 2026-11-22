@@ -16,12 +16,27 @@
 
 	# MinIO path-style URLs: /files/{bucket}/{key} → /{bucket}/{key}
 	handle_path /files/* {
-		# Object keys are content addressed (uuid or avatar hash) and are never
-		# rewritten, so a browser may keep them forever. Without this MinIO's
-		# Last-Modified/ETag alone leave browsers revalidating on almost every
-		# page load.
-		header Cache-Control "public, max-age=31536000, immutable"
-		reverse_proxy minio:9000
+		# Object reads only: GET/HEAD on a key inside a public bucket, no query
+		# string. Bucket roots, dot segments and S3 sub-resources (?list-type,
+		# ?acl, ?uploads, ...) never reach MinIO, so keys cannot be listed.
+		@object {
+			method GET HEAD
+			path_regexp ^/(attachments|avatars)/[^/]
+			not path */
+			not path_regexp (^|/)\.\.?(/|$)
+			expression `{query} == ""`
+		}
+		handle @object {
+			# Object keys are content addressed (uuid or avatar hash) and are never
+			# rewritten, so a browser may keep them forever. Without this MinIO's
+			# Last-Modified/ETag alone leave browsers revalidating on almost every
+			# page load.
+			header Cache-Control "public, max-age=31536000, immutable"
+			reverse_proxy minio:9000
+		}
+		handle {
+			respond 404
+		}
 	}
 
 	# JSON access log for fail2ban (mounted to ./caddy-logs on the host)

@@ -263,7 +263,7 @@ Open http://127.0.0.1:3000/archive. Notes:
 
 ## Security Notes
 
-- Reader is public by design; `/files/*` objects use public-read MinIO buckets (same as before, now proxied).
+- Reader is public by design; `/files/*` serves single objects anonymously (GET/HEAD, `s3:GetObject` only via `minio/policies/`). Bucket listing is denied, so object keys cannot be enumerated.
 - Only Caddy should be internet-facing for HTTP(S). Keep Postgres, Redis, MinIO API, and Next.js off public ports.
 - Web `/archive/admin` requires Administrator (env `ADMIN_USER_IDS` forces Administrator on sign-in).
 - Editor Mode requires Trusted or higher. Overlay edits never mutate archive message rows.
