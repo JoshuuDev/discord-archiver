@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
-import { requireAdmin } from "@/lib/auth";
+import { requireCapability } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import {
   buildGapWindows,
@@ -39,7 +39,7 @@ function jsonInput(value: unknown): Prisma.InputJsonValue {
  * can be inspected and undone from /admin/combine.
  */
 export async function POST(req: NextRequest) {
-  const session = await requireAdmin();
+  const session = await requireCapability("combine");
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -517,7 +517,7 @@ export async function POST(req: NextRequest) {
 
 /** Combine audit log: recent runs, with the state undo needs. */
 export async function GET() {
-  const session = await requireAdmin();
+  const session = await requireCapability("combine");
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

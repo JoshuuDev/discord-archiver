@@ -1,15 +1,15 @@
 import { NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth";
+import { requireCapability } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
 
 /**
  * Signed-in users with activity summaries (views, searches, clicks/settings
- * events) for the analytics users list. requireAdmin only.
+ * events) for the analytics users list. Analytics capability only.
  */
 export async function GET() {
-  const session = await requireAdmin();
+  const session = await requireCapability("analytics");
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

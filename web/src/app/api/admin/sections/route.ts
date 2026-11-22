@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { requireAdmin } from "@/lib/auth";
+import { requireAnyCapability, requireCapability } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { refreshSectionAssignments } from "@/lib/sectionAssign";
 
@@ -19,7 +19,8 @@ const sectionsBodySchema = z
   .catch({});
 
 export async function GET(req: NextRequest) {
-  const session = await requireAdmin();
+  // The chapter editor lists sections too.
+  const session = await requireAnyCapability("sections", "chapters");
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -73,7 +74,7 @@ export async function GET(req: NextRequest) {
 }
 
 export async function PATCH(req: NextRequest) {
-  const session = await requireAdmin();
+  const session = await requireCapability("sections");
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -142,7 +143,7 @@ export async function PATCH(req: NextRequest) {
 }
 
 export async function DELETE(req: NextRequest) {
-  const session = await requireAdmin();
+  const session = await requireCapability("sections");
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -166,7 +167,7 @@ export async function DELETE(req: NextRequest) {
 }
 
 export async function POST(req: NextRequest) {
-  const session = await requireAdmin();
+  const session = await requireCapability("sections");
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

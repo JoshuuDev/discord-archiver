@@ -1,11 +1,11 @@
-import { requireAdmin } from "@/lib/auth";
+import { requireCapability } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { LocalTime } from "@/components/LocalTime";
 
 export default async function JobsPage() {
-  const session = await requireAdmin();
+  const session = await requireCapability("jobs");
   if (!session) redirect("/admin");
 
   const jobs = await prisma.extractionJob.findMany({

@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth";
+import { requireCapability } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { assignMessagesForChannelSections } from "@/lib/sectionAssign";
 
@@ -14,7 +14,7 @@ interface IncomingSection {
 }
 
 export async function POST(req: NextRequest) {
-  const session = await requireAdmin();
+  const session = await requireCapability("toc");
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

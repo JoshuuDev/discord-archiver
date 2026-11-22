@@ -54,7 +54,7 @@ export async function GET(req: NextRequest) {
   });
 
   // Fall back to the referring page path when ?next= is absent (the auto-grant
-  // redirect from requireAdmin does not pass one, so the tester lands back on
+  // redirect from requireCapability does not pass one, so the tester lands back on
   // the page they were on).
   let next: string | null = req.nextUrl.searchParams.get("next");
   if (!next) {

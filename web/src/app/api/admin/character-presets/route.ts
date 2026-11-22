@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { requireAdmin } from "@/lib/auth";
+import { requireCapability } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import {
   cascadePresetToLinkedEdits,
@@ -26,7 +26,7 @@ const presetBodySchema = z
 
 /** GET — list active global character presets (optional ?q= &sort=) */
 export async function GET(req: NextRequest) {
-  const user = await requireAdmin();
+  const user = await requireCapability("presets");
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -84,7 +84,7 @@ export async function GET(req: NextRequest) {
 
 /** POST — create global character preset */
 export async function POST(req: NextRequest) {
-  const user = await requireAdmin();
+  const user = await requireCapability("presets");
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -112,7 +112,7 @@ export async function POST(req: NextRequest) {
 
 /** PATCH — update global preset and cascade to linked overlay edits */
 export async function PATCH(req: NextRequest) {
-  const user = await requireAdmin();
+  const user = await requireCapability("presets");
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -185,7 +185,7 @@ export async function PATCH(req: NextRequest) {
 
 /** DELETE — soft-delete global preset; unlink or revert linked edits */
 export async function DELETE(req: NextRequest) {
-  const user = await requireAdmin();
+  const user = await requireCapability("presets");
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
