@@ -29,6 +29,7 @@ import {
 } from "@/lib/searchPaging";
 import { mapMessagesToDtoMultiSection, type MessageDto } from "@/lib/messages";
 import { getSessionUser, resolveLiveRole } from "@/lib/auth";
+import { clientIp } from "@/lib/clientIp";
 import { canAccessAdmin } from "@/lib/roles";
 import { recordSearchEvent } from "@/lib/analytics/searchEvents";
 
@@ -165,20 +166,6 @@ const limiter = createRateLimiter({
   capacity: RATE_CAPACITY,
   refillPerSecond: RATE_REFILL_PER_SECOND,
 });
-
-/**
- * The visitor's address. Caddy appends the real peer last, so the last entry of
- * X-Forwarded-For is the one to trust here. A politeness limit, not a security
- * boundary — abuse belongs at the edge (Caddy / fail2ban).
- */
-function clientIp(req: NextRequest): string {
-  const forwarded = req.headers.get("x-forwarded-for");
-  if (forwarded) {
-    const hops = forwarded.split(",").map((h) => h.trim()).filter(Boolean);
-    if (hops.length > 0) return hops[hops.length - 1];
-  }
-  return req.headers.get("x-real-ip") ?? "unknown";
-}
 
 function emptyQuery(sort: SearchSort): SearchResponseBody["query"] {
   return {

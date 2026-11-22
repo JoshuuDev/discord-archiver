@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { clientIp } from "@/lib/clientIp";
 import {
   contactSchema,
   createRateLimiter,
@@ -12,12 +13,6 @@ import {
 // Per-IP sliding window: 3 messages per hour. In-memory is fine — the web
 // app is a single long-lived container.
 const contactLimiter = createRateLimiter(3, 60 * 60 * 1000);
-
-/** First X-Forwarded-For entry (set by Caddy), or a shared fallback. */
-function clientIp(req: NextRequest): string {
-  const forwarded = req.headers.get("x-forwarded-for");
-  return forwarded ? forwarded.split(",")[0].trim() : "unknown";
-}
 
 export async function POST(req: NextRequest) {
   if (!contactLimiter.allow(clientIp(req))) {

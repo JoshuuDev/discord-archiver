@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
+import { clientIp } from "@/lib/clientIp";
 import { createRateLimiter } from "@/lib/contact";
 import { eventBatchSchema, handleTrackEvent } from "@/lib/analytics/events";
 
@@ -13,8 +14,7 @@ export const dynamic = "force-dynamic";
 const limiter = createRateLimiter(120, 60_000);
 
 export async function POST(req: NextRequest) {
-  const ip =
-    req.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || "unknown";
+  const ip = clientIp(req);
   if (!limiter.allow(ip)) {
     return NextResponse.json({ ok: false, error: "rate limited" }, { status: 429 });
   }
