@@ -17,7 +17,7 @@ import {
   NewsChannel,
   ButtonInteraction,
 } from "discord.js";
-import { config, canRunExtract } from "./config.js";
+import { config, canRunExtract, isAdmin } from "./config.js";
 import { extractChannel } from "./extract.js";
 import { prisma } from "./db.js";
 
@@ -135,6 +135,17 @@ function checkAccess(interaction: ChatInputCommandInteraction): boolean {
   return true;
 }
 
+/**
+ * A guild Administrator only has authority over their own server. A channel in a
+ * different server may be extracted only when that server is in ALLOWED_GUILD_IDS,
+ * or by a bot admin (ADMIN_USER_IDS / ADMIN_ROLE_IDS).
+ */
+function canExtractFromGuild(interaction: ChatInputCommandInteraction, targetGuildId: string): boolean {
+  if (interaction.guildId && targetGuildId === interaction.guildId) return true;
+  if (config.ALLOWED_GUILD_IDS.includes(targetGuildId)) return true;
+  return isAdmin(interaction.user.id, memberRoleIds(interaction));
+}
+
 // ---------- Command handlers ----------
 const SNOWFLAKE_RE = /^\d{17,20}$/;
 
@@ -193,6 +204,13 @@ async function handleExtract(interaction: ChatInputCommandInteraction) {
     return;
   }
   const targetChannel = resolved.channel;
+  if (!canExtractFromGuild(interaction, targetChannel.guild.id)) {
+    await interaction.reply({
+      content: "You do not have permission to extract channels from that server.",
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
   await interaction.deferReply();
   const guildLabel = targetChannel.guild ? ` (${targetChannel.guild.name})` : "";
   const progressEmbed = new EmbedBuilder()

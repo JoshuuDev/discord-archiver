@@ -1,7 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
 import { requireEditor } from "@/lib/auth";
-import { storeUploadedAvatar } from "@/lib/avatarUpload";
+import {
+  storeUploadedAvatar,
+  UnsupportedAvatarFormatError,
+} from "@/lib/avatarUpload";
 import { AVATAR_MAX_UPLOAD_BYTES, formatMb } from "@/lib/imageLimits";
 import { getMinioUrl } from "@/lib/utils";
 
@@ -37,12 +40,19 @@ export async function POST(req: NextRequest) {
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());
-  const stored = await storeUploadedAvatar({
-    buffer,
-    contentType: file.type,
-    scope: "user",
-    ownerId: discordUserId,
-  });
+  let stored;
+  try {
+    stored = await storeUploadedAvatar({
+      buffer,
+      scope: "user",
+      ownerId: discordUserId,
+    });
+  } catch (err) {
+    if (err instanceof UnsupportedAvatarFormatError) {
+      return NextResponse.json({ error: err.message }, { status: 400 });
+    }
+    throw err;
+  }
 
   return NextResponse.json({
     ok: true,
