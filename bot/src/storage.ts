@@ -8,7 +8,8 @@ import { config } from "./config.js";
 import path from "path";
 import { createHash, randomUUID } from "crypto";
 import net from "node:net";
-import { lookup } from "node:dns/promises";
+import dns, { type LookupAddress, type LookupOptions } from "node:dns";
+import { Agent, fetch as undiciFetch } from "undici";
 
 export const s3 = new S3Client({
   endpoint: `http${config.MINIO_USE_SSL ? "s" : ""}://${config.MINIO_ENDPOINT}:${config.MINIO_PORT}`,
@@ -224,66 +225,116 @@ export async function downloadDiscordFile(
   return { buffer, contentType, size: buffer.length };
 }
 
-/** IPv4 ranges that are never a public host: this box, its LAN, and the
- *  loopback/link-local/metadata space a hostile link would aim at. */
-function isBlockedIPv4(ip: string): boolean {
-  const [a, b] = ip.split(".").map(Number);
-  if (!Number.isInteger(a) || !Number.isInteger(b)) return true;
-  if (a === 0 || a === 10 || a === 127) return true;
-  if (a === 100 && b >= 64 && b <= 127) return true; // 100.64/10 carrier NAT
-  if (a === 169 && b === 254) return true; // link-local + cloud metadata
-  if (a === 172 && b >= 16 && b <= 31) return true;
-  if (a === 192 && (b === 0 || b === 168)) return true;
-  if (a === 198 && (b === 18 || b === 19)) return true; // benchmark
-  return a >= 224; // multicast, reserved, broadcast
-}
+/**
+ * Addresses that are never a public host: this box, its LAN, the
+ * loopback/link-local/metadata space a hostile link would aim at, and the IPv6
+ * forms that tunnel or translate to an IPv4 address (NAT64, 6to4, Teredo,
+ * IPv4-compatible). IPv4-mapped IPv6 (`::ffff:a.b.c.d`) is checked against the
+ * IPv4 rules by `BlockList` itself.
+ */
+const BLOCKED_SUBNETS: Array<[string, number, "ipv4" | "ipv6"]> = [
+  ["0.0.0.0", 8, "ipv4"],
+  ["10.0.0.0", 8, "ipv4"],
+  ["100.64.0.0", 10, "ipv4"], // carrier NAT
+  ["127.0.0.0", 8, "ipv4"],
+  ["169.254.0.0", 16, "ipv4"], // link-local + cloud metadata
+  ["172.16.0.0", 12, "ipv4"],
+  ["192.0.0.0", 16, "ipv4"],
+  ["192.168.0.0", 16, "ipv4"],
+  ["198.18.0.0", 15, "ipv4"], // benchmark
+  ["224.0.0.0", 3, "ipv4"], // multicast, reserved, broadcast
+  ["::", 96, "ipv6"], // unspecified, loopback, IPv4-compatible
+  ["64:ff9b::", 96, "ipv6"], // NAT64
+  ["64:ff9b:1::", 48, "ipv6"], // local NAT64
+  ["100::", 64, "ipv6"], // discard
+  ["2001::", 32, "ipv6"], // Teredo
+  ["2001:db8::", 32, "ipv6"], // documentation
+  ["2002::", 16, "ipv6"], // 6to4
+  ["fc00::", 7, "ipv6"], // unique local
+  ["fe80::", 10, "ipv6"], // link-local
+  ["fec0::", 10, "ipv6"], // site-local
+  ["ff00::", 8, "ipv6"], // multicast
+];
 
-function isBlockedIPv6(ip: string): boolean {
-  const value = ip.toLowerCase().replace(/^\[|\]$/g, "");
-  if (value === "::" || value === "::1") return true;
-  if (value.startsWith("fc") || value.startsWith("fd")) return true; // unique local
-  if (/^fe[89ab]/.test(value)) return true; // link-local
-  if (value.startsWith("ff")) return true; // multicast
-  const mapped = value.match(/^::ffff:(\d+\.\d+\.\d+\.\d+)$/);
-  if (mapped) return isBlockedIPv4(mapped[1]);
-  const hexMapped = value.match(/^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/);
-  if (hexMapped) {
-    const n =
-      (Number.parseInt(hexMapped[1], 16) << 16) |
-      Number.parseInt(hexMapped[2], 16);
-    return isBlockedIPv4(
-      `${(n >>> 24) & 255}.${(n >>> 16) & 255}.${(n >>> 8) & 255}.${n & 255}`
-    );
-  }
-  return false;
+const blockedAddresses = new net.BlockList();
+for (const [network, prefix, family] of BLOCKED_SUBNETS) {
+  blockedAddresses.addSubnet(network, prefix, family);
 }
 
 /** True when an address must never be fetched from. Unparseable input counts as blocked. */
 export function isBlockedAddress(ip: string): boolean {
-  const version = net.isIP(ip);
-  if (version === 4) return isBlockedIPv4(ip);
-  if (version === 6) return isBlockedIPv6(ip);
+  const value = ip.replace(/^\[|\]$/g, "");
+  const version = net.isIP(value);
+  if (version === 4) return blockedAddresses.check(value, "ipv4");
+  if (version === 6) return blockedAddresses.check(value, "ipv6");
   return true;
 }
 
 /**
- * Resolve the host and refuse anything that is not a public address. Runs on
- * every hop, not just the first: a public URL that redirects to 127.0.0.1 is
- * the whole reason this exists.
+ * DNS lookup for linked-image connections. The block-list check runs on the
+ * exact addresses the socket is about to connect to, so a name that answers
+ * differently on a second lookup (DNS rebinding) cannot slip past it.
  */
-async function assertPublicHost(hostname: string): Promise<void> {
-  const host = hostname.replace(/^\[|\]$/g, "");
-  const addresses = net.isIP(host)
-    ? [host]
-    : (await lookup(host, { all: true })).map((a) => a.address);
-  if (addresses.length === 0) throw new Error(`could not resolve ${host}`);
-  for (const address of addresses) {
-    if (isBlockedAddress(address)) {
-      throw new Error(
-        `refusing to fetch ${host}: it resolves to non-public address ${address}`
+function publicOnlyLookup(
+  hostname: string,
+  options: LookupOptions,
+  callback: (
+    err: NodeJS.ErrnoException | null,
+    address: string | LookupAddress[],
+    family?: number
+  ) => void
+): void {
+  dns.lookup(hostname, { ...options, all: true }, (err, addresses) => {
+    if (err) return callback(err, []);
+    if (addresses.length === 0) {
+      return callback(new Error(`could not resolve ${hostname}`), []);
+    }
+    const blocked = addresses.find((a) => isBlockedAddress(a.address));
+    if (blocked) {
+      return callback(
+        new Error(
+          `refusing to fetch ${hostname}: it resolves to non-public address ${blocked.address}`
+        ),
+        []
       );
     }
+    if (options.all) return callback(null, addresses);
+    callback(null, addresses[0].address, addresses[0].family);
+  });
+}
+
+/** Connections for linked images: every socket resolves through `publicOnlyLookup`. */
+const remoteImageAgent = new Agent({ connect: { lookup: publicOnlyLookup } });
+
+/**
+ * A host written as an IP literal never reaches a DNS lookup, so it is checked
+ * here; names are checked at connect time by `publicOnlyLookup`.
+ */
+function assertPublicLiteral(hostname: string): void {
+  const host = hostname.replace(/^\[|\]$/g, "");
+  if (net.isIP(host) && isBlockedAddress(host)) {
+    throw new Error(`refusing to fetch ${host}: non-public address`);
   }
+}
+
+/** Sniff the stored type from the first bytes, for hosts that mislabel images. */
+function sniffMediaType(buffer: Buffer): string | null {
+  const ascii = (start: number, end: number) =>
+    buffer.subarray(start, end).toString("latin1");
+  if (buffer.length >= 8 && buffer.readUInt32BE(0) === 0x89504e47) return "image/png";
+  if (buffer.length >= 3 && buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) {
+    return "image/jpeg";
+  }
+  if (ascii(0, 6) === "GIF87a" || ascii(0, 6) === "GIF89a") return "image/gif";
+  if (ascii(0, 4) === "RIFF" && ascii(8, 12) === "WEBP") return "image/webp";
+  if (ascii(4, 8) === "ftyp") {
+    const brand = ascii(8, 12);
+    return brand === "avif" || brand === "avis" ? "image/avif" : "video/mp4";
+  }
+  if (buffer.length >= 4 && buffer.readUInt32BE(0) === 0x1a45dfa3) return "video/webm";
+  if (ascii(0, 2) === "BM") return "image/bmp";
+  if (ascii(0, 4) === "II*\0" || ascii(0, 4) === "MM\0*") return "image/tiff";
+  return null;
 }
 
 const REDIRECT_STATUS = new Set([301, 302, 303, 307, 308]);
@@ -306,9 +357,10 @@ export async function downloadRemoteImage(
     if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
       throw new Error(`refusing to fetch ${current}: unsupported protocol`);
     }
-    await assertPublicHost(parsed.hostname);
+    assertPublicLiteral(parsed.hostname);
 
-    const res = await fetch(current, {
+    const res = await undiciFetch(current, {
+      dispatcher: remoteImageAgent,
       redirect: "manual",
       signal: AbortSignal.timeout(opts.timeoutMs),
       headers: { "user-agent": "DiscordArchiver-bot/1.0" },
@@ -348,11 +400,20 @@ export async function downloadRemoteImage(
         chunks.push(Buffer.from(chunk));
       }
     }
-    return {
-      buffer: Buffer.concat(chunks),
-      contentType: res.headers.get("content-type"),
-      size,
-    };
+    // Only media is kept: anything else (an error page, a JSON API, an internal
+    // service's reply) is refused instead of being published under /files.
+    const buffer = Buffer.concat(chunks);
+    const declaredType = res.headers.get("content-type");
+    const contentType =
+      safeRemoteContentType(declaredType) !== "application/octet-stream"
+        ? declaredType
+        : sniffMediaType(buffer);
+    if (!contentType) {
+      throw new Error(
+        `not an image (${declaredType ?? "no content-type"}) from ${current}`
+      );
+    }
+    return { buffer, contentType, size };
   }
   throw new Error(`too many redirects (over ${MAX_REDIRECTS}) for ${url}`);
 }
