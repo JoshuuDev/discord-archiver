@@ -8,6 +8,9 @@
  *
  * Nothing here deletes anything, and a compression failure falls back to
  * serving the original rather than failing the upload.
+ *
+ * The format is sniffed from the bytes; anything but PNG/JPEG/GIF/WebP throws
+ * `UnsupportedAvatarFormatError` before anything is stored.
  */
 import { randomUUID } from "node:crypto";
 import path from "node:path";
@@ -16,6 +19,12 @@ import { putAvatarObject, uploadAvatar, uploadPresetAvatar } from "@/lib/storage
 import { getMinioUrl } from "@/lib/utils";
 import { compressImageWithinLimits } from "@/lib/imageCompress";
 import { AVATAR_MAX_BYTES, AVATAR_MAX_DIMENSION } from "@/lib/imageLimits";
+import {
+  sniffAvatarContentType,
+  UnsupportedAvatarFormatError,
+} from "@/lib/avatarFormat";
+
+export { UnsupportedAvatarFormatError } from "@/lib/avatarFormat";
 
 export interface StoredAvatar {
   /** Key an overlay row should store (the small copy whenever it exists). */
@@ -33,22 +42,24 @@ export interface StoredAvatar {
 
 export async function storeUploadedAvatar(input: {
   buffer: Buffer;
-  contentType: string;
   scope: "preset" | "user";
   /** Preset id (or null for "not created yet") / Discord user id. */
   ownerId?: string | null;
 }): Promise<StoredAvatar> {
+  const contentType = await sniffAvatarContentType(input.buffer);
+  if (!contentType) throw new UnsupportedAvatarFormatError();
+
   const originalKey =
     input.scope === "preset"
       ? await uploadPresetAvatar(
           input.buffer,
-          input.contentType,
+          contentType,
           input.ownerId ?? undefined
         )
       : await uploadAvatar(
           input.buffer,
           input.ownerId || "unknown",
-          input.contentType
+          contentType
         );
 
   try {
