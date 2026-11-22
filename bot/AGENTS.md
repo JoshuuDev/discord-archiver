@@ -14,7 +14,7 @@ Snapshots Discord channel history into the immutable archive (Message, Attachmen
 
 ## Conventions
 - Env parsed/validated in src/config.ts (zod). Required: DISCORD_BOT_TOKEN, DATABASE_URL. MinIO/Redis vars have defaults; `dotenv/config` loads .env.
-- Access: `/extract` allowed for guild Server Administrators OR ADMIN_USER_IDS/ADMIN_ROLE_IDS (src/config.ts `canRunExtract`). Never gate on Discord's default command permissions.
+- Access: `/extract` allowed for guild Server Administrators OR ADMIN_USER_IDS/ADMIN_ROLE_IDS (src/config.ts `canRunExtract`). Never gate on Discord's default command permissions. A `channel_id` in another server is only extracted when that server is in ALLOWED_GUILD_IDS or the caller is in ADMIN_USER_IDS/ADMIN_ROLE_IDS (`canExtractFromGuild` in src/index.ts) — a guild Administrator only has authority over their own server.
 - Extraction writes archive rows in batches (BATCH_SIZE 100); `force` re-snapshots. Adding fields to Message/Attachment requires a hand-written migration + client regen.
 - Attachments: downloaded bytes → MinIO via `uploadAttachment` (src/storage.ts), storageKey stored on the row. The archived bytes are the source of truth, not the Discord CDN URL.
 - Avatars: src/avatars.ts caches per-user (AvatarCache row, one per user). Skips when hash unchanged; failed fetches recorded for retry; always download at size=128.
