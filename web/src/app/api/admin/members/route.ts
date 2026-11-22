@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { z } from "zod";
-import { requireAdmin } from "@/lib/auth";
+import { requireCapability } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import {
   APP_ROLES,
@@ -25,7 +25,7 @@ const membersBodySchema = z
 
 /** GET — list signed-in users + presets */
 export async function GET(req: NextRequest) {
-  const admin = await requireAdmin();
+  const admin = await requireCapability("roles");
   if (!admin) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -85,13 +85,19 @@ export async function GET(req: NextRequest) {
 
 /** POST — change user role or create preset */
 export async function POST(req: NextRequest) {
-  const admin = await requireAdmin();
+  const admin = await requireCapability("roles");
   if (!admin) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
   const body = membersBodySchema.parse(await req.json());
   const action = body.action;
+  const callerIsAdministrator = admin.role === "ADMINISTRATOR";
+  const administratorOnly = () =>
+    NextResponse.json(
+      { error: "Only an Administrator can grant, change or revoke the Administrator role." },
+      { status: 403 }
+    );
 
   if (action === "setRole") {
     const targetId = body.targetId;
@@ -113,6 +119,13 @@ export async function POST(req: NextRequest) {
     const existing = await prisma.appUser.findUnique({ where: { id: targetId } });
     if (!existing) {
       return NextResponse.json({ error: "User not found" }, { status: 404 });
+    }
+
+    if (
+      !callerIsAdministrator &&
+      (role === "ADMINISTRATOR" || existing.role === "ADMINISTRATOR")
+    ) {
+      return administratorOnly();
     }
 
     if (
@@ -154,6 +167,9 @@ export async function POST(req: NextRequest) {
         { status: 400 }
       );
     }
+    if (!callerIsAdministrator && role === "ADMINISTRATOR") {
+      return administratorOnly();
+    }
 
     const existingUser = await prisma.appUser.findUnique({
       where: { id: discordUserId },
@@ -173,6 +189,9 @@ export async function POST(req: NextRequest) {
     });
 
     if (existing && !existing.revokedAt && !existing.consumedAt) {
+      if (!callerIsAdministrator && existing.role === "ADMINISTRATOR") {
+        return administratorOnly();
+      }
       const updated = await prisma.rolePreset.update({
         where: { id: existing.id },
         data: { role, note, createdById: admin.discordId },
@@ -206,6 +225,13 @@ export async function POST(req: NextRequest) {
     const id = body.id;
     if (!id) {
       return NextResponse.json({ error: "id required" }, { status: 400 });
+    }
+    const target = await prisma.rolePreset.findUnique({ where: { id } });
+    if (!target) {
+      return NextResponse.json({ error: "Preset not found" }, { status: 404 });
+    }
+    if (!callerIsAdministrator && target.role === "ADMINISTRATOR") {
+      return administratorOnly();
     }
     const preset = await prisma.rolePreset.update({
       where: { id },

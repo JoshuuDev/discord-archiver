@@ -1,4 +1,4 @@
-import { requireAdmin } from "@/lib/auth";
+import { requireCapability } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { UsersList } from "./UsersList";
@@ -6,7 +6,7 @@ import { UsersList } from "./UsersList";
 export const dynamic = "force-dynamic";
 
 export default async function AnalyticsUsersPage() {
-  const session = await requireAdmin();
+  const session = await requireCapability("analytics");
   if (!session) redirect("/admin");
 
   return (

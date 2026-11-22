@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { z } from "zod";
-import { requireAdmin } from "@/lib/auth";
+import { requireCapability } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getMinioUrl } from "@/lib/utils";
 
@@ -17,7 +17,7 @@ const userOverrideBodySchema = z
 
 /** GET ?userId=...  → current overrides + sample message author info */
 export async function GET(req: NextRequest) {
-  const session = await requireAdmin();
+  const session = await requireCapability("users");
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -81,7 +81,7 @@ export async function GET(req: NextRequest) {
 
 /** POST – create / update an override (JSON body, no file) */
 export async function POST(req: NextRequest) {
-  const session = await requireAdmin();
+  const session = await requireCapability("users");
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
@@ -158,7 +158,7 @@ export async function POST(req: NextRequest) {
 
 /** DELETE – remove an override by id */
 export async function DELETE(req: NextRequest) {
-  const session = await requireAdmin();
+  const session = await requireCapability("users");
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

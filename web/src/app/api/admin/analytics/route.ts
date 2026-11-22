@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth";
+import { requireCapability } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { ingestCaddyLogs } from "@/lib/analytics/ingest";
 import { computeHourly, dayKey, PUBLIC_ROUTE_TYPES } from "@/lib/analytics/traffic";
@@ -29,7 +29,7 @@ function refererHost(referer: string | null): string | null {
 }
 
 export async function GET(req: NextRequest) {
-  const session = await requireAdmin();
+  const session = await requireCapability("analytics");
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

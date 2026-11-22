@@ -1,10 +1,10 @@
-import { requireAdmin } from "@/lib/auth";
+import { requireCapability } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { UsersForm } from "./UsersForm";
 
 export default async function UsersPage() {
-  const session = await requireAdmin();
+  const session = await requireCapability("users");
   if (!session) redirect("/admin");
 
   return (

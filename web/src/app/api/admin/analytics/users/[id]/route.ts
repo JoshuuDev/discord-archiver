@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth";
+import { requireCapability } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +13,7 @@ interface Props {
  * time) and a merged activity timeline (clicks, settings changes, searches).
  */
 export async function GET(_req: Request, { params }: Props) {
-  const session = await requireAdmin();
+  const session = await requireCapability("analytics");
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

@@ -1,4 +1,4 @@
-import { requireAdmin } from "@/lib/auth";
+import { requireCapability } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { redirect } from "next/navigation";
 import Link from "next/link";
@@ -7,7 +7,7 @@ import { TocForm } from "./TocForm";
 export const dynamic = "force-dynamic";
 
 export default async function TocPage() {
-  const session = await requireAdmin();
+  const session = await requireCapability("toc");
   if (!session) redirect("/admin");
 
   const guilds = await prisma.guild.findMany({

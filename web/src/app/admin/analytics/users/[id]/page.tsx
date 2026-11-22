@@ -1,4 +1,4 @@
-import { requireAdmin } from "@/lib/auth";
+import { requireCapability } from "@/lib/auth";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import { UserDetail } from "./UserDetail";
@@ -10,7 +10,7 @@ interface Props {
 }
 
 export default async function AnalyticsUserPage({ params }: Props) {
-  const session = await requireAdmin();
+  const session = await requireCapability("analytics");
   if (!session) redirect("/admin");
   const { id } = await params;
 

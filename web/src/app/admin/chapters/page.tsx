@@ -1,4 +1,4 @@
-import { requireAdmin } from "@/lib/auth";
+import { requireCapability } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { redirect } from "next/navigation";
 import Link from "next/link";
@@ -7,7 +7,7 @@ import { ChaptersForm } from "./ChaptersForm";
 export const dynamic = "force-dynamic";
 
 export default async function ChaptersAdminPage() {
-  const session = await requireAdmin();
+  const session = await requireCapability("chapters");
   if (!session) redirect("/admin");
 
   const [chapters, sections, guilds] = await Promise.all([

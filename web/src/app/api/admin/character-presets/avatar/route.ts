@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { requireAdmin } from "@/lib/auth";
+import { requireCapability } from "@/lib/auth";
 import {
   storeUploadedAvatar,
   UnsupportedAvatarFormatError,
@@ -9,7 +9,7 @@ import { getMinioUrl } from "@/lib/utils";
 
 /** Upload avatar for a character preset (does not write DB). */
 export async function POST(req: NextRequest) {
-  const user = await requireAdmin();
+  const user = await requireCapability("presets");
   if (!user) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

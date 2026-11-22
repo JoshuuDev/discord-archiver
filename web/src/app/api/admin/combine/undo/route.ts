@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
-import { requireAdmin } from "@/lib/auth";
+import { requireCapability } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import {
   COMBINE_DETAIL_VERSION,
@@ -28,7 +28,7 @@ function jsonInput(value: unknown): Prisma.InputJsonValue {
  * Body: { actionId: string }
  */
 export async function POST(req: NextRequest) {
-  const session = await requireAdmin();
+  const session = await requireCapability("combine");
   if (!session) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }

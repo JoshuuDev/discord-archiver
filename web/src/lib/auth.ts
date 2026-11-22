@@ -12,9 +12,7 @@ import {
   type SessionRole,
 } from "@/lib/roles";
 import {
-  loadCapabilityMatrix,
   roleAllows,
-  roleHasAdminPanel,
   type CapabilityId,
 } from "@/lib/capabilities";
 
@@ -304,38 +302,30 @@ export async function requireRole(minRole: AppRole) {
   return { ...user, role };
 }
 
-/** Admin panel: Administrator, or a role granted any admin-tool capability. */
-export async function requireAdmin() {
+/** Gate a specific admin/editor capability. ADMINISTRATOR always passes. */
+export async function requireCapability(capability: CapabilityId) {
+  return requireAnyCapability(capability);
+}
+
+/** Gate on any one of several capabilities. ADMINISTRATOR always passes. */
+export async function requireAnyCapability(...capabilities: CapabilityId[]) {
   const user = await getSessionUser();
   if (!user) {
-    if ((await isLocalRequest()) && !(await isLocalAdminGranted())) {
+    if (
+      capabilities.some((c) => c !== "editor") &&
+      (await isLocalRequest()) &&
+      !(await isLocalAdminGranted())
+    ) {
       redirect("/api/admin/local-login");
     }
     return null;
   }
   const role = await resolveLiveRole(user.discordId, user.role);
   if (!role) return null;
-  if (role === "ADMINISTRATOR") return { ...user, role };
-  const matrix = await loadCapabilityMatrix(role);
-  if (roleHasAdminPanel(role, matrix)) return { ...user, role };
-  if ((await isLocalRequest()) && !(await isLocalAdminGranted())) {
-    redirect("/api/admin/local-login");
+  for (const capability of capabilities) {
+    if (await roleAllows(role, capability)) return { ...user, role };
   }
   return null;
-}
-
-/** Gate a specific admin/editor capability. ADMINISTRATOR always passes. */
-export async function requireCapability(capability: CapabilityId) {
-  const user = await getSessionUser();
-  if (!user) {
-    if (capability !== "editor" && (await isLocalRequest()) && !(await isLocalAdminGranted())) {
-      redirect("/api/admin/local-login");
-    }
-    return null;
-  }
-  const role = await resolveLiveRole(user.discordId, user.role);
-  if (!role || !(await roleAllows(role, capability))) return null;
-  return { ...user, role };
 }
 
 /** Editor Mode: editor capability (Trusted by default). */
