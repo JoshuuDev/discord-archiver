@@ -3,7 +3,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
 import { mapMessagesToDto, MESSAGE_PAGE_SIZE } from "@/lib/messages";
 import { beforeAnchorFilter, PRE_ANCHOR_MESSAGES } from "@/lib/messagePaging";
-import { auth, resolveViewerRole } from "@/lib/auth";
+import { getViewerRole } from "@/lib/auth";
 import { visibleMessageWhere } from "@/lib/messageVisibility";
 
 export const dynamic = "force-dynamic";
@@ -44,8 +44,7 @@ export async function GET(
     return NextResponse.json({ error: "Section not found" }, { status: 404 });
   }
 
-  const session = await auth();
-  const role = await resolveViewerRole(session);
+  const role = await getViewerRole();
 
   const baseWhere: Prisma.MessageWhereInput = {
     sectionId,

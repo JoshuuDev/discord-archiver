@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { auth, resolveViewerRole } from "@/lib/auth";
+import { getViewerRole } from "@/lib/auth";
 import { visibleMessageWhere } from "@/lib/messageVisibility";
 import { MessageList } from "@/components/MessageList";
 import { mapMessagesToDto, MESSAGE_PAGE_SIZE } from "@/lib/messages";
@@ -27,8 +27,7 @@ export default async function SectionPage({ params }: Props) {
   if (!section) notFound();
 
   // Non-admins never receive hidden messages
-  const session = await auth();
-  const role = await resolveViewerRole(session);
+  const role = await getViewerRole();
 
   const messageWhere: Prisma.MessageWhereInput = {
     sectionId: id,

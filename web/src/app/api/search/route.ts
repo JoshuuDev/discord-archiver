@@ -28,7 +28,7 @@ import {
   type SearchCursor,
 } from "@/lib/searchPaging";
 import { mapMessagesToDtoMultiSection, type MessageDto } from "@/lib/messages";
-import { auth, resolveViewerRole } from "@/lib/auth";
+import { getSessionUser, resolveLiveRole } from "@/lib/auth";
 import { canAccessAdmin } from "@/lib/roles";
 import { recordSearchEvent } from "@/lib/analytics/searchEvents";
 
@@ -254,8 +254,8 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const session = await auth();
-  const role = await resolveViewerRole(session);
+  const viewer = await getSessionUser();
+  const role = viewer ? await resolveLiveRole(viewer.discordId, viewer.role) : null;
   const isAdmin = canAccessAdmin(role);
 
   const cacheKey = [
@@ -604,7 +604,7 @@ export async function GET(req: NextRequest) {
       query: qRaw,
       sectionId: sectionId ?? null,
       resultCount: page.results.length,
-      userId: session?.user?.discordId ?? null,
+      userId: viewer?.discordId ?? null,
       referer: req.headers.get("referer"),
     });
   }
