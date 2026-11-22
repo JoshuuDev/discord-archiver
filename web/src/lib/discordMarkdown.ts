@@ -156,8 +156,10 @@ function renderInline(text: string, opts: DiscordMarkdownOptions): string {
   // Timestamps
   s = s.replace(/<t:(-?\d+)(?::([tTdDfFR]))?>/g, (_, unix, style) => {
     const label = formatDiscordTimestamp(Number(unix), style);
+    const d = new Date(Number(unix) * 1000);
+    const title = Number.isNaN(d.getTime()) ? "" : d.toISOString();
     return protect(
-      `<span class="discord-timestamp" title="${escapeHtml(new Date(Number(unix) * 1000).toISOString())}">${escapeHtml(label)}</span>`
+      `<span class="discord-timestamp" title="${escapeHtml(title)}">${escapeHtml(label)}</span>`
     );
   });
 

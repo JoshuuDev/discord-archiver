@@ -306,5 +306,22 @@ console.log("discordMarkdown tests\n");
   assertIncludes(html, "&lt;script&gt;", "script entities in code");
 }
 
+// Out-of-range timestamps render without throwing
+for (const tag of ["<t:99999999999999>", "<t:-99999999999999:R>"]) {
+  let html = "";
+  let threw = false;
+  try {
+    html = discordMarkdownToHtml(tag);
+  } catch {
+    threw = true;
+  }
+  assert(!threw, `out-of-range timestamp ${tag} does not throw`);
+  assertIncludes(html, 'class="discord-timestamp" title=""', `out-of-range timestamp ${tag} has empty title`);
+}
+{
+  const html = discordMarkdownToHtml("<t:0>");
+  assertIncludes(html, 'title="1970-01-01T00:00:00.000Z"', "valid timestamp keeps ISO title");
+}
+
 console.log(`\n${passed} passed, ${failed} failed`);
 if (failed > 0) process.exit(1);
