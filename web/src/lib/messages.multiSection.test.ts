@@ -89,8 +89,8 @@ async function main() {
   );
 
   {
-    const single = await mapMessagesToDto(page, sectionId);
-    const multi = await mapMessagesToDtoMultiSection(page);
+    const single = await mapMessagesToDto(page, sectionId, null);
+    const multi = await mapMessagesToDtoMultiSection(page, null);
     assertEqual(multi.length, single.length, "multi-section maps the same number of rows");
     assertEqual(
       plain(multi),
@@ -112,9 +112,9 @@ async function main() {
       const pageA = await pageOf(sectionId, 10);
       const pageB = await pageOf(other.id, 10);
       const combined = [...pageA, ...pageB];
-      const merged = plain(await mapMessagesToDtoMultiSection(combined));
-      const expectedA = plain(await mapMessagesToDto(pageA, sectionId));
-      const expectedB = plain(await mapMessagesToDto(pageB, other.id));
+      const merged = plain(await mapMessagesToDtoMultiSection(combined, null));
+      const expectedA = plain(await mapMessagesToDto(pageA, sectionId, null));
+      const expectedB = plain(await mapMessagesToDto(pageB, other.id, null));
 
       assertEqual(merged.length, combined.length, "every row survives the combined mapping");
       const byId = new Map(
@@ -160,9 +160,52 @@ async function main() {
         where: { id: { in: [orphan.id, page[0].id] } },
         include: messageInclude,
       });
-      const mapped = await mapMessagesToDtoMultiSection(rows);
+      const mapped = await mapMessagesToDtoMultiSection(rows, null);
       assertEqual(mapped.length, 1, "the orphan row is dropped, the sectioned row is kept");
       assertEqual(mapped[0].id, page[0].id, "the surviving row is the sectioned one");
+    }
+  }
+
+  {
+    // A hidden parent's text must never reach a non-admin through the reply
+    // preview of a visible message that replies to it.
+    const hiddenIds = (
+      await prisma.messageContentOverride.findMany({
+        where: { hidden: true, deletedAt: null },
+        select: { messageId: true },
+      })
+    ).map((o) => o.messageId);
+    const reply = hiddenIds.length
+      ? await prisma.message.findFirst({
+          where: { replyToId: { in: hiddenIds }, sectionId: { not: null } },
+          include: messageInclude,
+        })
+      : null;
+    const hiddenParent = reply?.replyToId ? { messageId: reply.replyToId } : null;
+    if (!reply?.sectionId || !hiddenParent) {
+      console.log("  - no hidden message with a reply; skipping hidden preview check");
+    } else {
+      {
+        for (const role of [null, "USER", "TRUSTED"] as const) {
+          const [dto] = await mapMessagesToDto([reply], reply.sectionId, role);
+          assertEqual(
+            plain(dto.replyTo),
+            { id: hiddenParent.messageId, authorName: "", authorAvatar: null, content: "", hidden: true },
+            `${role ?? "guest"}: hidden reply parent is a placeholder`
+          );
+          const [multi] = await mapMessagesToDtoMultiSection([reply], role);
+          assertEqual(
+            plain(multi.replyTo),
+            plain(dto.replyTo),
+            `${role ?? "guest"}: search maps the hidden parent the same way`
+          );
+        }
+        const [admin] = await mapMessagesToDto([reply], reply.sectionId, "ADMINISTRATOR");
+        assert(
+          admin.replyTo?.hidden === undefined && admin.replyTo?.id === hiddenParent.messageId,
+          "administrator still sees the hidden parent's preview"
+        );
+      }
     }
   }
 

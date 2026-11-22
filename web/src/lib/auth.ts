@@ -1,4 +1,4 @@
-import NextAuth from "next-auth";
+import NextAuth, { type Session } from "next-auth";
 import Discord from "next-auth/providers/discord";
 import { redirect } from "next/navigation";
 import type { AppRole } from "@prisma/client";
@@ -279,6 +279,21 @@ export async function resolveLiveRole(
   } catch {
     return fallback;
   }
+}
+
+/**
+ * The role a read path filters content by. Re-reads the DB role like the
+ * gates below, so a demoted admin stops seeing hidden messages without
+ * signing out; a guest is null.
+ */
+export async function resolveViewerRole(
+  session: Session | null
+): Promise<SessionRole> {
+  // SAFETY: session.user.role is set from the DB AppRole enum in the session
+  // callback (or the ADMINISTRATOR fallback above).
+  const role = (session?.user?.role as SessionRole | undefined) ?? null;
+  const discordId = session?.user?.discordId;
+  return discordId ? resolveLiveRole(discordId, role) : role;
 }
 
 /** Require signed-in user with role >= minRole. Re-reads DB role. */

@@ -28,10 +28,9 @@ import {
   type SearchCursor,
 } from "@/lib/searchPaging";
 import { mapMessagesToDtoMultiSection, type MessageDto } from "@/lib/messages";
-import { auth } from "@/lib/auth";
+import { auth, resolveViewerRole } from "@/lib/auth";
 import { canAccessAdmin } from "@/lib/roles";
 import { recordSearchEvent } from "@/lib/analytics/searchEvents";
-import type { AppRole } from "@prisma/client";
 
 const MAX_RESULTS = 50;
 const CACHE_TTL_MS = 60_000;
@@ -256,11 +255,7 @@ export async function GET(req: NextRequest) {
   }
 
   const session = await auth();
-  const role =
-    // SAFETY: the session role is written by the auth callback from the DB
-    // role column, whose values are the AppRole enum; the cast only bridges
-    // next-auth's string-typed session field.
-    (session?.user?.role as AppRole | null | undefined) ?? null;
+  const role = await resolveViewerRole(session);
   const isAdmin = canAccessAdmin(role);
 
   const cacheKey = [
@@ -548,7 +543,7 @@ export async function GET(req: NextRequest) {
           .map((r) => byId.get(r.id))
           .filter((r): r is NonNullable<typeof r> => Boolean(r));
         const counts = new Map(rows.map((r) => [r.id, r.reactionCount]));
-        const dtos = await mapMessagesToDtoMultiSection(ordered);
+        const dtos = await mapMessagesToDtoMultiSection(ordered, role);
         const rowById = new Map(ordered.map((r) => [r.id, r]));
         return dtos.flatMap((message) => {
           const row = rowById.get(message.id);

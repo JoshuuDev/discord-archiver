@@ -1,7 +1,7 @@
 import { notFound } from "next/navigation";
-import type { AppRole, Prisma } from "@prisma/client";
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { auth } from "@/lib/auth";
+import { auth, resolveViewerRole } from "@/lib/auth";
 import { visibleMessageWhere } from "@/lib/messageVisibility";
 import { MessageList } from "@/components/MessageList";
 import { mapMessagesToDto, MESSAGE_PAGE_SIZE } from "@/lib/messages";
@@ -28,10 +28,7 @@ export default async function SectionPage({ params }: Props) {
 
   // Non-admins never receive hidden messages
   const session = await auth();
-  const role =
-    // SAFETY: the session role is written by the auth callback from the DB
-    // role column, whose values are the AppRole enum.
-    (session?.user?.role as AppRole | null | undefined) ?? null;
+  const role = await resolveViewerRole(session);
 
   const messageWhere: Prisma.MessageWhereInput = {
     sectionId: id,
@@ -50,7 +47,7 @@ export default async function SectionPage({ params }: Props) {
 
   const hasMore = rows.length > MESSAGE_PAGE_SIZE;
   const page = hasMore ? rows.slice(0, MESSAGE_PAGE_SIZE) : rows;
-  const messages = await mapMessagesToDto(page, id);
+  const messages = await mapMessagesToDto(page, id, role);
   const nextCursor = hasMore ? page[page.length - 1]?.id ?? null : null;
 
   return (

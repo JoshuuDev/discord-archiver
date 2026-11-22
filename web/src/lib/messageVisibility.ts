@@ -12,10 +12,27 @@
 import type { Prisma } from "@prisma/client";
 import { canAccessAdmin, type SessionRole } from "@/lib/roles";
 
+export function canSeeHiddenMessages(role: SessionRole | undefined): boolean {
+  return canAccessAdmin(role ?? null);
+}
+
+/**
+ * The same rule for a message loaded by id rather than through
+ * `visibleMessageWhere` (a reply parent): `override` is its content override,
+ * or null when it has none.
+ */
+export function isHiddenFromViewer(
+  role: SessionRole | undefined,
+  override: { hidden: boolean; deletedAt?: Date | null } | null | undefined
+): boolean {
+  if (canSeeHiddenMessages(role)) return false;
+  return Boolean(override?.hidden) && !override?.deletedAt;
+}
+
 export function visibleMessageWhere(
   role: SessionRole | undefined
 ): Prisma.MessageWhereInput {
-  if (canAccessAdmin(role ?? null)) return {};
+  if (canSeeHiddenMessages(role)) return {};
 
   // `AND` rather than a top-level `OR`: callers add their own `OR` for paging
   // windows, and spreading this must not let theirs replace the guard.

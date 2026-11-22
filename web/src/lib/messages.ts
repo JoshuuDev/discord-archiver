@@ -4,6 +4,8 @@ import { prisma } from "@/lib/db";
 import { getMinioUrl } from "@/lib/utils";
 import { collectEmojiIds } from "@/lib/discordMarkdown";
 import { loadAttachmentDerivatives } from "@/lib/imageDerivatives";
+import { isHiddenFromViewer } from "@/lib/messageVisibility";
+import type { SessionRole } from "@/lib/roles";
 import {
   loadRemoteImageMap,
   rewriteEmbedImageUrls,
@@ -54,6 +56,13 @@ export interface ReplyPreviewDto {
   authorName: string;
   authorAvatar: string | null;
   content: string;
+  /** The parent is hidden from this viewer: no author or content is sent. */
+  hidden?: true;
+}
+
+/** What a viewer who may not see the hidden parent of a reply receives. */
+export function hiddenReplyPreview(id: string): ReplyPreviewDto {
+  return { id, authorName: "", authorAvatar: null, content: "", hidden: true };
 }
 
 export interface MentionNames {
@@ -551,7 +560,8 @@ export async function resolveEmojiUrls(contents: string[]): Promise<Record<strin
 
 export async function loadReplyPreviews(
   replyToIds: (string | null | undefined)[],
-  overrideMap: Map<string, { nickname: string | null; avatarKey: string | null }>
+  overrideMap: Map<string, { nickname: string | null; avatarKey: string | null }>,
+  role: SessionRole
 ): Promise<Map<string, ReplyPreviewDto>> {
   const ids = [...new Set(replyToIds.filter((id): id is string => Boolean(id)))];
   if (ids.length === 0) return new Map();
@@ -565,14 +575,20 @@ export async function loadReplyPreviews(
       authorUsername: true,
       authorDisplayName: true,
       authorAvatarUrl: true,
+      contentOverride: { select: { hidden: true, deletedAt: true } },
     },
   });
 
-  const avatarCacheMap = await loadAvatarCacheMap(
-    parents.map((p) => p.authorId)
-  );
   const map = new Map<string, ReplyPreviewDto>();
-  for (const p of parents) {
+  const visibleParents = parents.filter((p) => {
+    if (!isHiddenFromViewer(role, p.contentOverride)) return true;
+    map.set(p.id, hiddenReplyPreview(p.id));
+    return false;
+  });
+  const avatarCacheMap = await loadAvatarCacheMap(
+    visibleParents.map((p) => p.authorId)
+  );
+  for (const p of visibleParents) {
     const ov = overrideMap.get(p.authorId);
     map.set(p.id, {
       id: p.id,
@@ -716,9 +732,10 @@ export async function loadOverlayMap(
  */
 export async function mapMessagesToDto(
   messages: DbMessage[],
-  sectionId: string
+  sectionId: string,
+  role: SessionRole
 ): Promise<MessageDto[]> {
-  return buildMessageDtos(messages, [sectionId]);
+  return buildMessageDtos(messages, [sectionId], role);
 }
 
 /**
@@ -728,17 +745,24 @@ export async function mapMessagesToDto(
  * result row for one would be a dead end.
  */
 export async function mapMessagesToDtoMultiSection(
-  messages: DbMessage[]
+  messages: DbMessage[],
+  role: SessionRole
 ): Promise<MessageDto[]> {
   return buildMessageDtos(
     messages.filter((m) => Boolean(m.sectionId)),
-    []
+    [],
+    role
   );
 }
 
+/**
+ * `role` is the viewer's: callers pass the same role they filtered `messages`
+ * with, and it decides whether a hidden reply parent may be previewed.
+ */
 async function buildMessageDtos(
   messages: DbMessage[],
-  sectionIds: string[]
+  sectionIds: string[],
+  role: SessionRole
 ): Promise<MessageDto[]> {
   // Overlays are resolved per section, so the section set is the union of what
   // the caller named and what the rows actually reference.
@@ -765,9 +789,9 @@ async function buildMessageDtos(
     authorDisplayName: string | null;
     authorAvatarUrl: string | null;
   };
-  let parents: ParentRow[] = [];
+  let loadedParents: ParentRow[] = [];
   if (parentIds.length) {
-    parents = await prisma.message.findMany({
+    loadedParents = await prisma.message.findMany({
       where: { id: { in: [...new Set(parentIds)] } },
       select: {
         id: true,
@@ -779,7 +803,6 @@ async function buildMessageDtos(
       },
     });
   }
-  const replyAuthorIds = parents.map((p) => p.authorId);
 
   // Collect mention snowflakes from content, embeds, reply parents, and raw.mentions
   const userIdSet = new Set<string>();
@@ -806,7 +829,7 @@ async function buildMessageDtos(
   >();
   const overrideIds = [
     ...messages.map((m) => m.id),
-    ...parents.map((p) => p.id),
+    ...loadedParents.map((p) => p.id),
   ];
   if (overrideIds.length) {
     try {
@@ -826,6 +849,17 @@ async function buildMessageDtos(
       // table may not exist mid-migration
     }
   }
+
+  // Reply parents are loaded by id, not through `visibleMessageWhere`, so a
+  // parent hidden from this viewer is dropped here: nothing of it (text,
+  // mentions, author) may reach the DTOs, only a placeholder preview.
+  const hiddenParentIds = new Set(
+    loadedParents
+      .filter((p) => isHiddenFromViewer(role, contentOvMap.get(p.id)))
+      .map((p) => p.id)
+  );
+  const parents = loadedParents.filter((p) => !hiddenParentIds.has(p.id));
+  const replyAuthorIds = parents.map((p) => p.authorId);
 
   for (const m of messages) {
     const raw = parsedRaw.get(m.id) ?? EMPTY_RAW;
@@ -937,6 +971,9 @@ async function buildMessageDtos(
       fullReplyMap.set(`${sectionKey}|${p.id}`, preview);
       if (!replyByParent.has(p.id)) replyByParent.set(p.id, preview);
     }
+  }
+  for (const id of hiddenParentIds) {
+    replyByParent.set(id, hiddenReplyPreview(id));
   }
   const replyFor = (sectionId: string | null, parentId: string) =>
     fullReplyMap.get(`${sectionId ?? ""}|${parentId}`) ??
