@@ -279,6 +279,18 @@ export async function resolveLiveRole(
   }
 }
 
+/**
+ * Role of the current viewer for read paths (hidden-message visibility,
+ * search scope). Re-reads the DB role: the JWT's role is only refreshed at
+ * sign-in or on an explicit session update, so a demoted admin's token would
+ * otherwise keep its old role until it expires.
+ */
+export async function getViewerRole(): Promise<SessionRole> {
+  const user = await getSessionUser();
+  if (!user) return null;
+  return resolveLiveRole(user.discordId, user.role);
+}
+
 /** Require signed-in user with role >= minRole. Re-reads DB role. */
 export async function requireRole(minRole: AppRole) {
   const user = await getSessionUser();

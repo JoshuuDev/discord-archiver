@@ -174,7 +174,7 @@ Local lab (HTTP, no certs): keep `SITE_ADDRESS=localhost`,
 
 5. In Discord: `/extract` in a channel (guild Server Admin **or** listed in `ADMIN_USER_IDS` / `ADMIN_ROLE_IDS`).
    - Same server: optional `channel` picker, or defaults to the current channel.
-   - Another server the bot is in: pass `channel_id` (right‑click channel → Copy Channel ID; enable Developer Mode if needed). `channel_id` overrides `channel`.
+   - Another server the bot is in: pass `channel_id` (right‑click channel → Copy Channel ID; enable Developer Mode if needed). `channel_id` overrides `channel`. A channel in a different server is only accepted when that server is in `ALLOWED_GUILD_IDS` or you are in `ADMIN_USER_IDS`/`ADMIN_ROLE_IDS`.
    - To backfill forwards / slash-command metadata / reaction users on already-archived messages: `/extract force:true` (optionally with `after`).
 
 6. Open **http://localhost/archive** – public reader (via Caddy).  

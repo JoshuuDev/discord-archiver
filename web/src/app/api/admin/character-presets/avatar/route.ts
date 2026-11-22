@@ -1,6 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireCapability } from "@/lib/auth";
-import { storeUploadedAvatar } from "@/lib/avatarUpload";
+import {
+  storeUploadedAvatar,
+  UnsupportedAvatarFormatError,
+} from "@/lib/avatarUpload";
 import { AVATAR_MAX_UPLOAD_BYTES, formatMb } from "@/lib/imageLimits";
 import { getMinioUrl } from "@/lib/utils";
 
@@ -35,12 +38,19 @@ export async function POST(req: NextRequest) {
   }
 
   const buffer = Buffer.from(await file.arrayBuffer());
-  const stored = await storeUploadedAvatar({
-    buffer,
-    contentType: file.type,
-    scope: "preset",
-    ownerId: presetId ?? null,
-  });
+  let stored;
+  try {
+    stored = await storeUploadedAvatar({
+      buffer,
+      scope: "preset",
+      ownerId: presetId ?? null,
+    });
+  } catch (err) {
+    if (err instanceof UnsupportedAvatarFormatError) {
+      return NextResponse.json({ error: err.message }, { status: 400 });
+    }
+    throw err;
+  }
 
   return NextResponse.json({
     ok: true,

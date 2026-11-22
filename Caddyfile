@@ -21,6 +21,11 @@
 		# Last-Modified/ETag alone leave browsers revalidating on almost every
 		# page load.
 		header Cache-Control "public, max-age=31536000, immutable"
+		# Stored objects are served on the archive's origin. If one is ever
+		# opened as a document (an SVG, an HTML attachment), sandbox it so its
+		# script cannot run with the reader's cookies. <img>/<video> embeds are
+		# unaffected.
+		header Content-Security-Policy "sandbox"
 		reverse_proxy minio:9000
 	}
 
