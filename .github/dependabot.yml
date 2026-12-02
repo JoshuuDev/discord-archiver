@@ -5,6 +5,9 @@ updates:
     schedule:
       interval: monthly
     groups:
+      prisma:
+        patterns: ["prisma", "@prisma/*"]
+        update-types: ["major"]
       safe-updates:
         patterns: ["*"]
         update-types: ["minor", "patch"]
@@ -12,7 +15,14 @@ updates:
     directory: /bot
     schedule:
       interval: monthly
+    ignore:
+      # Types track the Node 24 runtime, so skip @types/node majors.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
+      prisma:
+        patterns: ["prisma", "@prisma/*"]
+        update-types: ["major"]
       safe-updates:
         patterns: ["*"]
         update-types: ["minor", "patch"]
@@ -20,7 +30,14 @@ updates:
     directory: /web
     schedule:
       interval: monthly
+    ignore:
+      # Types track the Node 24 runtime, so skip @types/node majors.
+      - dependency-name: "@types/node"
+        update-types: ["version-update:semver-major"]
     groups:
+      prisma:
+        patterns: ["prisma", "@prisma/*"]
+        update-types: ["major"]
       safe-updates:
         patterns: ["*"]
         update-types: ["minor", "patch"]
