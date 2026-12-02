@@ -22,9 +22,14 @@ import { BASE_PATH } from "@/lib/basePath";
 
 const SESSION_MAX_AGE = 30 * 24 * 60 * 60; // seconds; Auth.js default
 
-/** Accepts only same-origin absolute paths (rejects "//evil" and non-paths). */
+/**
+ * Accepts only same-origin absolute paths. Rejects "//evil", non-paths, and any
+ * backslash ("/\\evil" is treated as "//evil" by browsers).
+ */
 function safeRedirectPath(next: string | null): string {
-  if (next && next.startsWith("/") && !next.startsWith("//")) return next;
+  if (next && next.startsWith("/") && !next.startsWith("//") && !next.includes("\\")) {
+    return next;
+  }
   return `${BASE_PATH}/admin`;
 }
 

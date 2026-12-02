@@ -59,3 +59,30 @@ export function adminUserIdsFromEnv(): string[] {
 export function isEnvAdmin(discordId: string): boolean {
   return adminUserIdsFromEnv().includes(discordId);
 }
+
+/** discordId of the synthetic loopback-only admin minted by /api/admin/local-login. */
+export const LOCAL_ADMIN_ID = "local";
+
+/**
+ * Outcome of reading a user's role from the DB: the row's role, `null` when
+ * there is no AppUser row, or `"error"` when the read itself failed.
+ */
+export type RoleLookup = AppRole | null | "error";
+
+/**
+ * Decide the live role for a request. Fails closed: a missing AppUser row or
+ * a failed DB read yields no role (guest), never the JWT's cached role, so a
+ * removed admin or a DB blip cannot keep elevated access. Exceptions:
+ * ADMIN_USER_IDS are always ADMINISTRATOR, and the synthetic local admin (no
+ * AppUser row by design) keeps the role its token was minted with.
+ */
+export function decideLiveRole(
+  discordId: string,
+  tokenRole: SessionRole,
+  lookup: RoleLookup
+): SessionRole {
+  if (isEnvAdmin(discordId)) return "ADMINISTRATOR";
+  if (discordId === LOCAL_ADMIN_ID) return tokenRole;
+  if (lookup === "error" || lookup === null) return null;
+  return lookup;
+}

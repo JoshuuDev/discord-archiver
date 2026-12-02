@@ -3,19 +3,22 @@ import { auth } from "@/lib/auth";
 import { clientIp } from "@/lib/clientIp";
 import {
   contactSchema,
-  createRateLimiter,
   isSpam,
   requiresLogin,
   sendContactEmail,
   type SessionIdentity,
 } from "@/lib/contact";
+import { createRateLimiter } from "@/lib/searchGuards";
 
-// Per-IP sliding window: 3 messages per hour. In-memory is fine — the web
-// app is a single long-lived container.
-const contactLimiter = createRateLimiter(3, 60 * 60 * 1000);
+// Per-IP: a burst of 3 messages, refilled at 3 per hour. In-memory is fine —
+// the web app is a single long-lived container.
+const contactLimiter = createRateLimiter({
+  capacity: 3,
+  refillPerSecond: 3 / 3600,
+});
 
 export async function POST(req: NextRequest) {
-  if (!contactLimiter.allow(clientIp(req))) {
+  if (!contactLimiter.take(clientIp(req))) {
     return NextResponse.json(
       { error: "Too many messages. Please try again later." },
       { status: 429 }

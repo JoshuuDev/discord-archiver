@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { clientIp } from "@/lib/clientIp";
-import { createRateLimiter } from "@/lib/contact";
+import { createRateLimiter } from "@/lib/searchGuards";
 import { eventBatchSchema, handleTrackEvent } from "@/lib/analytics/events";
 
 export const dynamic = "force-dynamic";
@@ -11,11 +11,12 @@ export const dynamic = "force-dynamic";
  * Rate-limited per IP (in-memory — single long-lived container, same
  * rationale as the contact limiter), zod-validated, best-effort writes.
  */
-const limiter = createRateLimiter(120, 60_000);
+// Bursts of up to 120 events, refilled at 120 per minute.
+const limiter = createRateLimiter({ capacity: 120, refillPerSecond: 2 });
 
 export async function POST(req: NextRequest) {
   const ip = clientIp(req);
-  if (!limiter.allow(ip)) {
+  if (!limiter.take(ip)) {
     return NextResponse.json({ ok: false, error: "rate limited" }, { status: 429 });
   }
 

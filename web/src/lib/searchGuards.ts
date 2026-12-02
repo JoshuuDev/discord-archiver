@@ -61,7 +61,8 @@ export type RateLimiter = {
 /**
  * Token bucket per key. `capacity` is the burst size and `refillPerSecond` the
  * sustained rate; a key starts full so the first request from an address is
- * never refused.
+ * never refused. The one in-memory limiter for the app (search, contact,
+ * analytics events): valid because web runs as a single long-lived container.
  */
 export function createRateLimiter(opts: {
   capacity: number;

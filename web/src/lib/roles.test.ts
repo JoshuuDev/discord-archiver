@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import {
   canAccessAdmin,
   canAccessEditor,
+  decideLiveRole,
   hasMinRole,
+  LOCAL_ADMIN_ID,
   parseAppRole,
   roleRank,
 } from "./roles";
@@ -32,3 +34,22 @@ assert.equal(isHiddenFromViewer(null, { hidden: true, deletedAt: new Date() }), 
 assert.equal(isHiddenFromViewer(null, null), false);
 
 console.log("roles.test.ts: all passed");
+
+// Live role fails closed: no row or a failed read means guest, never the token role.
+{
+  const prev = process.env.ADMIN_USER_IDS;
+  process.env.ADMIN_USER_IDS = "999";
+  try {
+    assert.equal(decideLiveRole("123", "TRUSTED", "USER"), "USER", "DB role wins over token (demotion)");
+    assert.equal(decideLiveRole("123", "USER", "ADMINISTRATOR"), "ADMINISTRATOR", "DB role wins over token (promotion)");
+    assert.equal(decideLiveRole("123", "ADMINISTRATOR", null), null, "missing AppUser row denies");
+    assert.equal(decideLiveRole("123", "ADMINISTRATOR", "error"), null, "failed DB read denies");
+    assert.equal(decideLiveRole("999", null, "error"), "ADMINISTRATOR", "env admin survives a failed read");
+    assert.equal(decideLiveRole("999", "USER", "USER"), "ADMINISTRATOR", "env admin forced");
+    assert.equal(decideLiveRole(LOCAL_ADMIN_ID, "ADMINISTRATOR", null), "ADMINISTRATOR", "local admin keeps token role");
+    assert.equal(decideLiveRole(LOCAL_ADMIN_ID, null, null), null, "local id without a token role gets nothing");
+  } finally {
+    if (prev === undefined) delete process.env.ADMIN_USER_IDS;
+    else process.env.ADMIN_USER_IDS = prev;
+  }
+}

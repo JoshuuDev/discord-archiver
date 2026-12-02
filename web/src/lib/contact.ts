@@ -181,25 +181,3 @@ export async function sendContactEmail(
     throw new Error(`Resend API error ${res.status}: ${detail}`);
   }
 }
-
-/**
- * Sliding-window rate limiter, in-memory. Valid because the web app is a
- * single long-lived container (no horizontal scaling).
- */
-export function createRateLimiter(max: number, windowMs: number) {
-  const hits = new Map<string, number[]>();
-  return {
-    /** Returns false when `key` has exceeded `max` hits in the window. */
-    allow(key: string): boolean {
-      const now = Date.now();
-      const recent = (hits.get(key) ?? []).filter((t) => now - t < windowMs);
-      if (recent.length >= max) {
-        hits.set(key, recent);
-        return false;
-      }
-      recent.push(now);
-      hits.set(key, recent);
-      return true;
-    },
-  };
-}
