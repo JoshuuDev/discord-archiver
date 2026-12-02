@@ -10,6 +10,11 @@ import {
 } from "@/lib/overlay";
 import { getMinioUrl } from "@/lib/utils";
 import type { CharacterSplit } from "@prisma/client";
+import {
+  readJsonBody,
+  splitDeleteSchema,
+  splitUpdateSchema,
+} from "@/lib/editorRequests";
 
 /** A character may cover several ranges (one row each) — cap the fan-out. */
 const MAX_RANGES = 20;
@@ -126,9 +131,10 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  const body = await req.json();
-  // SAFETY: all fields are optional here and read defensively (?? existing /
-  // !== undefined) below, so no unchecked access follows the cast.
+  const parsed = await readJsonBody(req, splitUpdateSchema);
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  }
   const {
     ranges: rawRanges,
     startMessageId,
@@ -137,15 +143,7 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     avatarKey,
     characterPresetId: requestPresetId,
     baseSectionVersion,
-  } = body as {
-    ranges?: RangeInput[];
-    startMessageId?: string;
-    endMessageId?: string;
-    nickname?: string;
-    avatarKey?: string | null;
-    characterPresetId?: string | null;
-    baseSectionVersion?: number | null;
-  };
+  } = parsed.data;
 
   const group = await loadCharacterGroup(existing);
   const groupIds = group.map((g) => g.id);
@@ -367,13 +365,12 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  let baseSectionVersion: number | null = null;
-  try {
-    const body = await req.json();
-    baseSectionVersion = body.baseSectionVersion ?? null;
-  } catch {
-    // empty body ok
+  // The body is optional here: no body = no conflict check.
+  const parsed = await readJsonBody(req, splitDeleteSchema, { allowEmpty: true });
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error }, { status: parsed.status });
   }
+  const baseSectionVersion = parsed.data.baseSectionVersion ?? null;
 
   const bump = await bumpSectionVersion(existing.sectionId, baseSectionVersion);
   if (!bump.ok) {
