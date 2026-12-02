@@ -63,6 +63,7 @@
     "@types/node": "^24",
     "@types/react": "^19",
     "@types/react-dom": "^19",
+    "@typescript/typescript6": "^6.0.2",
     "eslint": "^9.39.5",
     "eslint-config-next": "16.3.0",
     "oxlint": "^1.78.0",
