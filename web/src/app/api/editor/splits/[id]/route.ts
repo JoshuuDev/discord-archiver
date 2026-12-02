@@ -3,13 +3,14 @@ import { requireEditor } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { resolveCharacterPresetId } from "@/lib/characterPresets";
 import {
-  bumpSectionVersion,
   compareMessageIds,
-  invalidateOverlayCache,
+  OverlaySaveRejected,
+  overlaySaveResponse,
   rangesOverlap,
+  withOverlayBump,
 } from "@/lib/overlay";
 import { getMinioUrl } from "@/lib/utils";
-import type { CharacterSplit } from "@prisma/client";
+import type { CharacterSplit, Prisma } from "@prisma/client";
 import {
   readJsonBody,
   splitDeleteSchema,
@@ -68,8 +69,11 @@ function normalizeRanges(
  * the same display fields. A character saved from several ranges is several
  * rows, and edits/deletes apply to the whole set. The addressed row is first.
  */
-async function loadCharacterGroup(row: CharacterSplit): Promise<CharacterSplit[]> {
-  const rows = await prisma.characterSplit.findMany({
+async function loadCharacterGroup(
+  row: CharacterSplit,
+  db: Prisma.TransactionClient = prisma
+): Promise<CharacterSplit[]> {
+  const rows = await db.characterSplit.findMany({
     where: {
       sectionId: row.sectionId,
       discordUserId: row.discordUserId,
@@ -81,6 +85,18 @@ async function loadCharacterGroup(row: CharacterSplit): Promise<CharacterSplit[]
     orderBy: { startMessageId: "asc" },
   });
   return [row, ...rows.filter((r) => r.id !== row.id)];
+}
+
+/** Re-read a split under the save's lock; 404 if a concurrent save removed it. */
+async function loadLiveSplit(
+  tx: Prisma.TransactionClient,
+  id: string
+): Promise<CharacterSplit> {
+  const row = await tx.characterSplit.findUnique({ where: { id } });
+  if (!row || row.deletedAt) {
+    throw new OverlaySaveRejected({ error: "Not found" }, 404);
+  }
+  return row;
 }
 
 /** GET — load a character split (for edit form prefill) */
@@ -145,9 +161,6 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     baseSectionVersion,
   } = parsed.data;
 
-  const group = await loadCharacterGroup(existing);
-  const groupIds = group.map((g) => g.id);
-
   // The ranges this character should cover afterwards. Absent payload = keep
   // the existing spans and only rename / re-picture the character.
   let wantedRanges: NormalizedRange[] | null = null;
@@ -189,25 +202,6 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
       );
     }
 
-    // Other characters of this user must not overlap the new spans.
-    const others = await prisma.characterSplit.findMany({
-      where: {
-        sectionId: existing.sectionId,
-        discordUserId: existing.discordUserId,
-        deletedAt: null,
-        id: { notIn: groupIds },
-      },
-    });
-    for (const r of wantedRanges) {
-      for (const e of others) {
-        if (rangesOverlap(r.start, r.end, e.startMessageId, e.endMessageId)) {
-          return NextResponse.json(
-            { error: "Range overlaps another character for this user." },
-            { status: 400 }
-          );
-        }
-      }
-    }
   }
 
   const finalNickname = nickname?.trim() || existing.nickname;
@@ -230,126 +224,156 @@ export async function PATCH(req: NextRequest, ctx: Ctx) {
     );
   }
 
-  const bump = await bumpSectionVersion(
-    existing.sectionId,
-    baseSectionVersion ?? null
-  );
-  if (!bump.ok) {
-    return NextResponse.json(
-      { error: "Conflict", version: bump.version },
-      { status: 409 }
-    );
-  }
+  // Bump, overlap check and writes commit together; the bump's row lock makes a
+  // concurrent save for this section wait, then see this one's rows.
+  let addressed: CharacterSplit;
+  try {
+    addressed = await withOverlayBump(
+      { scope: "section", sectionId: existing.sectionId },
+      baseSectionVersion ?? null,
+      async (tx) => {
+        const current = await loadLiveSplit(tx, id);
+        const group = await loadCharacterGroup(current, tx);
+        const groupIds = group.map((g) => g.id);
 
-  const before = {
-    nickname: existing.nickname,
-    avatarKey: existing.avatarKey,
-    characterPresetId: existing.characterPresetId,
-    ranges: group.map((g) => ({
-      startMessageId: g.startMessageId,
-      endMessageId: g.endMessageId,
-    })),
-  };
-
-  /** Fields every row of this character gets on save. */
-  const displayFields = {
-    nickname: finalNickname,
-    avatarKey: finalAvatarKey,
-    characterPresetId: presetRes.characterPresetId,
-    updatedById: user.discordId,
-  };
-  const displayUpdate = { ...displayFields, version: { increment: 1 } };
-
-  let finalRanges: NormalizedRange[] = group.map((g) => ({
-    start: g.startMessageId,
-    end: g.endMessageId,
-  }));
-  let addressed = existing;
-
-  if (wantedRanges) {
-    // Reuse the character's rows (addressed row first), creating rows only for
-    // extra ranges and soft-deleting rows the new set no longer needs.
-    const reuseIds = [...groupIds];
-    const results = await prisma.$transaction(
-      wantedRanges.map((r, i) => {
-        const reuseId = reuseIds[i];
-        if (reuseId) {
-          return prisma.characterSplit.update({
-            where: { id: reuseId },
-            data: {
-              startMessageId: r.start,
-              endMessageId: r.end,
-              ...displayUpdate,
+        if (wantedRanges) {
+          // Other characters of this user must not overlap the new spans.
+          const others = await tx.characterSplit.findMany({
+            where: {
+              sectionId: current.sectionId,
+              discordUserId: current.discordUserId,
+              deletedAt: null,
+              id: { notIn: groupIds },
             },
           });
+          for (const r of wantedRanges) {
+            for (const e of others) {
+              if (rangesOverlap(r.start, r.end, e.startMessageId, e.endMessageId)) {
+                throw new OverlaySaveRejected(
+                  { error: "Range overlaps another character for this user." },
+                  400
+                );
+              }
+            }
+          }
         }
-        return prisma.characterSplit.create({
+
+        const before = {
+          nickname: current.nickname,
+          avatarKey: current.avatarKey,
+          characterPresetId: current.characterPresetId,
+          ranges: group.map((g) => ({
+            startMessageId: g.startMessageId,
+            endMessageId: g.endMessageId,
+          })),
+        };
+
+        /** Fields every row of this character gets on save. */
+        const displayFields = {
+          nickname: finalNickname,
+          avatarKey: finalAvatarKey,
+          characterPresetId: presetRes.characterPresetId,
+          updatedById: user.discordId,
+        };
+        const displayUpdate = { ...displayFields, version: { increment: 1 } };
+
+        let finalRanges: NormalizedRange[] = group.map((g) => ({
+          start: g.startMessageId,
+          end: g.endMessageId,
+        }));
+        let saved = current;
+
+        if (wantedRanges) {
+          // Reuse the character's rows (addressed row first), creating rows only for
+          // extra ranges and soft-deleting rows the new set no longer needs.
+          const reuseIds = [...groupIds];
+          const results: CharacterSplit[] = [];
+          for (const [i, r] of wantedRanges.entries()) {
+            const reuseId = reuseIds[i];
+            results.push(
+              reuseId
+                ? await tx.characterSplit.update({
+                    where: { id: reuseId },
+                    data: {
+                      startMessageId: r.start,
+                      endMessageId: r.end,
+                      ...displayUpdate,
+                    },
+                  })
+                : await tx.characterSplit.create({
+                    data: {
+                      sectionId: current.sectionId,
+                      discordUserId: current.discordUserId,
+                      startMessageId: r.start,
+                      endMessageId: r.end,
+                      createdById: user.discordId,
+                      ...displayFields,
+                    },
+                  })
+            );
+          }
+
+          const staleIds = reuseIds.slice(wantedRanges.length);
+          if (staleIds.length) {
+            await tx.characterSplit.updateMany({
+              where: { id: { in: staleIds } },
+              data: {
+                deletedAt: new Date(),
+                version: { increment: 1 },
+                updatedById: user.discordId,
+              },
+            });
+          }
+
+          saved = results[0];
+          finalRanges = wantedRanges;
+        } else {
+          // Rename / re-picture only: apply to every row of this character.
+          saved = await tx.characterSplit.update({
+            where: { id },
+            data: displayUpdate,
+          });
+          if (groupIds.length > 1) {
+            await tx.characterSplit.updateMany({
+              where: { id: { in: groupIds.slice(1) } },
+              data: displayUpdate,
+            });
+          }
+        }
+
+        await tx.editEvent.create({
           data: {
-            sectionId: existing.sectionId,
-            discordUserId: existing.discordUserId,
-            startMessageId: r.start,
-            endMessageId: r.end,
-            createdById: user.discordId,
-            ...displayFields,
+            sectionId: current.sectionId,
+            type: "SPLIT_UPDATE",
+            entityType: "CharacterSplit",
+            entityId: saved.id,
+            authorId: user.discordId,
+            summary: `Updated character “${finalNickname}”${
+              finalRanges.length > 1 ? ` (${finalRanges.length} ranges)` : ""
+            }`,
+            payloadBefore: before,
+            payloadAfter: {
+              nickname: finalNickname,
+              avatarKey: finalAvatarKey,
+              characterPresetId: presetRes.characterPresetId,
+              startMessageId: finalRanges[0].start,
+              endMessageId: finalRanges[0].end,
+              ranges: finalRanges.map((r) => ({
+                startMessageId: r.start,
+                endMessageId: r.end,
+              })),
+            },
           },
         });
-      })
+
+        return saved;
+      }
     );
-
-    const staleIds = reuseIds.slice(wantedRanges.length);
-    if (staleIds.length) {
-      await prisma.characterSplit.updateMany({
-        where: { id: { in: staleIds } },
-        data: {
-          deletedAt: new Date(),
-          version: { increment: 1 },
-          updatedById: user.discordId,
-        },
-      });
-    }
-
-    addressed = results[0];
-    finalRanges = wantedRanges;
-  } else {
-    // Rename / re-picture only: apply to every row of this character.
-    addressed = await prisma.characterSplit.update({
-      where: { id },
-      data: displayUpdate,
-    });
-    if (groupIds.length > 1) {
-      await prisma.characterSplit.updateMany({
-        where: { id: { in: groupIds.slice(1) } },
-        data: displayUpdate,
-      });
-    }
+  } catch (err) {
+    if (err instanceof OverlaySaveRejected) return overlaySaveResponse(err);
+    throw err;
   }
 
-  await prisma.editEvent.create({
-    data: {
-      sectionId: existing.sectionId,
-      type: "SPLIT_UPDATE",
-      entityType: "CharacterSplit",
-      entityId: addressed.id,
-      authorId: user.discordId,
-      summary: `Updated character “${finalNickname}”${
-        finalRanges.length > 1 ? ` (${finalRanges.length} ranges)` : ""
-      }`,
-      payloadBefore: before,
-      payloadAfter: {
-        nickname: finalNickname,
-        avatarKey: finalAvatarKey,
-        characterPresetId: presetRes.characterPresetId,
-        startMessageId: finalRanges[0].start,
-        endMessageId: finalRanges[0].end,
-        ranges: finalRanges.map((r) => ({
-          startMessageId: r.start,
-          endMessageId: r.end,
-        })),
-      },
-    },
-  });
-
-  invalidateOverlayCache();
   return NextResponse.json({ ok: true, split: addressed });
 }
 
@@ -372,52 +396,58 @@ export async function DELETE(req: NextRequest, ctx: Ctx) {
   }
   const baseSectionVersion = parsed.data.baseSectionVersion ?? null;
 
-  const bump = await bumpSectionVersion(existing.sectionId, baseSectionVersion);
-  if (!bump.ok) {
-    return NextResponse.json(
-      { error: "Conflict", version: bump.version },
-      { status: 409 }
+  let deleted: number;
+  try {
+    deleted = await withOverlayBump(
+      { scope: "section", sectionId: existing.sectionId },
+      baseSectionVersion,
+      async (tx) => {
+        const current = await loadLiveSplit(tx, id);
+        const group = await loadCharacterGroup(current, tx);
+
+        await tx.characterSplit.updateMany({
+          where: { id: { in: group.map((g) => g.id) } },
+          data: {
+            deletedAt: new Date(),
+            version: { increment: 1 },
+            updatedById: user.discordId,
+          },
+        });
+
+        await tx.editEvent.create({
+          data: {
+            sectionId: current.sectionId,
+            type: "SPLIT_DELETE",
+            entityType: "CharacterSplit",
+            entityId: id,
+            authorId: user.discordId,
+            summary: `Deleted character “${current.nickname}”${
+              group.length > 1 ? ` (${group.length} ranges)` : ""
+            }`,
+            payloadBefore: {
+              nickname: current.nickname,
+              avatarKey: current.avatarKey,
+              characterPresetId: current.characterPresetId,
+              startMessageId: current.startMessageId,
+              endMessageId: current.endMessageId,
+              ranges: group.map((g) => ({
+                startMessageId: g.startMessageId,
+                endMessageId: g.endMessageId,
+              })),
+              discordUserId: current.discordUserId,
+              sectionId: current.sectionId,
+            },
+            payloadAfter: { deleted: true },
+          },
+        });
+
+        return group.length;
+      }
     );
+  } catch (err) {
+    if (err instanceof OverlaySaveRejected) return overlaySaveResponse(err);
+    throw err;
   }
 
-  const group = await loadCharacterGroup(existing);
-
-  await prisma.characterSplit.updateMany({
-    where: { id: { in: group.map((g) => g.id) } },
-    data: {
-      deletedAt: new Date(),
-      version: { increment: 1 },
-      updatedById: user.discordId,
-    },
-  });
-
-  await prisma.editEvent.create({
-    data: {
-      sectionId: existing.sectionId,
-      type: "SPLIT_DELETE",
-      entityType: "CharacterSplit",
-      entityId: id,
-      authorId: user.discordId,
-      summary: `Deleted character “${existing.nickname}”${
-        group.length > 1 ? ` (${group.length} ranges)` : ""
-      }`,
-      payloadBefore: {
-        nickname: existing.nickname,
-        avatarKey: existing.avatarKey,
-        characterPresetId: existing.characterPresetId,
-        startMessageId: existing.startMessageId,
-        endMessageId: existing.endMessageId,
-        ranges: group.map((g) => ({
-          startMessageId: g.startMessageId,
-          endMessageId: g.endMessageId,
-        })),
-        discordUserId: existing.discordUserId,
-        sectionId: existing.sectionId,
-      },
-      payloadAfter: { deleted: true },
-    },
-  });
-
-  invalidateOverlayCache();
-  return NextResponse.json({ ok: true, deleted: group.length });
+  return NextResponse.json({ ok: true, deleted });
 }

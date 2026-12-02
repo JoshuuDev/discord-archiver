@@ -428,70 +428,215 @@ export function rangesOverlap(
   );
 }
 
-export async function bumpSectionVersion(
+// ─── Concurrency watermarks ──────────────────────────────────────────────────
+//
+// Every overlay scope (section, campaign/chapter, global) has a version row. An
+// editor sends the version it loaded; a save succeeds only if that is still the
+// current version, and bumps it. The check-and-bump is one conditional UPDATE,
+// so two saves from the same base can never both pass: the second one waits on
+// the row lock, re-checks `version = expected` after the first commits, and
+// matches nothing.
+//
+// Saves run the bump and their writes in one transaction (`withOverlayBump`), so
+// a save that is rejected or fails after the bump rolls the bump back, and the
+// row lock taken by the bump serializes writers of the same scope until commit.
+
+export type OverlayBumpResult =
+  | { ok: true; version: number }
+  | { ok: false; version: number };
+
+/** The version row an edit is checked against. */
+export type OverlayWatermark =
+  | { scope: "section"; sectionId: string }
+  | { scope: "chapter"; chapterId: string }
+  | { scope: "global" };
+
+type Db = Prisma.TransactionClient;
+
+/** Watermark of a speaker override row's own scope. */
+export function speakerWatermark(row: {
+  sectionId: string | null;
+  chapterId: string | null;
+}): OverlayWatermark {
+  if (row.sectionId) return { scope: "section", sectionId: row.sectionId };
+  if (row.chapterId) return { scope: "chapter", chapterId: row.chapterId };
+  return { scope: "global" };
+}
+
+function watermarkOps(db: Db, wm: OverlayWatermark) {
+  const increment = { version: { increment: 1 } };
+  switch (wm.scope) {
+    case "section": {
+      const key = { sectionId: wm.sectionId };
+      return {
+        ensure: () =>
+          db.sectionOverlayMeta.createMany({
+            data: [{ ...key, version: 0 }],
+            skipDuplicates: true,
+          }),
+        bump: (expected: number | null) =>
+          db.sectionOverlayMeta.updateMany({
+            where: expected == null ? key : { ...key, version: expected },
+            data: increment,
+          }),
+        read: () => db.sectionOverlayMeta.findUnique({ where: key }),
+      };
+    }
+    case "chapter": {
+      const key = { chapterId: wm.chapterId };
+      return {
+        ensure: () =>
+          db.chapterOverlayMeta.createMany({
+            data: [{ ...key, version: 0 }],
+            skipDuplicates: true,
+          }),
+        bump: (expected: number | null) =>
+          db.chapterOverlayMeta.updateMany({
+            where: expected == null ? key : { ...key, version: expected },
+            data: increment,
+          }),
+        read: () => db.chapterOverlayMeta.findUnique({ where: key }),
+      };
+    }
+    case "global": {
+      const key = { id: "global" };
+      return {
+        ensure: () =>
+          db.globalOverlayMeta.createMany({
+            data: [{ ...key, version: 0 }],
+            skipDuplicates: true,
+          }),
+        bump: (expected: number | null) =>
+          db.globalOverlayMeta.updateMany({
+            where: expected == null ? key : { ...key, version: expected },
+            data: increment,
+          }),
+        read: () => db.globalOverlayMeta.findUnique({ where: key }),
+      };
+    }
+  }
+}
+
+/**
+ * Check-and-bump a watermark inside the caller's transaction. `expected` null
+ * skips the check (always bumps). Does not invalidate the overlay cache; the
+ * caller does that after commit.
+ */
+export async function bumpOverlayVersion(
+  db: Db,
+  wm: OverlayWatermark,
+  expectedVersion: number | null
+): Promise<OverlayBumpResult> {
+  const ops = watermarkOps(db, wm);
+  // First edit of a scope: create the row at 0. ON CONFLICT DO NOTHING, so two
+  // first edits racing here cannot fail with a unique violation.
+  await ops.ensure();
+  const { count } = await ops.bump(expectedVersion);
+  const version = (await ops.read())?.version ?? 0;
+  return count > 0 ? { ok: true, version } : { ok: false, version };
+}
+
+/** Current version of a watermark (0 if it was never bumped). */
+export async function readOverlayVersion(wm: OverlayWatermark): Promise<number> {
+  return (await watermarkOps(prisma, wm).read())?.version ?? 0;
+}
+
+/**
+ * A save refused inside `withOverlayBump`: the transaction rolls back (so the
+ * version bump is undone) and the route answers with `body` and `status`.
+ */
+export type OverlaySaveRejectedBody = { error: string; version?: number };
+
+export class OverlaySaveRejected extends Error {
+  constructor(
+    readonly body: OverlaySaveRejectedBody,
+    readonly status: number
+  ) {
+    super(body.error);
+    this.name = "OverlaySaveRejected";
+  }
+}
+
+/** The 409 every editor route returns when its base version is stale. */
+export function overlayConflict(version: number): OverlaySaveRejected {
+  return new OverlaySaveRejected({ error: "Conflict", version }, 409);
+}
+
+/** The response for a refused save. */
+export function overlaySaveResponse(err: OverlaySaveRejected): Response {
+  return Response.json(err.body, { status: err.status });
+}
+
+/**
+ * Run an overlay save atomically: bump `wm` (rejecting with a 409 if
+ * `expectedVersion` is stale), then `write`, all in one transaction. Throwing
+ * from `write` (e.g. `OverlaySaveRejected`) rolls back the bump with it. The
+ * overlay cache is invalidated only after a successful commit. `wm` null runs
+ * `write` in a transaction without a watermark.
+ *
+ * A unique-constraint violation from `write` means a concurrent save created
+ * the same row first; it is reported as a 409 conflict like a stale base.
+ */
+export async function withOverlayBump<T>(
+  wm: OverlayWatermark | null,
+  expectedVersion: number | null,
+  write: (tx: Db, version: number | null) => Promise<T>
+): Promise<T> {
+  let result: T;
+  try {
+    result = await prisma.$transaction(async (tx) => {
+      let version: number | null = null;
+      if (wm) {
+        const bump = await bumpOverlayVersion(tx, wm, expectedVersion);
+        if (!bump.ok) throw overlayConflict(bump.version);
+        version = bump.version;
+      }
+      return write(tx, version);
+    });
+  } catch (err) {
+    if (
+      wm &&
+      err instanceof Prisma.PrismaClientKnownRequestError &&
+      err.code === "P2002"
+    ) {
+      throw overlayConflict(await readOverlayVersion(wm));
+    }
+    throw err;
+  }
+  invalidateOverlayCache();
+  return result;
+}
+
+async function bumpStandalone(
+  wm: OverlayWatermark,
+  expectedVersion: number | null
+): Promise<OverlayBumpResult> {
+  const res = await prisma.$transaction((tx) =>
+    bumpOverlayVersion(tx, wm, expectedVersion)
+  );
+  if (res.ok) invalidateOverlayCache();
+  return res;
+}
+
+/** Bump a section watermark on its own (no accompanying write). */
+export function bumpSectionVersion(
   sectionId: string,
   expectedVersion: number | null
-): Promise<{ ok: true; version: number } | { ok: false; version: number }> {
-  return prisma.$transaction(async (tx) => {
-    let meta = await tx.sectionOverlayMeta.findUnique({ where: { sectionId } });
-    if (!meta) {
-      meta = await tx.sectionOverlayMeta.create({
-        data: { sectionId, version: 0 },
-      });
-    }
-    if (expectedVersion != null && meta.version !== expectedVersion) {
-      return { ok: false as const, version: meta.version };
-    }
-    const updated = await tx.sectionOverlayMeta.update({
-      where: { sectionId },
-      data: { version: { increment: 1 } },
-    });
-    invalidateOverlayCache();
-    return { ok: true as const, version: updated.version };
-  });
+): Promise<OverlayBumpResult> {
+  return bumpStandalone({ scope: "section", sectionId }, expectedVersion);
 }
 
-export async function bumpChapterVersion(
+/** Bump a campaign (chapter) watermark on its own (no accompanying write). */
+export function bumpChapterVersion(
   chapterId: string,
   expectedVersion: number | null
-): Promise<{ ok: true; version: number } | { ok: false; version: number }> {
-  return prisma.$transaction(async (tx) => {
-    let meta = await tx.chapterOverlayMeta.findUnique({ where: { chapterId } });
-    if (!meta) {
-      meta = await tx.chapterOverlayMeta.create({
-        data: { chapterId, version: 0 },
-      });
-    }
-    if (expectedVersion != null && meta.version !== expectedVersion) {
-      return { ok: false as const, version: meta.version };
-    }
-    const updated = await tx.chapterOverlayMeta.update({
-      where: { chapterId },
-      data: { version: { increment: 1 } },
-    });
-    invalidateOverlayCache();
-    return { ok: true as const, version: updated.version };
-  });
+): Promise<OverlayBumpResult> {
+  return bumpStandalone({ scope: "chapter", chapterId }, expectedVersion);
 }
 
-export async function bumpGlobalVersion(
+/** Bump the global watermark on its own (no accompanying write). */
+export function bumpGlobalVersion(
   expectedVersion: number | null
-): Promise<{ ok: true; version: number } | { ok: false; version: number }> {
-  return prisma.$transaction(async (tx) => {
-    let meta = await tx.globalOverlayMeta.findUnique({ where: { id: "global" } });
-    if (!meta) {
-      meta = await tx.globalOverlayMeta.create({
-        data: { id: "global", version: 0 },
-      });
-    }
-    if (expectedVersion != null && meta.version !== expectedVersion) {
-      return { ok: false as const, version: meta.version };
-    }
-    const updated = await tx.globalOverlayMeta.update({
-      where: { id: "global" },
-      data: { version: { increment: 1 } },
-    });
-    invalidateOverlayCache();
-    return { ok: true as const, version: updated.version };
-  });
+): Promise<OverlayBumpResult> {
+  return bumpStandalone({ scope: "global" }, expectedVersion);
 }

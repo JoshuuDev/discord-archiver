@@ -12,6 +12,7 @@
     "test:mentions": "npx --yes tsx src/lib/messages.mentions.test.ts",
     "test:roles": "npx --yes tsx src/lib/roles.test.ts",
     "test:overlay": "npx --yes tsx src/lib/overlay.test.ts",
+    "test:overlay-concurrency": "npx --yes tsx src/lib/overlay.concurrency.test.ts",
     "test:search": "npx --yes tsx src/lib/searchQuery.test.ts",
     "test:where": "npx --yes tsx src/lib/searchWhere.test.ts",
     "test:identity": "npx --yes tsx src/lib/searchIdentity.test.ts",

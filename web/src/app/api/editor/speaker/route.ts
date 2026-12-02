@@ -7,13 +7,14 @@ import {
   resolveCharacterPresetId,
 } from "@/lib/characterPresets";
 import {
-  bumpChapterVersion,
-  bumpGlobalVersion,
-  bumpSectionVersion,
-  invalidateOverlayCache,
+  OverlaySaveRejected,
+  overlaySaveResponse,
   pickSpeakerOverride,
   speakerScopeColumns,
   speakerScopeOf,
+  speakerWatermark,
+  withOverlayBump,
+  type OverlayWatermark,
   type SpeakerScope,
 } from "@/lib/overlay";
 import { getMinioUrl } from "@/lib/utils";
@@ -29,6 +30,20 @@ function parseScope(value: unknown, sectionId: string | null): SpeakerScope {
     return value;
   }
   return sectionId ? "section" : "global";
+}
+
+/** The client's base version for the watermark being written. */
+function baseVersionFor(
+  wm: OverlayWatermark,
+  bases: {
+    baseSectionVersion?: number | null;
+    baseChapterVersion?: number | null;
+    baseGlobalVersion?: number | null;
+  }
+): number | null {
+  if (wm.scope === "section") return bases.baseSectionVersion ?? null;
+  if (wm.scope === "chapter") return bases.baseChapterVersion ?? null;
+  return bases.baseGlobalVersion ?? null;
 }
 
 /**
@@ -152,143 +167,130 @@ export async function POST(req: NextRequest) {
 
   const cols = speakerScopeColumns(scope, { sectionId: sid, chapterId });
 
+  const wm = speakerWatermark(cols);
+  const bases = { baseSectionVersion, baseChapterVersion, baseGlobalVersion };
+
   // Concurrency — bump only the watermark of the scope being written, so a
   // campaign edit never conflicts with a section-scoped editor (and vice versa).
-  if (cols.sectionId) {
-    const bump = await bumpSectionVersion(cols.sectionId, baseSectionVersion ?? null);
-    if (!bump.ok) {
-      return NextResponse.json(
-        { error: "Conflict", version: bump.version },
-        { status: 409 }
-      );
-    }
-  } else if (cols.chapterId) {
-    const bump = await bumpChapterVersion(cols.chapterId, baseChapterVersion ?? null);
-    if (!bump.ok) {
-      return NextResponse.json(
-        { error: "Conflict", version: bump.version },
-        { status: 409 }
-      );
-    }
-  } else {
-    const bump = await bumpGlobalVersion(baseGlobalVersion ?? null);
-    if (!bump.ok) {
-      return NextResponse.json(
-        { error: "Conflict", version: bump.version },
-        { status: 409 }
-      );
-    }
-  }
+  // The bump, the override write and the edit event commit together: a save that
+  // is refused below rolls its bump back, and the bump's row lock makes a second
+  // save of the same scope wait, then see this one's row instead of adding one.
+  let saved;
+  try {
+    saved = await withOverlayBump(wm, baseVersionFor(wm, bases), async (tx) => {
+      // Scope columns are spelled out (explicit nulls) so each scope keeps exactly
+      // one row per user; a soft-deleted row for this scope is revived. An active
+      // row wins over a deleted one (older data may hold both for global scope).
+      const existing = await tx.speakerOverride.findFirst({
+        where: {
+          discordUserId,
+          sectionId: cols.sectionId,
+          chapterId: cols.chapterId,
+        },
+        orderBy: [
+          { deletedAt: { sort: "desc", nulls: "first" } },
+          { updatedAt: "desc" },
+        ],
+      });
 
-  // Scope columns are spelled out (explicit nulls) so each scope keeps exactly one
-  // row per user; a soft-deleted row for this scope is revived.
-  const existing = await prisma.speakerOverride.findFirst({
-    where: {
-      discordUserId,
-      sectionId: cols.sectionId,
-      chapterId: cols.chapterId,
-    },
-  });
+      const finalNickname =
+        nickname === undefined ? (existing?.nickname ?? null) : nickname;
+      const finalAvatarKey =
+        avatarKey === undefined ? (existing?.avatarKey ?? null) : avatarKey || null;
 
-  const finalNickname =
-    nickname === undefined ? (existing?.nickname ?? null) : nickname;
-  const finalAvatarKey =
-    avatarKey === undefined ? (existing?.avatarKey ?? null) : avatarKey || null;
-
-  const presetRes = await resolveCharacterPresetId({
-    requestPresetId,
-    existingPresetId: existing?.characterPresetId ?? null,
-    nickname: finalNickname,
-    avatarKey: finalAvatarKey,
-    finalAvatarKey,
-    finalNickname,
-    actorId: user.discordId,
-  });
-  if (!presetRes.ok) {
-    return NextResponse.json(
-      { error: presetRes.error },
-      { status: presetRes.status }
-    );
-  }
-
-  const before = existing
-    ? {
-        nickname: existing.nickname,
-        avatarKey: existing.avatarKey,
-        characterPresetId: existing.characterPresetId,
-        sectionId: existing.sectionId,
-        chapterId: existing.chapterId,
-        scope: speakerScopeOf(existing),
-        deletedAt: existing.deletedAt,
+      const presetRes = await resolveCharacterPresetId({
+        requestPresetId,
+        existingPresetId: existing?.characterPresetId ?? null,
+        nickname: finalNickname,
+        avatarKey: finalAvatarKey,
+        finalAvatarKey,
+        finalNickname,
+        actorId: user.discordId,
+      });
+      if (!presetRes.ok) {
+        throw new OverlaySaveRejected({ error: presetRes.error }, presetRes.status);
       }
-    : null;
 
-  let record;
-  if (existing) {
-    record = await prisma.speakerOverride.update({
-      where: { id: existing.id },
-      data: {
-        nickname: finalNickname,
-        avatarKey: finalAvatarKey,
-        characterPresetId: presetRes.characterPresetId,
-        version: { increment: 1 },
-        updatedById: user.discordId,
-        deletedAt: null,
-      },
+      const before = existing
+        ? {
+            nickname: existing.nickname,
+            avatarKey: existing.avatarKey,
+            characterPresetId: existing.characterPresetId,
+            sectionId: existing.sectionId,
+            chapterId: existing.chapterId,
+            scope: speakerScopeOf(existing),
+            deletedAt: existing.deletedAt,
+          }
+        : null;
+
+      const record = existing
+        ? await tx.speakerOverride.update({
+            where: { id: existing.id },
+            data: {
+              nickname: finalNickname,
+              avatarKey: finalAvatarKey,
+              characterPresetId: presetRes.characterPresetId,
+              version: { increment: 1 },
+              updatedById: user.discordId,
+              deletedAt: null,
+            },
+          })
+        : await tx.speakerOverride.create({
+            data: {
+              discordUserId,
+              sectionId: cols.sectionId,
+              chapterId: cols.chapterId,
+              nickname: finalNickname,
+              avatarKey: finalAvatarKey,
+              characterPresetId: presetRes.characterPresetId,
+              createdById: user.discordId,
+              updatedById: user.discordId,
+            },
+          });
+
+      const scopeLabel =
+        scope === "section" ? "session" : scope === "campaign" ? "campaign" : "global";
+
+      await tx.editEvent.create({
+        data: {
+          // Section- AND campaign-scoped edits are filed under the section the
+          // editor worked in (so Recent Edits can show and revert them); global
+          // edits stay unassigned, as before.
+          sectionId: scope === "global" ? null : sid,
+          type: "SPEAKER_UPSERT",
+          entityType: "SpeakerOverride",
+          entityId: record.id,
+          authorId: user.discordId,
+          summary: `Speaker override for ${discordUserId} (${scopeLabel}): ${record.nickname || "(no nick)"}`,
+          payloadBefore: before ?? undefined,
+          payloadAfter: {
+            nickname: record.nickname,
+            avatarKey: record.avatarKey,
+            characterPresetId: record.characterPresetId,
+            sectionId: record.sectionId,
+            chapterId: record.chapterId,
+            scope,
+            discordUserId,
+          },
+        },
+      });
+
+      return { record, characterPresetId: presetRes.characterPresetId };
     });
-  } else {
-    record = await prisma.speakerOverride.create({
-      data: {
-        discordUserId,
-        sectionId: cols.sectionId,
-        chapterId: cols.chapterId,
-        nickname: finalNickname,
-        avatarKey: finalAvatarKey,
-        characterPresetId: presetRes.characterPresetId,
-        createdById: user.discordId,
-        updatedById: user.discordId,
-      },
-    });
+  } catch (err) {
+    if (err instanceof OverlaySaveRejected) return overlaySaveResponse(err);
+    throw err;
   }
 
-  const scopeLabel =
-    scope === "section" ? "session" : scope === "campaign" ? "campaign" : "global";
-
-  await prisma.editEvent.create({
-    data: {
-      // Section- AND campaign-scoped edits are filed under the section the editor
-      // worked in (so Recent Edits can show and revert them); global edits stay
-      // unassigned, as before.
-      sectionId: scope === "global" ? null : sid,
-      type: "SPEAKER_UPSERT",
-      entityType: "SpeakerOverride",
-      entityId: record.id,
-      authorId: user.discordId,
-      summary: `Speaker override for ${discordUserId} (${scopeLabel}): ${record.nickname || "(no nick)"}`,
-      payloadBefore: before ?? undefined,
-      payloadAfter: {
-        nickname: record.nickname,
-        avatarKey: record.avatarKey,
-        characterPresetId: record.characterPresetId,
-        sectionId: record.sectionId,
-        chapterId: record.chapterId,
-        scope,
-        discordUserId,
-      },
-    },
-  });
-
-  invalidateOverlayCache();
-
-  if (presetRes.characterPresetId) {
+  if (saved.characterPresetId) {
     try {
-      await recordPresetUsage(user.discordId, presetRes.characterPresetId);
+      await recordPresetUsage(user.discordId, saved.characterPresetId);
     } catch {
       /* usage is best-effort */
     }
   }
 
-  return NextResponse.json({ ok: true, override: record, scope });
+  return NextResponse.json({ ok: true, override: saved.record, scope });
 }
 
 /** DELETE — soft-delete speaker override */
@@ -314,69 +316,50 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "Not found" }, { status: 404 });
   }
 
-  // Bump the watermark of the row's own scope.
-  if (existing.sectionId) {
-    const bump = await bumpSectionVersion(
-      existing.sectionId,
-      baseSectionVersion ?? null
-    );
-    if (!bump.ok) {
-      return NextResponse.json(
-        { error: "Conflict", version: bump.version },
-        { status: 409 }
-      );
-    }
-  } else if (existing.chapterId) {
-    const bump = await bumpChapterVersion(
-      existing.chapterId,
-      baseChapterVersion ?? null
-    );
-    if (!bump.ok) {
-      return NextResponse.json(
-        { error: "Conflict", version: bump.version },
-        { status: 409 }
-      );
-    }
-  } else {
-    const bump = await bumpGlobalVersion(baseGlobalVersion ?? null);
-    if (!bump.ok) {
-      return NextResponse.json(
-        { error: "Conflict", version: bump.version },
-        { status: 409 }
-      );
-    }
+  // Bump the watermark of the row's own scope, in the same transaction as the
+  // soft-delete so a refused delete leaves the version alone.
+  const wm = speakerWatermark(existing);
+  const bases = { baseSectionVersion, baseChapterVersion, baseGlobalVersion };
+  try {
+    await withOverlayBump(wm, baseVersionFor(wm, bases), async (tx) => {
+      // Re-checked under the bump's lock: a concurrent delete already won.
+      const { count } = await tx.speakerOverride.updateMany({
+        where: { id, deletedAt: null },
+        data: {
+          deletedAt: new Date(),
+          version: { increment: 1 },
+          updatedById: user.discordId,
+        },
+      });
+      if (count === 0) {
+        throw new OverlaySaveRejected({ error: "Not found" }, 404);
+      }
+
+      await tx.editEvent.create({
+        data: {
+          sectionId: existing.sectionId,
+          type: "SPEAKER_DELETE",
+          entityType: "SpeakerOverride",
+          entityId: existing.id,
+          authorId: user.discordId,
+          summary: `Removed ${speakerScopeOf(existing)} speaker override for ${existing.discordUserId}`,
+          payloadBefore: {
+            nickname: existing.nickname,
+            avatarKey: existing.avatarKey,
+            characterPresetId: existing.characterPresetId,
+            sectionId: existing.sectionId,
+            chapterId: existing.chapterId,
+            scope: speakerScopeOf(existing),
+            discordUserId: existing.discordUserId,
+          },
+          payloadAfter: { deleted: true },
+        },
+      });
+    });
+  } catch (err) {
+    if (err instanceof OverlaySaveRejected) return overlaySaveResponse(err);
+    throw err;
   }
 
-  const record = await prisma.speakerOverride.update({
-    where: { id },
-    data: {
-      deletedAt: new Date(),
-      version: { increment: 1 },
-      updatedById: user.discordId,
-    },
-  });
-
-  await prisma.editEvent.create({
-    data: {
-      sectionId: existing.sectionId,
-      type: "SPEAKER_DELETE",
-      entityType: "SpeakerOverride",
-      entityId: record.id,
-      authorId: user.discordId,
-      summary: `Removed ${speakerScopeOf(existing)} speaker override for ${existing.discordUserId}`,
-      payloadBefore: {
-        nickname: existing.nickname,
-        avatarKey: existing.avatarKey,
-        characterPresetId: existing.characterPresetId,
-        sectionId: existing.sectionId,
-        chapterId: existing.chapterId,
-        scope: speakerScopeOf(existing),
-        discordUserId: existing.discordUserId,
-      },
-      payloadAfter: { deleted: true },
-    },
-  });
-
-  invalidateOverlayCache();
   return NextResponse.json({ ok: true });
 }

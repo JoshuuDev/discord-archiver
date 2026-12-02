@@ -3,10 +3,11 @@ import { requireEditor } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { resolveCharacterPresetId } from "@/lib/characterPresets";
 import {
-  bumpSectionVersion,
   compareMessageIds,
-  invalidateOverlayCache,
+  OverlaySaveRejected,
+  overlaySaveResponse,
   rangesOverlap,
+  withOverlayBump,
 } from "@/lib/overlay";
 import { readJsonBody, splitCreateSchema } from "@/lib/editorRequests";
 
@@ -108,28 +109,6 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const existing = await prisma.characterSplit.findMany({
-    where: {
-      sectionId,
-      discordUserId,
-      deletedAt: null,
-    },
-  });
-
-  for (const r of ranges) {
-    for (const e of existing) {
-      if (rangesOverlap(r.start, r.end, e.startMessageId, e.endMessageId)) {
-        return NextResponse.json(
-          {
-            error:
-              "This range overlaps an existing character for the same user. Edit or delete the other character first.",
-          },
-          { status: 400 }
-        );
-      }
-    }
-  }
-
   const finalNickname = nickname.trim();
   const finalAvatarKey = avatarKey ?? null;
 
@@ -149,58 +128,89 @@ export async function POST(req: NextRequest) {
     );
   }
 
-  const bump = await bumpSectionVersion(sectionId, baseSectionVersion ?? null);
-  if (!bump.ok) {
-    return NextResponse.json(
-      { error: "Conflict", version: bump.version },
-      { status: 409 }
+  // Bump, overlap check and writes commit together. The bump locks the section's
+  // version row, so a concurrent save for this section waits here and then sees
+  // these rows in its own overlap check.
+  let records;
+  try {
+    records = await withOverlayBump(
+      { scope: "section", sectionId },
+      baseSectionVersion ?? null,
+      async (tx) => {
+        const existing = await tx.characterSplit.findMany({
+          where: {
+            sectionId,
+            discordUserId,
+            deletedAt: null,
+          },
+        });
+
+        for (const r of ranges) {
+          for (const e of existing) {
+            if (rangesOverlap(r.start, r.end, e.startMessageId, e.endMessageId)) {
+              throw new OverlaySaveRejected(
+                {
+                  error:
+                    "This range overlaps an existing character for the same user. Edit or delete the other character first.",
+                },
+                400
+              );
+            }
+          }
+        }
+
+        const created = [];
+        for (const r of ranges) {
+          created.push(
+            await tx.characterSplit.create({
+              data: {
+                sectionId,
+                discordUserId,
+                startMessageId: r.start,
+                endMessageId: r.end,
+                nickname: finalNickname,
+                avatarKey: finalAvatarKey,
+                characterPresetId: presetRes.characterPresetId,
+                createdById: user.discordId,
+                updatedById: user.discordId,
+              },
+            })
+          );
+        }
+
+        await tx.editEvent.create({
+          data: {
+            sectionId,
+            type: "SPLIT_CREATE",
+            entityType: "CharacterSplit",
+            entityId: created[0].id,
+            authorId: user.discordId,
+            summary: `Character “${finalNickname}” for ${discordUserId}${
+              ranges.length > 1 ? ` (${ranges.length} ranges)` : ""
+            }`,
+            payloadAfter: {
+              nickname: finalNickname,
+              avatarKey: finalAvatarKey,
+              characterPresetId: presetRes.characterPresetId,
+              startMessageId: ranges[0].start,
+              endMessageId: ranges[0].end,
+              ranges: ranges.map((r) => ({
+                startMessageId: r.start,
+                endMessageId: r.end,
+              })),
+              discordUserId,
+              sectionId,
+            },
+          },
+        });
+
+        return created;
+      }
     );
+  } catch (err) {
+    if (err instanceof OverlaySaveRejected) return overlaySaveResponse(err);
+    throw err;
   }
 
-  const records = await prisma.$transaction(
-    ranges.map((r) =>
-      prisma.characterSplit.create({
-        data: {
-          sectionId,
-          discordUserId,
-          startMessageId: r.start,
-          endMessageId: r.end,
-          nickname: finalNickname,
-          avatarKey: finalAvatarKey,
-          characterPresetId: presetRes.characterPresetId,
-          createdById: user.discordId,
-          updatedById: user.discordId,
-        },
-      })
-    )
-  );
-
-  await prisma.editEvent.create({
-    data: {
-      sectionId,
-      type: "SPLIT_CREATE",
-      entityType: "CharacterSplit",
-      entityId: records[0].id,
-      authorId: user.discordId,
-      summary: `Character “${finalNickname}” for ${discordUserId}${
-        ranges.length > 1 ? ` (${ranges.length} ranges)` : ""
-      }`,
-      payloadAfter: {
-        nickname: finalNickname,
-        avatarKey: finalAvatarKey,
-        characterPresetId: presetRes.characterPresetId,
-        startMessageId: ranges[0].start,
-        endMessageId: ranges[0].end,
-        ranges: ranges.map((r) => ({
-          startMessageId: r.start,
-          endMessageId: r.end,
-        })),
-        discordUserId,
-        sectionId,
-      },
-    },
-  });
-
-  invalidateOverlayCache();
   return NextResponse.json({ ok: true, splits: records, split: records[0] });
 }

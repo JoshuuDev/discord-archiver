@@ -4,10 +4,11 @@ import type { SpeakerOverride } from "@prisma/client";
 import { requireEditor } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import {
-  bumpChapterVersion,
-  bumpGlobalVersion,
-  bumpSectionVersion,
-  invalidateOverlayCache,
+  OverlaySaveRejected,
+  overlaySaveResponse,
+  speakerWatermark,
+  withOverlayBump,
+  type OverlayWatermark,
 } from "@/lib/overlay";
 import { editRevertSchema, readJsonBody } from "@/lib/editorRequests";
 
@@ -66,164 +67,149 @@ export async function POST(req: NextRequest) {
     if (!speakerEntity) {
       return NextResponse.json({ error: "Entity gone" }, { status: 404 });
     }
-    if (speakerEntity.sectionId) {
-      const bump = await bumpSectionVersion(speakerEntity.sectionId, null);
-      if (!bump.ok) {
-        return NextResponse.json(
-          { error: "Conflict", version: bump.version },
-          { status: 409 }
-        );
-      }
-    } else if (speakerEntity.chapterId) {
-      const bump = await bumpChapterVersion(speakerEntity.chapterId, null);
-      if (!bump.ok) {
-        return NextResponse.json(
-          { error: "Conflict", version: bump.version },
-          { status: 409 }
-        );
-      }
-    } else {
-      await bumpGlobalVersion(null);
-    }
-  } else if (event.sectionId) {
-    const bump = await bumpSectionVersion(event.sectionId, null);
-    if (!bump.ok) {
-      return NextResponse.json(
-        { error: "Conflict", version: bump.version },
-        { status: 409 }
-      );
-    }
   }
+  const wm: OverlayWatermark | null = speakerEntity
+    ? speakerWatermark(speakerEntity)
+    : event.sectionId
+      ? { scope: "section", sectionId: event.sectionId }
+      : null;
 
-  if (event.entityType === "SpeakerOverride") {
-    const entity = speakerEntity;
-    if (!entity) {
-      return NextResponse.json({ error: "Entity gone" }, { status: 404 });
-    }
+  // The bump and the revert's writes commit together, so a revert that fails
+  // part-way leaves neither the rows nor the version changed.
+  try {
+    await withOverlayBump(wm, null, async (tx) => {
+      if (event.entityType === "SpeakerOverride") {
+        const entity = speakerEntity;
+        if (!entity) {
+          throw new OverlaySaveRejected({ error: "Entity gone" }, 404);
+        }
 
-    if (event.type === "SPEAKER_UPSERT") {
-      if (!before) {
-        // was create → soft-delete
-        await prisma.speakerOverride.update({
-          where: { id: entity.id },
-          data: {
-            deletedAt: new Date(),
-            version: { increment: 1 },
-            updatedById: user.discordId,
-          },
+        if (event.type === "SPEAKER_UPSERT") {
+          if (!before) {
+            // was create → soft-delete
+            await tx.speakerOverride.update({
+              where: { id: entity.id },
+              data: {
+                deletedAt: new Date(),
+                version: { increment: 1 },
+                updatedById: user.discordId,
+              },
+            });
+          } else {
+            await tx.speakerOverride.update({
+              where: { id: entity.id },
+              data: {
+                nickname: before.nickname ?? null,
+                avatarKey: before.avatarKey ?? null,
+                characterPresetId:
+                  before.characterPresetId !== undefined
+                    ? before.characterPresetId ?? null
+                    : entity.characterPresetId,
+                chapterId:
+                  before.chapterId !== undefined
+                    ? before.chapterId ?? null
+                    : entity.chapterId,
+                deletedAt: null,
+                version: { increment: 1 },
+                updatedById: user.discordId,
+              },
+            });
+          }
+        } else if (event.type === "SPEAKER_DELETE" && before) {
+          await tx.speakerOverride.update({
+            where: { id: entity.id },
+            data: {
+              nickname: before.nickname ?? null,
+              avatarKey: before.avatarKey ?? null,
+              characterPresetId:
+                before.characterPresetId !== undefined
+                  ? before.characterPresetId ?? null
+                  : entity.characterPresetId,
+              chapterId:
+                before.chapterId !== undefined
+                  ? before.chapterId ?? null
+                  : entity.chapterId,
+              deletedAt: null,
+              version: { increment: 1 },
+              updatedById: user.discordId,
+            },
+          });
+        }
+      } else if (event.entityType === "CharacterSplit") {
+        const entity = await tx.characterSplit.findUnique({
+          where: { id: event.entityId },
         });
+        if (!entity) {
+          throw new OverlaySaveRejected({ error: "Entity gone" }, 404);
+        }
+
+        if (event.type === "SPLIT_CREATE" || (event.type === "SPLIT_UPDATE" && !before)) {
+          await tx.characterSplit.update({
+            where: { id: entity.id },
+            data: {
+              deletedAt: new Date(),
+              version: { increment: 1 },
+              updatedById: user.discordId,
+            },
+          });
+        } else if (event.type === "SPLIT_UPDATE" && before) {
+          await tx.characterSplit.update({
+            where: { id: entity.id },
+            data: {
+              nickname: before.nickname || entity.nickname,
+              avatarKey: before.avatarKey ?? null,
+              characterPresetId:
+                before.characterPresetId !== undefined
+                  ? before.characterPresetId ?? null
+                  : entity.characterPresetId,
+              startMessageId: before.startMessageId || entity.startMessageId,
+              endMessageId: before.endMessageId || entity.endMessageId,
+              deletedAt: null,
+              version: { increment: 1 },
+              updatedById: user.discordId,
+            },
+          });
+        } else if (event.type === "SPLIT_DELETE" && before) {
+          await tx.characterSplit.update({
+            where: { id: entity.id },
+            data: {
+              nickname: before.nickname || entity.nickname,
+              avatarKey: before.avatarKey ?? null,
+              characterPresetId:
+                before.characterPresetId !== undefined
+                  ? before.characterPresetId ?? null
+                  : entity.characterPresetId,
+              startMessageId: before.startMessageId || entity.startMessageId,
+              endMessageId: before.endMessageId || entity.endMessageId,
+              deletedAt: null,
+              version: { increment: 1 },
+              updatedById: user.discordId,
+            },
+          });
+        }
       } else {
-        await prisma.speakerOverride.update({
-          where: { id: entity.id },
-          data: {
-            nickname: before.nickname ?? null,
-            avatarKey: before.avatarKey ?? null,
-            characterPresetId:
-              before.characterPresetId !== undefined
-                ? before.characterPresetId ?? null
-                : entity.characterPresetId,
-            chapterId:
-              before.chapterId !== undefined
-                ? before.chapterId ?? null
-                : entity.chapterId,
-            deletedAt: null,
-            version: { increment: 1 },
-            updatedById: user.discordId,
-          },
-        });
+        throw new OverlaySaveRejected({ error: "Unknown entity type" }, 400);
       }
-    } else if (event.type === "SPEAKER_DELETE" && before) {
-      await prisma.speakerOverride.update({
-        where: { id: entity.id },
-        data: {
-          nickname: before.nickname ?? null,
-          avatarKey: before.avatarKey ?? null,
-          characterPresetId:
-            before.characterPresetId !== undefined
-              ? before.characterPresetId ?? null
-              : entity.characterPresetId,
-          chapterId:
-            before.chapterId !== undefined
-              ? before.chapterId ?? null
-              : entity.chapterId,
-          deletedAt: null,
-          version: { increment: 1 },
-          updatedById: user.discordId,
-        },
-      });
-    }
-  } else if (event.entityType === "CharacterSplit") {
-    const entity = await prisma.characterSplit.findUnique({
-      where: { id: event.entityId },
-    });
-    if (!entity) {
-      return NextResponse.json({ error: "Entity gone" }, { status: 404 });
-    }
 
-    if (event.type === "SPLIT_CREATE" || (event.type === "SPLIT_UPDATE" && !before)) {
-      await prisma.characterSplit.update({
-        where: { id: entity.id },
+      await tx.editEvent.create({
         data: {
-          deletedAt: new Date(),
-          version: { increment: 1 },
-          updatedById: user.discordId,
+          sectionId: event.sectionId,
+          type: "REVERT",
+          entityType: event.entityType,
+          entityId: event.entityId,
+          authorId: user.discordId,
+          summary: `Reverted: ${event.summary}`,
+          payloadBefore: after ?? undefined,
+          payloadAfter: before ?? { revertedFrom: event.id },
         },
       });
-    } else if (event.type === "SPLIT_UPDATE" && before) {
-      await prisma.characterSplit.update({
-        where: { id: entity.id },
-        data: {
-          nickname: before.nickname || entity.nickname,
-          avatarKey: before.avatarKey ?? null,
-          characterPresetId:
-            before.characterPresetId !== undefined
-              ? before.characterPresetId ?? null
-              : entity.characterPresetId,
-          startMessageId: before.startMessageId || entity.startMessageId,
-          endMessageId: before.endMessageId || entity.endMessageId,
-          deletedAt: null,
-          version: { increment: 1 },
-          updatedById: user.discordId,
-        },
-      });
-    } else if (event.type === "SPLIT_DELETE" && before) {
-      await prisma.characterSplit.update({
-        where: { id: entity.id },
-        data: {
-          nickname: before.nickname || entity.nickname,
-          avatarKey: before.avatarKey ?? null,
-          characterPresetId:
-            before.characterPresetId !== undefined
-              ? before.characterPresetId ?? null
-              : entity.characterPresetId,
-          startMessageId: before.startMessageId || entity.startMessageId,
-          endMessageId: before.endMessageId || entity.endMessageId,
-          deletedAt: null,
-          version: { increment: 1 },
-          updatedById: user.discordId,
-        },
-      });
-    }
-  } else {
-    return NextResponse.json(
-      { error: "Unknown entity type" },
-      { status: 400 }
-    );
+    });
+  } catch (err) {
+    // Includes restoring a row whose scope already has another active
+    // override (unique violation), reported as a 409 conflict.
+    if (err instanceof OverlaySaveRejected) return overlaySaveResponse(err);
+    throw err;
   }
 
-  await prisma.editEvent.create({
-    data: {
-      sectionId: event.sectionId,
-      type: "REVERT",
-      entityType: event.entityType,
-      entityId: event.entityId,
-      authorId: user.discordId,
-      summary: `Reverted: ${event.summary}`,
-      payloadBefore: after ?? undefined,
-      payloadAfter: before ?? { revertedFrom: event.id },
-    },
-  });
-
-  invalidateOverlayCache();
   return NextResponse.json({ ok: true });
 }

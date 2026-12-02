@@ -437,6 +437,9 @@ model SpeakerOverride {
 
   characterPreset   CharacterPreset? @relation(fields: [characterPresetId], references: [id], onDelete: SetNull)
 
+  // One active global row per user is enforced by the hand-written partial index
+  // "SpeakerOverride_discordUserId_global_key" (migration 20261202230000); the
+  // two composite uniques below never match global rows because NULLs are distinct.
   @@unique([discordUserId, sectionId])
   @@unique([discordUserId, chapterId])
   @@index([sectionId])
