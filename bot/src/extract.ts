@@ -10,6 +10,7 @@ import {
 } from "discord.js";
 import { prisma } from "./db.js";
 import { config } from "./config.js";
+import { publicFailureText } from "./jobs.js";
 import { cacheAvatarForUser } from "./avatars.js";
 import {
   cacheRemoteImages,
@@ -1013,7 +1014,7 @@ export async function extractChannel(options: ExtractOptions): Promise<{
 
     return { processed: written(), created, updated, jobId: job.id };
   } catch (err) {
-    console.error("[extract] Failed:", err);
+    console.error(`[extract] Job ${job.id} failed:`, err);
     await prisma.extractionJob.update({
       where: { id: job.id },
       data: {
@@ -1033,7 +1034,7 @@ export async function extractChannel(options: ExtractOptions): Promise<{
           `Channel: **#${channel.name}**\n` +
             `Mode: **${force ? "force update" : "insert only"}**\n` +
             `Written before failure: **${written().toLocaleString()}** (created: ${created}, updated: ${updated})\n` +
-            `\`\`\`${err instanceof Error ? err.message : String(err)}\`\`\``
+            publicFailureText(job.id)
         )
         .setTimestamp();
       await progressMessage.edit({ embeds: [failEmbed] }).catch(() => {});

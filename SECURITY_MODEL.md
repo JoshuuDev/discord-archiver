@@ -19,7 +19,7 @@ Discord Archiver archives Discord server history and serves it at `archive.examp
 - **Internet → Caddy → web** (`/archive*`): anyone. Public: reader pages, `GET /api/sections/[id]/messages`, `GET /api/search`, `POST /api/events` (analytics beacon), `POST /api/contact`. Signed-in (any Discord account): `/api/settings`, `/api/user/*`. TRUSTED+: `/api/editor/*`. Admin/capability-gated: `/api/admin/*`.
 - **Internet → Caddy → MinIO** (`/files/*`): anonymous GET/HEAD of a single object key; Caddy rejects bucket roots, dot segments and query strings. Keys are UUID / sha256 / Discord id based and cannot be listed.
 - **Discord → bot**: slash commands (`/extract` gated by server admin or `ADMIN_USER_IDS`/`ADMIN_ROLE_IDS`), message content and embed URLs from any server member (stored and later rendered; remote images fetched server-side).
-- **Caddy → X-Forwarded-For**: local-admin login trusts the rightmost XFF entry; rate limiters use the leftmost entry.
+- **Caddy → X-Forwarded-For**: local-admin login (`localAccess.ts`) and the per-IP rate limiters (`clientIp.ts`) both trust only the rightmost XFF entry, which Caddy appends; anything left of it is client-supplied.
 
 ## Assets
 **(user)** Ranked highest: secrets (Discord bot token, OAuth secret, MinIO/DB credentials), the host itself (compromise of the box reaches anything else it hosts), and admin/role control. Archived content and hidden messages were not ranked highest.
@@ -37,7 +37,7 @@ Discord Archiver archives Discord server history and serves it at `archive.examp
 - **(user)** Trusted editors are fully trusted (friends/mods): abuse that needs the TRUSTED role or the editor capability is low priority.
 
 ## Existing controls
-- Role re-read from DB on every gated request (`resolveLiveRole`); capability matrix in `capabilities.ts`.
+- Role re-read from DB on every gated request (`resolveLiveRole`), failing closed: a missing `AppUser` row or a failed read means no role, not the JWT's cached one (except `ADMIN_USER_IDS` and the loopback local admin); capability matrix in `capabilities.ts`.
 - Single visibility rule `visibleMessageWhere` for hidden messages.
 - Archive tables immutable from web code; editors write overlay tables only.
 - Remote image fetch guard: public-address check per hop, 5 redirects, timeout, size cap, content-type allow-list.

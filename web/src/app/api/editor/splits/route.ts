@@ -9,6 +9,7 @@ import {
   rangesOverlap,
   withOverlayBump,
 } from "@/lib/overlay";
+import { readJsonBody, splitCreateSchema } from "@/lib/editorRequests";
 
 /** A character may cover several ranges (one row each) — cap the fan-out. */
 const MAX_RANGES = 20;
@@ -20,9 +21,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
-  // SAFETY: all required fields are validated below; optional fields are read
-  // defensively (?? / !== undefined) throughout.
+  const parsed = await readJsonBody(req, splitCreateSchema);
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  }
+  const body = parsed.data;
   const {
     sectionId,
     discordUserId,
@@ -30,25 +33,16 @@ export async function POST(req: NextRequest) {
     avatarKey,
     characterPresetId: requestPresetId,
     baseSectionVersion,
-  } = body as {
-    sectionId: string;
-    discordUserId: string;
-    nickname: string;
-    avatarKey?: string | null;
-    characterPresetId?: string | null;
-    baseSectionVersion?: number | null;
-  };
+  } = body;
 
   // `ranges` is the current shape; startMessageId/endMessageId stay supported
   // as a single-range payload.
-  const rawRanges = (Array.isArray(body?.ranges)
-    ? body.ranges
-    : [
-        {
-          startMessageId: body?.startMessageId,
-          endMessageId: body?.endMessageId,
-        },
-      ]) as { startMessageId?: string; endMessageId?: string }[];
+  const rawRanges = body.ranges ?? [
+    {
+      startMessageId: body.startMessageId,
+      endMessageId: body.endMessageId,
+    },
+  ];
 
   if (!sectionId || !discordUserId || !nickname?.trim()) {
     return NextResponse.json({ error: "Missing required fields" }, { status: 400 });

@@ -168,22 +168,33 @@ function renderInline(text: string, opts: DiscordMarkdownOptions): string {
     protect(`<span class="discord-mention">@${w}</span>`)
   );
 
+  // Angle-bracket links <url> (Discord's "no embed" form). Handled before
+  // escaping so the closing > is not swallowed into the URL as "&gt".
+  s = s.replace(/<(https?:\/\/[^\s<>]+)>/g, (_, url: string) =>
+    protect(
+      `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(url)}</a>`
+    )
+  );
+
   // Escape remaining HTML
   s = escapeHtml(s);
 
-  // Masked links [text](url) — text already escaped
+  // From here on the text is already HTML-escaped, so link URLs and labels
+  // are inserted as-is. Escaping them again turns "&" into "&amp;amp;".
+
+  // Masked links [text](url)
   s = s.replace(
     /\[([^\]]+)\]\((https?:\/\/[^)\s]+)\)/g,
     (_, label, url) =>
       protect(
-        `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${label}</a>`
+        `<a href="${url}" target="_blank" rel="noopener noreferrer">${label}</a>`
       )
   );
 
   // Autolinks
   s = s.replace(/(https?:\/\/[^\s<]+[^\s<.,;:!?'")\]])/g, (url) =>
     protect(
-      `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(url)}</a>`
+      `<a href="${url}" target="_blank" rel="noopener noreferrer">${url}</a>`
     )
   );
 

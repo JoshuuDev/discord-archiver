@@ -202,6 +202,33 @@ console.log("discordMarkdown tests\n");
   assertIncludes(html, 'href="https://example.com/path"', "autolink");
 }
 
+// Links with & are escaped exactly once (was "&amp;amp;", which broke query strings)
+{
+  const html = discordMarkdownToHtml("https://example.com/?a=1&b=2");
+  assertIncludes(html, 'href="https://example.com/?a=1&amp;b=2"', "autolink & escaped once in href");
+  assertIncludes(html, ">https://example.com/?a=1&amp;b=2</a>", "autolink & escaped once in text");
+  assertNotIncludes(html, "&amp;amp;", "autolink not double-escaped");
+}
+{
+  const html = discordMarkdownToHtml("[watch](https://www.youtube.com/watch?v=abc&t=42&list=PL1)");
+  assertIncludes(
+    html,
+    'href="https://www.youtube.com/watch?v=abc&amp;t=42&amp;list=PL1"',
+    "masked link keeps &t= and &list="
+  );
+  assertNotIncludes(html, "&amp;amp;", "masked link not double-escaped");
+}
+{
+  const html = discordMarkdownToHtml("<https://example.com/?a=1&b=2>");
+  assertIncludes(html, 'href="https://example.com/?a=1&amp;b=2"', "angle-bracket link href");
+  assertNotIncludes(html, "&amp;gt", "angle-bracket link does not swallow >");
+  assertNotIncludes(html, "&lt;", "angle-bracket link drops the brackets");
+}
+{
+  const html = discordMarkdownToHtml('https://example.com/a"onmouseover="x');
+  assertNotIncludes(html, '"onmouseover', "quote in URL cannot break out of href");
+}
+
 // Blockquote
 {
   const html = discordMarkdownToHtml("> quoted");

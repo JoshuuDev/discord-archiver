@@ -18,6 +18,11 @@ import {
   type SpeakerScope,
 } from "@/lib/overlay";
 import { getMinioUrl } from "@/lib/utils";
+import {
+  readJsonBody,
+  speakerDeleteSchema,
+  speakerUpsertSchema,
+} from "@/lib/editorRequests";
 
 /** Scope from the request body; older clients sent only `sectionId` (null = global). */
 function parseScope(value: unknown, sectionId: string | null): SpeakerScope {
@@ -123,9 +128,10 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
-  // SAFETY: required fields (discordUserId / scope) are validated right after;
-  // optional fields are read defensively (?? null / !== undefined) below.
+  const parsed = await readJsonBody(req, speakerUpsertSchema);
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  }
   const {
     discordUserId,
     scope: requestScope,
@@ -136,17 +142,7 @@ export async function POST(req: NextRequest) {
     baseSectionVersion,
     baseChapterVersion,
     baseGlobalVersion,
-  } = body as {
-    discordUserId: string;
-    scope?: string;
-    sectionId?: string | null;
-    nickname?: string | null;
-    avatarKey?: string | null;
-    characterPresetId?: string | null;
-    baseSectionVersion?: number | null;
-    baseChapterVersion?: number | null;
-    baseGlobalVersion?: number | null;
-  };
+  } = parsed.data;
 
   if (!discordUserId) {
     return NextResponse.json({ error: "discordUserId required" }, { status: 400 });
@@ -304,15 +300,12 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
-  // SAFETY: `id` is validated right after; the version fields are optional
-  // and read defensively in the concurrency checks below.
-  const { id, baseSectionVersion, baseChapterVersion, baseGlobalVersion } = body as {
-    id: string;
-    baseSectionVersion?: number | null;
-    baseChapterVersion?: number | null;
-    baseGlobalVersion?: number | null;
-  };
+  const parsed = await readJsonBody(req, speakerDeleteSchema);
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  }
+  const { id, baseSectionVersion, baseChapterVersion, baseGlobalVersion } =
+    parsed.data;
 
   if (!id) {
     return NextResponse.json({ error: "id required" }, { status: 400 });

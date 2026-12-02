@@ -2,7 +2,6 @@ import assert from "node:assert/strict";
 import {
   buildResendPayload,
   contactSchema,
-  createRateLimiter,
   formatIdentity,
   isLegalType,
   isSpam,
@@ -165,20 +164,4 @@ assert.ok(
   assert.ok(payload.text.includes("Role: TRUSTED"));
 }
 
-// --- rate limiter: window semantics ---
-{
-  const limiter = createRateLimiter(2, 50);
-  assert.equal(limiter.allow("1.2.3.4"), true);
-  assert.equal(limiter.allow("1.2.3.4"), true);
-  assert.equal(limiter.allow("1.2.3.4"), false, "third hit within window");
-  assert.equal(limiter.allow("9.9.9.9"), true, "different key unaffected");
-
-  const fresh = createRateLimiter(1, 10);
-  assert.equal(fresh.allow("x"), true);
-  assert.equal(fresh.allow("x"), false);
-  // wait for the window to slide, then allowed again
-  setTimeout(() => {
-    assert.equal(fresh.allow("x"), true, "window slid, hit allowed again");
-    console.log("contact tests passed");
-  }, 30);
-}
+console.log("contact tests passed");

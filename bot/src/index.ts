@@ -20,6 +20,7 @@ import {
 import { config, canRunExtract, isAdmin } from "./config.js";
 import { extractChannel } from "./extract.js";
 import { prisma } from "./db.js";
+import { acquireChannelLock, failInterruptedJobs } from "./jobs.js";
 
 
 type ExtractableChannel = TextChannel | NewsChannel;
@@ -211,6 +212,27 @@ async function handleExtract(interaction: ChatInputCommandInteraction) {
     });
     return;
   }
+  const lock = await acquireChannelLock(prisma, targetChannel.id);
+  if (!lock.ok) {
+    await interaction.reply({
+      content: `An extraction is already running for #${targetChannel.name}. Wait for it to finish, then try again.`,
+      flags: MessageFlags.Ephemeral,
+    });
+    return;
+  }
+  try {
+    await runExtract(interaction, targetChannel, after, force);
+  } finally {
+    lock.release();
+  }
+}
+
+async function runExtract(
+  interaction: ChatInputCommandInteraction,
+  targetChannel: ExtractableChannel,
+  after: string | undefined,
+  force: boolean
+) {
   await interaction.deferReply();
   const guildLabel = targetChannel.guild ? ` (${targetChannel.guild.name})` : "";
   const progressEmbed = new EmbedBuilder()
@@ -264,6 +286,15 @@ client.on(Events.InteractionCreate, async (interaction) => {
 });
 
 // ---------- Start ----------
+// Any job still `running` from before this boot was cut off by a crash or
+// deploy; close it out so the admin Jobs page and the channel lock see it ended.
+const bootedAt = new Date();
+failInterruptedJobs(prisma, bootedAt)
+  .then((count) => {
+    if (count > 0) console.log(`[bot] Marked ${count} interrupted extraction job(s) as failed`);
+  })
+  .catch((err) => console.error("[bot] Failed to clean up interrupted extraction jobs:", err));
+
 client.login(config.DISCORD_BOT_TOKEN).catch((err) => {
   console.error("[bot] Login failed:", err);
   process.exit(1);
