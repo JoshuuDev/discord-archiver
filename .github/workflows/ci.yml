@@ -70,12 +70,17 @@ jobs:
           rm -rf ./prisma
       - name: Apply migrations (test DB)
         run: npx prisma migrate deploy --schema=../shared/prisma/schema.prisma
+      - name: Seed test fixture (for DB-backed tests)
+        run: npx prisma db execute --schema=../shared/prisma/schema.prisma --file=scripts/ci-seed.sql
       - name: Typecheck
         run: npx tsc --noEmit
-      - name: Unit tests
+      - name: Unit tests (every test:* script in package.json)
         run: |
-          for t in toc markdown mentions roles overlay search scroll paging combine presets clipboard selection contact analytics activity interaction capabilities remote-images avatarcard editor-requests; do
-            npm run "test:$t"
+          set -e
+          for t in $(node -p 'Object.keys(require("./package.json").scripts).filter(s => s.startsWith("test:")).join(" ")'); do
+            echo "::group::$t"
+            npm run "$t"
+            echo "::endgroup::"
           done
       - name: Build (embedded lint + typecheck gate)
         run: npm run build

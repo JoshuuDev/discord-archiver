@@ -4,7 +4,7 @@ Next.js 16.3 App Router, basePath `/archive` (next.config.ts). Reader at `/archi
 
 ## Commands (run from web/)
 - `npm run dev` — next dev.
-- `npm run build` — `next build`; the real gate (typecheck only; Next 16 no longer lints in build). `npm run lint` currently FAILS at config load (`typescript-eslint does not support TS 7.0`, thrown by eslint-config-next) — pre-existing, not CI-gated; the older ~43-issue backlog note applies only once that is resolved.
+- `npm run build` — `next build`; the real gate (typecheck only; Next 16 no longer lints in build). `npm run lint` works (eslint.config.mjs points typescript-eslint at the TS 6 API from `@typescript/typescript6`, since it refuses TS 7) but reports a pre-existing backlog of ~51 errors / 13 warnings, mostly React Compiler `react-hooks/*` rules; not CI-gated.
 - `npx tsc --noEmit` — typecheck.
 - Unit tests: no `npm test`. `npm run test:<toc|markdown|mentions|roles|overlay|search|where|identity|guards|highlight|search-paging|multidto|scroll|paging|combine|presets|preset-paging|clipboard|selection|contact|analytics|activity|interaction|capabilities|remote-images|avatarcard|client-ip|optimize>` — per-file tsx scripts (src/lib/*.test.ts). They import prisma, so source env first:
   `set -a; source ../.env; set +a; export DATABASE_URL="postgresql://discord:${POSTGRES_PASSWORD}@127.0.0.1:5432/discord_archive"`
