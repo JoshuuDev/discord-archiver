@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireCapability } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { assignMessagesForChannelSections } from "@/lib/sectionAssign";
+import { readJsonBody, tocSubmitSchema } from "@/lib/editorRequests";
 
 interface IncomingSection {
   name: string;
@@ -19,12 +20,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
-  // SAFETY: Array.isArray gates the shape and the valid/skipped filter drops
-  // entries missing messageId/channelId; remaining fields are read optionally.
-  const incoming = body.sections as IncomingSection[];
+  const parsed = await readJsonBody(req, tocSubmitSchema);
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  }
+  const incoming: IncomingSection[] = parsed.data.sections.map((s) => ({
+    ...s,
+    guildId: s.guildId ?? null,
+    order: s.order ?? undefined,
+  }));
 
-  if (!Array.isArray(incoming) || incoming.length === 0) {
+  if (incoming.length === 0) {
     return NextResponse.json({ error: "No sections provided" }, { status: 400 });
   }
 

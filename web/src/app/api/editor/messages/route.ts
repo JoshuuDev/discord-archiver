@@ -2,6 +2,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { requireCapability } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { bumpSectionVersion, invalidateOverlayCache } from "@/lib/overlay";
+import {
+  messageOverrideClearSchema,
+  messageOverrideSchema,
+  readJsonBody,
+} from "@/lib/editorRequests";
 
 /**
  * Admin-only message hide / content edit (overlay; archive row untouched).
@@ -13,22 +18,17 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
-  // SAFETY: messageId is validated below; every other field is optional and
-  // read defensively (?? / !== undefined / != null) throughout the handler.
+  const parsed = await readJsonBody(req, messageOverrideSchema);
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  }
   const {
     messageId,
     sectionId,
     hidden,
     content,
     baseSectionVersion,
-  } = body as {
-    messageId?: string;
-    sectionId?: string | null;
-    hidden?: boolean;
-    content?: string | null;
-    baseSectionVersion?: number | null;
-  };
+  } = parsed.data;
 
   if (!messageId) {
     return NextResponse.json({ error: "messageId required" }, { status: 400 });
@@ -144,14 +144,11 @@ export async function DELETE(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
-  // SAFETY: messageId is validated below; sectionId/baseSectionVersion are
-  // optional and read defensively (?? / != null) throughout the handler.
-  const { messageId, sectionId, baseSectionVersion } = body as {
-    messageId?: string;
-    sectionId?: string | null;
-    baseSectionVersion?: number | null;
-  };
+  const parsed = await readJsonBody(req, messageOverrideClearSchema);
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  }
+  const { messageId, sectionId, baseSectionVersion } = parsed.data;
 
   if (!messageId) {
     return NextResponse.json({ error: "messageId required" }, { status: 400 });

@@ -9,6 +9,7 @@ import {
   bumpSectionVersion,
   invalidateOverlayCache,
 } from "@/lib/overlay";
+import { editRevertSchema, readJsonBody } from "@/lib/editorRequests";
 
 /** Shape of the payloadBefore/payloadAfter JSON snapshots written by edit events. */
 const editPayloadSchema = z
@@ -34,8 +35,11 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
 
-  const body = await req.json();
-  const editEventId = z.string().optional().safeParse(body.editEventId).data;
+  const parsed = await readJsonBody(req, editRevertSchema);
+  if (!parsed.ok) {
+    return NextResponse.json({ error: parsed.error }, { status: parsed.status });
+  }
+  const { editEventId } = parsed.data;
   if (!editEventId) {
     return NextResponse.json({ error: "editEventId required" }, { status: 400 });
   }
