@@ -15,6 +15,7 @@ Snapshots Discord channel history into the immutable archive (Message, Attachmen
 ## Conventions
 - Env parsed/validated in src/config.ts (zod). Required: DISCORD_BOT_TOKEN, DATABASE_URL. MinIO/Redis vars have defaults; `dotenv/config` loads .env.
 - Access: `/extract` allowed for guild Server Administrators OR ADMIN_USER_IDS/ADMIN_ROLE_IDS (src/config.ts `canRunExtract`). Never gate on Discord's default command permissions. A `channel_id` in another server is only extracted when that server is in ALLOWED_GUILD_IDS or the caller is in ADMIN_USER_IDS/ADMIN_ROLE_IDS (`canExtractFromGuild` in src/index.ts) — a guild Administrator only has authority over their own server.
+- Extraction jobs (src/jobs.ts): one run per channel at a time (in-process claim + `running` row check, refused with an ephemeral reply); jobs left `running` by a previous process are marked `failed` (`interrupted by restart`) at boot; the public failure embed shows only the job id, never the raw error (that stays in the log and `ExtractionJob.error`).
 - Extraction writes archive rows in batches (BATCH_SIZE 100); `force` re-snapshots. Adding fields to Message/Attachment requires a hand-written migration + client regen.
 - Attachments: downloaded bytes → MinIO via `uploadAttachment` (src/storage.ts), storageKey stored on the row. The archived bytes are the source of truth, not the Discord CDN URL.
 - Avatars: src/avatars.ts caches per-user (AvatarCache row, one per user). Skips when hash unchanged; failed fetches recorded for retry; always download at size=128.
@@ -28,4 +29,4 @@ Snapshots Discord channel history into the immutable archive (Message, Attachmen
 ## Boundaries
 - Never mutate archive tables outside the extract/backfill flows.
 - Overlay tables (CharacterPreset / SpeakerOverride / CharacterSplit / UserOverride) may be written by the avatar backfill to point `avatarKey` at a small copy — that is the editable layer, and `originalKey` on the derivative row keeps the original reachable.
-- Never commit secrets; DISCORD_BOT_TOKEN lives in root .env (gitignored). No tests exist — verify logic with `npm run build` and container runs.
+- Never commit secrets; DISCORD_BOT_TOKEN lives in root .env (gitignored). Unit tests: `npm test` (node:test via tsx, `test/*.test.ts`, no DB needed); otherwise verify with `npm run build` and container runs.
