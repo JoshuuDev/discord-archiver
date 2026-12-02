@@ -10,8 +10,8 @@ const envSchema = z.object({
   MINIO_PORT: z.coerce.number().default(9000),
   MINIO_USE_SSL: z
     .string()
-    .transform((v) => v === "true")
-    .default("false"),
+    .default("false")
+    .transform((v) => v === "true"),
   MINIO_ACCESS_KEY: z.string().default("minioadmin"),
   MINIO_SECRET_KEY: z.string().default("minioadmin"),
   MINIO_BUCKET_ATTACHMENTS: z.string().default("attachments"),
