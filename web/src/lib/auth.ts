@@ -7,8 +7,11 @@ import { AUTH_BASE_PATH, BASE_PATH } from "@/lib/basePath";
 import { isLocalAdminGranted, isLocalRequest } from "@/lib/localAccess";
 import {
   canAccessAdmin,
+  decideLiveRole,
   hasMinRole,
   isEnvAdmin,
+  LOCAL_ADMIN_ID,
+  type RoleLookup,
   type SessionRole,
 } from "@/lib/roles";
 import {
@@ -262,21 +265,29 @@ export async function getSessionUser() {
   };
 }
 
-/** Live role from DB (env admin forced). */
+/**
+ * Live role from DB (env admin forced). Fails closed: a missing AppUser row or
+ * a failed read returns null rather than the token's role (see decideLiveRole).
+ */
 export async function resolveLiveRole(
   discordId: string,
-  fallback: SessionRole
+  tokenRole: SessionRole
 ): Promise<AppRole | null> {
-  if (isEnvAdmin(discordId)) return "ADMINISTRATOR";
+  if (isEnvAdmin(discordId) || discordId === LOCAL_ADMIN_ID) {
+    return decideLiveRole(discordId, tokenRole, null);
+  }
+  let lookup: RoleLookup;
   try {
     const row = await prisma.appUser.findUnique({
       where: { id: discordId },
       select: { role: true },
     });
-    return row?.role ?? fallback;
-  } catch {
-    return fallback;
+    lookup = row?.role ?? null;
+  } catch (err) {
+    console.error("[auth] role lookup failed; denying elevated access", err);
+    lookup = "error";
   }
+  return decideLiveRole(discordId, tokenRole, lookup);
 }
 
 /**
