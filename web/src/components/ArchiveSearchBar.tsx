@@ -27,11 +27,27 @@ export function ArchiveSearchBar({ className }: Props) {
     if (open) requestAnimationFrame(() => inputRef.current?.focus());
   }, [open]);
 
+  // Ctrl+K / Cmd+K jumps to the search box from anywhere in the reader.
+  useEffect(() => {
+    if (!panel) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "k") return;
+      e.preventDefault();
+      panel.openPanel();
+      requestAnimationFrame(() => {
+        inputRef.current?.focus();
+        inputRef.current?.select();
+      });
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [panel]);
+
   return (
     <div className={cn("relative flex items-center flex-shrink-0", className)}>
       <div
         className={cn(
-          "flex items-center rounded-md bg-[var(--discord-channel)] border border-black/30 transition-all",
+          "flex items-center rounded-lg bg-[var(--discord-channel)] border border-[var(--discord-line)] transition-all focus-within:border-[var(--discord-focus-ring)]",
           open ? "w-[min(20rem,calc(100vw-8rem))] sm:w-72" : "w-9 sm:w-48"
         )}
       >
@@ -50,7 +66,7 @@ export function ArchiveSearchBar({ className }: Props) {
           value={query}
           onChange={(e) => panel?.setQuery(e.target.value)}
           onFocus={() => panel?.openPanel()}
-          placeholder="Search archive…"
+          placeholder="Search archive (Ctrl K)"
           className={cn(
             "bg-transparent text-sm text-heading placeholder:text-[var(--discord-muted)] outline-none min-w-0 flex-1 py-1.5 pr-1",
             !open && "hidden sm:block"

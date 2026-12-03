@@ -233,7 +233,7 @@ export function CombineForm({
       <button
         type="submit"
         disabled={loading}
-        className="bg-[var(--discord-accent)] hover:bg-[#4752c4] disabled:opacity-50 text-white px-5 py-2.5 rounded font-medium"
+        className="bg-[var(--discord-accent)] hover:bg-[color-mix(in_srgb,var(--discord-accent)_86%,#000)] disabled:opacity-50 text-heading px-5 py-2.5 rounded font-medium"
       >
         {loading ? "Combining…" : "Combine into origin"}
       </button>

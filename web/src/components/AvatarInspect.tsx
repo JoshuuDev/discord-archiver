@@ -86,7 +86,7 @@ export function AvatarInspect({ avatar, onClose }: Props) {
           />
         </div>
         <div className="mt-4 text-center">
-          <div className="text-xl font-semibold text-white">{avatar.name}</div>
+          <div className="text-xl font-semibold text-heading">{avatar.name}</div>
           {avatar.subtitle ? (
             <div className="mt-1 text-sm text-[var(--discord-muted)]">
               {avatar.subtitle}
@@ -105,7 +105,7 @@ export function AvatarInspect({ avatar, onClose }: Props) {
         type="button"
         onClick={onClose}
         aria-label="Close picture"
-        className="chrome-focus absolute right-6 top-5 flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-xl leading-none text-white hover:bg-white/20"
+        className="chrome-focus absolute right-6 top-5 flex h-9 w-9 items-center justify-center rounded-full bg-white/10 text-xl leading-none text-heading hover:bg-white/20"
       >
         ×
       </button>

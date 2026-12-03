@@ -93,27 +93,27 @@ export function RecentEditsPanel({
   return (
     <div className="fixed inset-0 z-50 flex justify-end bg-black/40">
       <div
-        className="w-full max-w-full sm:max-w-md h-full bg-[var(--discord-sidebar)] border-l border-black/30 shadow-2xl flex flex-col safe-pt safe-pb"
+        className="w-full max-w-full sm:max-w-md h-full bg-[var(--discord-sidebar)] border-l border-[var(--discord-line)] shadow-2xl flex flex-col safe-pt safe-pb"
         role="dialog"
         aria-modal="true"
         aria-labelledby="recent-edits-title"
       >
-        <div className="h-12 min-h-12 px-4 flex items-center justify-between border-b border-black/20">
-          <h2 id="recent-edits-title" className="font-semibold text-white">
+        <div className="h-12 min-h-12 px-4 flex items-center justify-between border-b border-[var(--discord-line)]">
+          <h2 id="recent-edits-title" className="font-semibold text-heading">
             Recent Edits
           </h2>
           <div className="flex items-center gap-2">
             <button
               type="button"
               onClick={() => void load()}
-              className="text-xs text-[var(--discord-muted)] hover:text-white px-2 py-1"
+              className="text-xs text-[var(--discord-muted)] hover:text-heading px-2 py-1"
             >
               Refresh
             </button>
             <button
               type="button"
               onClick={onClose}
-              className="text-xs text-[var(--discord-muted)] hover:text-white px-2 py-1"
+              className="text-xs text-[var(--discord-muted)] hover:text-heading px-2 py-1"
             >
               Close
             </button>
@@ -135,7 +135,7 @@ export function RecentEditsPanel({
               key={r.id}
               className="rounded-lg bg-black/20 px-3 py-2 text-sm"
             >
-              <div className="text-white">{r.summary}</div>
+              <div className="text-heading">{r.summary}</div>
               <div className="text-xs text-[var(--discord-muted)] mt-1">
                 {r.authorName || r.authorId} ·{" "}
                 {formatDiscordTimestamp(r.createdAt)} · {r.type}

@@ -308,7 +308,7 @@ export function ChaptersForm({
 
       <div className="grid md:grid-cols-[16rem_1fr] gap-4">
         <div className="bg-[var(--discord-sidebar)] rounded-lg overflow-hidden overflow-x-auto">
-          <div className="px-3 py-2 text-xs font-semibold uppercase tracking-wide text-[var(--discord-muted)] border-b border-black/20">
+          <div className="px-3 py-2 text-xs font-semibold uppercase tracking-wide text-[var(--discord-muted)] border-b border-[var(--discord-line)]">
             Chapters
           </div>
           {chapters.length === 0 ? (
@@ -324,7 +324,7 @@ export function ChaptersForm({
                     onClick={() => selectChapter(c.id)}
                     className={`w-full text-left px-3 py-2.5 text-sm transition ${
                       c.id === activeId
-                        ? "bg-[var(--discord-hover)] text-white"
+                        ? "bg-[var(--discord-hover)] text-heading"
                         : "text-[var(--discord-muted)] hover:bg-[var(--discord-hover)] hover:text-[var(--discord-text)]"
                     }`}
                   >
@@ -362,7 +362,7 @@ export function ChaptersForm({
                   type="button"
                   disabled={loading}
                   onClick={() => void saveRename()}
-                  className="bg-[var(--discord-accent)] hover:bg-[#4752c4] disabled:opacity-40 text-white px-3 py-2 rounded text-sm font-medium"
+                  className="bg-[var(--discord-accent)] hover:bg-[color-mix(in_srgb,var(--discord-accent)_86%,#000)] disabled:opacity-40 text-heading px-3 py-2 rounded text-sm font-medium"
                 >
                   Rename
                 </button>
@@ -418,7 +418,7 @@ export function ChaptersForm({
                 </p>
               </div>
 
-              <div className="max-h-80 overflow-y-auto rounded-lg border border-black/20 divide-y divide-black/20">
+              <div className="max-h-80 overflow-y-auto rounded-lg border border-[var(--discord-line)] divide-y divide-black/20">
                 {filteredSections.length === 0 ? (
                   <p className="p-4 text-sm text-[var(--discord-muted)]">
                     No sections for this guild. Create sections via TOC first.
@@ -440,7 +440,7 @@ export function ChaptersForm({
                           onChange={() => togglePick(s.id)}
                         />
                         <span className="flex-1 min-w-0">
-                          <span className="text-sm text-white block truncate">
+                          <span className="text-sm text-heading block truncate">
                             {s.name}
                           </span>
                           <span className="text-xs text-[var(--discord-muted)]">

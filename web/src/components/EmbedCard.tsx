@@ -190,7 +190,15 @@ export function EmbedCard({ embed, mdOpts, skipImageUrls }: Props) {
   const showThumb = Boolean(thumbUrl) && !showImage && !canPlayInline;
 
   return (
-    <div className="discord-embed" style={{ borderLeftColor: colorCss(embed.color) }}>
+    <div
+      className="discord-embed"
+      data-colored={embed.color != null ? "" : undefined}
+      style={
+        embed.color != null
+          ? ({ "--embed-color": colorCss(embed.color) } as React.CSSProperties)
+          : undefined
+      }
+    >
       <div className="discord-embed-inner">
         {embed.provider?.name && (
           <div className="discord-embed-provider">{embed.provider.name}</div>

@@ -64,7 +64,7 @@ export default async function EditorSectionPage({ params }: Props) {
   return (
     <>
       <ActiveSectionSetter sectionId={id} />
-      <header className="min-h-12 px-1.5 sm:px-3 flex items-center gap-1 sm:gap-2 shadow-md border-b border-black/20 flex-shrink-0">
+      <header className="min-h-12 px-1.5 sm:px-3 flex items-center gap-1 sm:gap-2 shadow-md border-b border-[var(--discord-line)] flex-shrink-0">
         <MobileNavToggle />
         <span className="text-[10px] sm:text-xs font-semibold uppercase tracking-wide px-1.5 sm:px-2 py-0.5 rounded bg-[var(--discord-accent)] text-white flex-shrink-0">
           <span className="sm:hidden">Edit</span>

@@ -1,23 +1,68 @@
 @import "tailwindcss";
 
 :root {
-  --discord-bg: #313338;
-  --discord-sidebar: #2b2d31;
-  --discord-channel: #1e1f22;
-  --discord-hover: #35373c;
-  --discord-text: #dbdee1;
+  /*
+   * v2 palette: deeper neutrals than stock Discord, a blurple fill that clears
+   * 4.5:1 under white text, and a lighter blurple for accent-coloured text.
+   */
+  --discord-bg: #26272c;
+  --discord-sidebar: #1e1f23;
+  --discord-channel: #1a1b1e;
+  --discord-hover: #303238;
+  --discord-text: #dcdee3;
   /* Headings, author names, primary chrome labels (theme-aware) */
   --discord-text-strong: #ffffff;
-  --discord-muted: #949ba4;
-  --discord-accent: #5865f2;
-  --discord-message-hover: #2e3035;
-  --discord-embed-bg: #2b2d31;
-  --discord-spoiler: #1e1f22;
+  --discord-muted: #9a9fa9;
+  /* Fills: primary buttons, selected chips, the BOT tag (white text on top) */
+  --discord-accent: #5560ee;
+  /* Accent as text or icon colour on the page ground */
+  --discord-accent-text: #a3a9ff;
+  /* Selected rows, mentions, active nav items */
+  --discord-accent-soft: rgba(122, 130, 247, 0.16);
+  --discord-message-hover: #2b2d32;
+  --discord-embed-bg: #2d2f35;
+  --discord-spoiler: #1a1b1e;
+  /* Raised surfaces (cards, popovers) and hairlines between regions */
+  --discord-raise: #2d2f35;
+  --discord-line: rgba(255, 255, 255, 0.07);
+  --discord-good: #4cc38a;
+  --discord-warn: #f0b232;
+  --discord-bad: #ff8d9c;
   /* Personal (user-owned) character presets — distinct from global accent */
   --preset-user-accent: #3ba55d;
   /* Keyboard focus ring — lighter blurple so it clears 3:1 on dark chrome */
-  --discord-focus-ring: #6b7bff;
+  --discord-focus-ring: #8c94ff;
   color-scheme: dark;
+}
+
+/* Browser surfaces carry the palette too */
+::selection {
+  background: color-mix(in srgb, var(--discord-accent) 40%, transparent);
+  color: var(--discord-text-strong);
+}
+input,
+textarea {
+  caret-color: var(--discord-accent-text);
+}
+::placeholder {
+  color: var(--discord-muted);
+  opacity: 1;
+}
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--discord-muted) 35%, transparent)
+    transparent;
+}
+
+/* Accent-coloured text that stays legible on every theme */
+.text-accent {
+  color: var(--discord-accent-text);
+}
+
+/* Character names: the speaker's colour, pulled toward the text colour so it
+   clears contrast on both dark and light grounds. */
+.speaker-name {
+  color: color-mix(in srgb, var(--speaker, var(--discord-text-strong)) 68%, var(--discord-text-strong));
 }
 
 /* Theme-aware primary foreground for titles / author names / settings labels */
@@ -44,11 +89,11 @@ body {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #1a1b1e;
+  background: color-mix(in srgb, var(--discord-muted) 35%, transparent);
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #0e0f11;
+  background: color-mix(in srgb, var(--discord-muted) 55%, transparent);
 }
 
 /* Markdown helpers */
@@ -60,7 +105,7 @@ body {
   text-decoration: underline;
 }
 .discord-content code {
-  background: #1e1f22;
+  background: var(--discord-channel);
   padding: 0.1em 0.3em;
   border-radius: 3px;
   font-size: 0.85em;
@@ -68,7 +113,7 @@ body {
 }
 .discord-content pre,
 .discord-codeblock {
-  background: #1e1f22;
+  background: var(--discord-channel);
   padding: 0.5em 0.75em;
   border-radius: 4px;
   overflow-x: hidden;
@@ -205,21 +250,21 @@ body {
   font-weight: 700;
   line-height: 1.3;
   margin: 0.35em 0 0.15em;
-  color: #fff;
+  color: var(--discord-text-strong);
 }
 .discord-content .discord-h2 {
   font-size: 1.25rem;
   font-weight: 700;
   line-height: 1.3;
   margin: 0.3em 0 0.1em;
-  color: #fff;
+  color: var(--discord-text-strong);
 }
 .discord-content .discord-h3 {
   font-size: 1.1rem;
   font-weight: 700;
   line-height: 1.3;
   margin: 0.25em 0 0.1em;
-  color: #fff;
+  color: var(--discord-text-strong);
 }
 .discord-content .discord-subtext {
   font-size: 0.8125rem;
@@ -247,7 +292,7 @@ body {
 
 .discord-content blockquote,
 .discord-quote {
-  border-left: 4px solid #4e5058;
+  border-left: 4px solid color-mix(in srgb, var(--discord-muted) 55%, transparent);
   padding-left: 0.75em;
   margin: 0.25em 0;
   color: var(--discord-text);
@@ -308,7 +353,7 @@ body {
   transition: color 0.1s ease, background 0.1s ease;
 }
 .discord-spoiler:hover {
-  background: #2b2d31;
+  background: color-mix(in srgb, var(--discord-text) 22%, var(--discord-bg));
 }
 .discord-spoiler.revealed,
 .discord-spoiler:focus {
@@ -362,11 +407,24 @@ a {
   display: grid;
   grid-template-columns: auto 1fr auto;
   background: var(--discord-embed-bg);
-  border-radius: 4px;
+  border-radius: 10px;
   max-width: min(520px, 100%);
   margin-top: 0.25rem;
-  border-left: 4px solid #202225;
+  /* The embed's own colour shows as a small swatch on the title row (see
+     .discord-embed-swatch) and a tinted edge, not a stripe down one side. */
+  border: 1px solid color-mix(in srgb, var(--embed-color, var(--discord-muted)) 35%, var(--discord-line));
   overflow: hidden;
+}
+.discord-embed[data-colored] .discord-embed-inner > :first-child::before {
+  content: "";
+  display: inline-block;
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  background: var(--embed-color);
+  margin-right: 8px;
+  vertical-align: 1px;
 }
 .discord-embed-inner {
   padding: 0.5rem 1rem 1rem 0.75rem;
@@ -375,11 +433,11 @@ a {
 }
 .discord-embed-title {
   font-weight: 600;
-  color: #fff;
+  color: var(--discord-text-strong);
   font-size: 1rem;
 }
 .discord-embed-title a {
-  color: #fff;
+  color: var(--discord-text-strong);
   text-decoration: none;
 }
 .discord-embed-title a:hover {
@@ -420,7 +478,7 @@ a {
 .discord-embed-field-name {
   font-size: 0.875rem;
   font-weight: 600;
-  color: #fff;
+  color: var(--discord-text-strong);
   margin-bottom: 0.1rem;
 }
 .discord-embed-field-value {
@@ -441,7 +499,7 @@ a {
   gap: 0.5rem;
   font-size: 0.875rem;
   font-weight: 600;
-  color: #fff;
+  color: var(--discord-text-strong);
   margin-bottom: 0.25rem;
 }
 .discord-embed-author img {
@@ -491,7 +549,7 @@ a {
 }
 .discord-reply-author {
   font-weight: 500;
-  color: #fff;
+  color: var(--discord-text-strong);
   flex-shrink: 0;
 }
 .discord-reply-snippet {
@@ -503,9 +561,8 @@ a {
 
 /* Forward card */
 .discord-forward {
-  border: 1px solid #1e1f22;
-  border-left: 4px solid #4e5058;
-  border-radius: 4px;
+  border: 1px solid var(--discord-line);
+  border-radius: 10px;
   padding: 0.5rem 0.75rem;
   background: rgba(0, 0, 0, 0.15);
   margin-top: 0.25rem;
@@ -527,7 +584,7 @@ a {
   margin-bottom: 0.15rem;
 }
 .discord-interaction-line strong {
-  color: #fff;
+  color: var(--discord-text-strong);
   font-weight: 500;
 }
 .discord-interaction-cmd {
@@ -556,7 +613,7 @@ a {
 }
 /* Shimmer only while loading — gray is the placeholder, not permanent padding */
 .lazy-image-wrap.loading {
-  background: #1e1f22;
+  background: var(--discord-channel);
 }
 .lazy-image-wrap.loading::before {
   content: "";
@@ -680,17 +737,24 @@ html[data-layout="compact"] .archive-message-list [id^="msg-"].msg-group-start {
 /* ── Themes ─────────────────────────────────────────────────────────────── */
 html[data-theme="light"] {
   --discord-bg: #ffffff;
-  --discord-sidebar: #f2f3f5;
-  --discord-channel: #e3e5e8;
+  --discord-sidebar: #f3f4f6;
+  --discord-channel: #e9ebee;
   --discord-hover: #e8eaed;
   --discord-text: #2e3338;
   --discord-text-strong: #060607;
   --discord-muted: #5c5e66;
-  --discord-accent: #5865f2;
-  --discord-focus-ring: #5865f2;
-  --discord-message-hover: #f0f1f3;
-  --discord-embed-bg: #f2f3f5;
+  --discord-accent: #4a54e0;
+  --discord-accent-text: #4a54e0;
+  --discord-accent-soft: rgba(74, 84, 224, 0.1);
+  --discord-focus-ring: #4a54e0;
+  --discord-message-hover: #f4f5f7;
+  --discord-embed-bg: #f6f7f9;
   --discord-spoiler: #e3e5e8;
+  --discord-raise: #ffffff;
+  --discord-line: rgba(0, 0, 0, 0.08);
+  --discord-good: #1f8a4c;
+  --discord-warn: #a86400;
+  --discord-bad: #c9283d;
   --preset-user-accent: #248046;
   color-scheme: light;
 }
@@ -708,11 +772,14 @@ html[data-theme="oled"] {
   --discord-text: #f2f3f5;
   --discord-text-strong: #ffffff;
   --discord-muted: #a3a6aa;
-  --discord-accent: #6c79ff;
-  --discord-focus-ring: #6c79ff;
+  --discord-accent: #5560ee;
+  --discord-accent-text: #a3a9ff;
+  --discord-focus-ring: #8c94ff;
   --discord-message-hover: #0f0f12;
-  --discord-embed-bg: #0a0a0a;
+  --discord-embed-bg: #121316;
   --discord-spoiler: #111;
+  --discord-raise: #121316;
+  --discord-line: rgba(255, 255, 255, 0.08);
   --preset-user-accent: #3ba55d;
   color-scheme: dark;
 }
@@ -748,5 +815,182 @@ html[data-theme="oled"] body {
     max-width: 48rem;
     margin-left: auto;
     margin-right: auto;
+  }
+}
+
+/* ── v2 components shared by the reader and admin ──────────────────────── */
+
+/* Day divider between messages from different dates */
+.day-divider {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  margin: 1.25rem 0 0.25rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--discord-muted);
+}
+.day-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--discord-line);
+}
+
+/* Bot tag beside an author name */
+.bot-tag {
+  margin-left: 0.375rem;
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.4;
+  padding: 0 0.375rem;
+  border-radius: 4px;
+  background: var(--discord-accent);
+  color: #fff;
+  vertical-align: 1px;
+}
+
+/* Reading measure: message text stops at a comfortable line length */
+.archive-message-list .discord-content {
+  max-width: 76ch;
+}
+html[data-layout="wide"] .archive-message-list .discord-content,
+html[data-layout="journal"] .archive-message-list .discord-content {
+  max-width: none;
+}
+
+/* Buttons used across admin and reader chrome */
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  min-height: 2.25rem;
+  padding: 0 0.875rem;
+  border-radius: 8px;
+  border: 1px solid var(--discord-line);
+  background: var(--discord-raise);
+  color: var(--discord-text);
+  font-size: 0.875rem;
+  font-weight: 500;
+  text-decoration: none;
+  white-space: nowrap;
+  transition: background 0.15s, border-color 0.15s;
+}
+.btn:hover {
+  background: var(--discord-hover);
+}
+.btn:active {
+  transform: translateY(1px);
+}
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.btn:focus-visible {
+  outline: 2px solid var(--discord-focus-ring);
+  outline-offset: 2px;
+}
+.btn-primary {
+  background: var(--discord-accent);
+  border-color: transparent;
+  color: #fff;
+}
+.btn-primary:hover {
+  background: color-mix(in srgb, var(--discord-accent) 86%, #000);
+}
+
+/* Status chips */
+.chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  padding: 0.0625rem 0.5625rem;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  background: var(--discord-hover);
+  color: var(--discord-text);
+}
+.chip-good {
+  color: var(--discord-good);
+  background: color-mix(in srgb, var(--discord-good) 14%, transparent);
+}
+.chip-warn {
+  color: var(--discord-warn);
+  background: color-mix(in srgb, var(--discord-warn) 16%, transparent);
+}
+.chip-bad {
+  color: var(--discord-bad);
+  background: color-mix(in srgb, var(--discord-bad) 14%, transparent);
+}
+.chip-accent {
+  color: var(--discord-accent-text);
+  background: var(--discord-accent-soft);
+}
+@keyframes v2-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+.pulse-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: v2-pulse 1.6s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .pulse-dot {
+    animation: none;
+  }
+}
+
+/* Panels in the admin area: one edge, no shadow */
+.panel {
+  background: var(--discord-raise);
+  border: 1px solid var(--discord-line);
+  border-radius: 12px;
+}
+
+/* Admin tables */
+.admin-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.875rem;
+}
+.admin-table th {
+  text-align: left;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: var(--discord-muted);
+  padding: 0.625rem 0.875rem;
+  border-bottom: 1px solid var(--discord-line);
+  white-space: nowrap;
+}
+.admin-table td {
+  padding: 0.6875rem 0.875rem;
+  border-bottom: 1px solid var(--discord-line);
+  vertical-align: middle;
+}
+.admin-table tr:last-child td {
+  border-bottom: 0;
+}
+.admin-table .num {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+@keyframes edit-panel-in {
+  from {
+    transform: translateX(24px);
+    opacity: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  [class*="edit-panel-in"] {
+    animation: none !important;
   }
 }

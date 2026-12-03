@@ -148,7 +148,7 @@ export function MembersForm() {
           onClick={() => setTab("users")}
           className={`px-3 py-1.5 rounded text-sm ${
             tab === "users"
-              ? "bg-[var(--discord-accent)] text-white"
+              ? "bg-[var(--discord-accent)] text-heading"
               : "bg-[var(--discord-sidebar)] text-[var(--discord-muted)]"
           }`}
         >
@@ -159,7 +159,7 @@ export function MembersForm() {
           onClick={() => setTab("presets")}
           className={`px-3 py-1.5 rounded text-sm ${
             tab === "presets"
-              ? "bg-[var(--discord-accent)] text-white"
+              ? "bg-[var(--discord-accent)] text-heading"
               : "bg-[var(--discord-sidebar)] text-[var(--discord-muted)]"
           }`}
         >
@@ -176,7 +176,7 @@ export function MembersForm() {
           type="button"
           onClick={() => void load()}
           disabled={loading}
-          className="text-sm text-[var(--discord-muted)] hover:text-white"
+          className="text-sm text-[var(--discord-muted)] hover:text-heading"
         >
           Refresh
         </button>
@@ -214,7 +214,7 @@ export function MembersForm() {
                         <div className="w-10 h-10 rounded-full bg-[var(--discord-channel)]" />
                       )}
                       <div className="min-w-0">
-                        <div className="font-medium text-white truncate">
+                        <div className="font-medium text-heading truncate">
                           {u.displayName || u.username}
                         </div>
                         <div className="text-xs text-[var(--discord-muted)] font-mono truncate">
@@ -291,7 +291,7 @@ export function MembersForm() {
       {tab === "presets" && (
         <div className="space-y-4">
           <div className="bg-[var(--discord-sidebar)] rounded-lg p-4 space-y-3">
-            <h2 className="font-medium text-white">Add role preset</h2>
+            <h2 className="font-medium text-heading">Add role preset</h2>
             <div className="flex flex-wrap gap-2">
               <input
                 type="text"
@@ -330,7 +330,7 @@ export function MembersForm() {
               <button
                 type="button"
                 onClick={() => void createPreset()}
-                className="bg-[var(--discord-accent)] hover:bg-[#4752c4] text-white px-4 py-2 rounded text-sm"
+                className="bg-[var(--discord-accent)] hover:bg-[color-mix(in_srgb,var(--discord-accent)_86%,#000)] text-heading px-4 py-2 rounded text-sm"
               >
                 Save preset
               </button>
@@ -344,7 +344,7 @@ export function MembersForm() {
                 className="px-4 py-3 flex flex-wrap items-center gap-3"
               >
                 <div className="min-w-0 flex-1">
-                  <div className="font-mono text-sm text-white">
+                  <div className="font-mono text-sm text-heading">
                     {p.discordUserId}
                   </div>
                   <div className="text-xs text-[var(--discord-muted)]">

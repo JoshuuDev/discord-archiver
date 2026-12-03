@@ -178,7 +178,7 @@ export function UsersForm() {
         <button
           onClick={lookup}
           disabled={loading}
-          className="bg-[var(--discord-accent)] hover:bg-[#4752c4] disabled:opacity-50 text-white px-4 py-2 rounded font-medium"
+          className="bg-[var(--discord-accent)] hover:bg-[color-mix(in_srgb,var(--discord-accent)_86%,#000)] disabled:opacity-50 text-heading px-4 py-2 rounded font-medium"
         >
           Lookup
         </button>
@@ -198,7 +198,7 @@ export function UsersForm() {
             />
           )}
           <div>
-            <div className="font-medium text-white">
+            <div className="font-medium text-heading">
               {sample.displayName || sample.username}
             </div>
             <div className="text-sm text-[var(--discord-muted)]">
@@ -245,7 +245,7 @@ export function UsersForm() {
       {/* Edit form – only show after a successful lookup */}
       {(sample || overrides.length > 0) && (
         <div className="bg-[var(--discord-sidebar)] rounded-lg p-4 space-y-4">
-          <h2 className="font-medium text-white">Edit override</h2>
+          <h2 className="font-medium text-heading">Edit override</h2>
 
           <div>
             <label className="block text-xs text-[var(--discord-muted)] mb-1">
@@ -280,7 +280,7 @@ export function UsersForm() {
               <button
                 onClick={saveNickname}
                 disabled={loading}
-                className="bg-[var(--discord-accent)] hover:bg-[#4752c4] disabled:opacity-50 text-white px-4 py-2 rounded text-sm"
+                className="bg-[var(--discord-accent)] hover:bg-[color-mix(in_srgb,var(--discord-accent)_86%,#000)] disabled:opacity-50 text-heading px-4 py-2 rounded text-sm"
               >
                 Save nick
               </button>
@@ -308,7 +308,7 @@ export function UsersForm() {
               <button
                 onClick={clearAvatar}
                 disabled={loading}
-                className="text-sm text-[var(--discord-muted)] hover:text-white"
+                className="text-sm text-[var(--discord-muted)] hover:text-heading"
               >
                 Clear avatar
               </button>

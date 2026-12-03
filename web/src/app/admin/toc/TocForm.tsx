@@ -80,7 +80,7 @@ https://discord.com/channels/<server-id>/<channel-id>/<message-id>`}
       <div className="flex gap-3">
         <button
           onClick={handleParse}
-          className="bg-[var(--discord-accent)] hover:bg-[#4752c4] text-white px-4 py-2 rounded font-medium"
+          className="bg-[var(--discord-accent)] hover:bg-[color-mix(in_srgb,var(--discord-accent)_86%,#000)] text-heading px-4 py-2 rounded font-medium"
         >
           Parse TOC
         </button>
@@ -123,7 +123,7 @@ https://discord.com/channels/<server-id>/<channel-id>/<message-id>`}
             </thead>
             <tbody>
               {parsed.map((s) => (
-                <tr key={s.order} className="border-t border-black/20">
+                <tr key={s.order} className="border-t border-[var(--discord-line)]">
                   <td className="p-3 text-[var(--discord-muted)] tabular-nums">
                     {s.order + 1}
                   </td>

@@ -107,11 +107,11 @@ export function CombineHistory({ version = 0 }: { version?: number }) {
   return (
     <section className="mt-10">
       <div className="flex items-center justify-between mb-3">
-        <h2 className="text-base font-semibold text-white">Combine history</h2>
+        <h2 className="text-base font-semibold text-heading">Combine history</h2>
         <button
           type="button"
           onClick={() => void load()}
-          className="text-xs text-[var(--discord-muted)] hover:text-white"
+          className="text-xs text-[var(--discord-muted)] hover:text-heading"
         >
           {loading ? "Loading…" : "Refresh"}
         </button>
@@ -153,7 +153,7 @@ export function CombineHistory({ version = 0 }: { version?: number }) {
                 const undone = Boolean(a.undoneAt);
                 return (
                   <Fragment key={a.id}>
-                    <tr className="border-t border-black/20 align-top">
+                    <tr className="border-t border-[var(--discord-line)] align-top">
                       <td className="px-3 py-2 whitespace-nowrap">
                         <LocalTime iso={a.createdAt} fallback="—" />
                         {a.guildName && (
@@ -197,7 +197,7 @@ export function CombineHistory({ version = 0 }: { version?: number }) {
                           onClick={() =>
                             setExpanded(expanded === a.id ? null : a.id)
                           }
-                          className="text-xs text-[var(--discord-muted)] hover:text-white mr-3"
+                          className="text-xs text-[var(--discord-muted)] hover:text-heading mr-3"
                         >
                           {expanded === a.id ? "Hide" : "Details"}
                         </button>

@@ -61,7 +61,7 @@ export function ArchiveFaq() {
         aria-haspopup="dialog"
         title="FAQ — what each tool does"
         aria-label="FAQ — what each tool does"
-        className="inline-flex items-center justify-center min-w-11 min-h-11 md:min-w-0 md:min-h-0 md:p-1.5 rounded-md text-[var(--discord-muted)] hover:text-white hover:bg-[var(--discord-hover)] chrome-focus"
+        className="inline-flex items-center justify-center min-w-11 min-h-11 md:min-w-0 md:min-h-0 md:p-1.5 rounded-md text-[var(--discord-muted)] hover:text-heading hover:bg-[var(--discord-hover)] chrome-focus"
       >
         <CircleHelp className="w-5 h-5 md:w-4 md:h-4" aria-hidden />
       </button>
@@ -69,7 +69,7 @@ export function ArchiveFaq() {
         <div
           role="dialog"
           aria-label="Archive tools FAQ"
-          className="absolute right-0 top-full mt-1 z-50 w-[min(22rem,calc(100vw-1.5rem))] max-h-[min(70dvh,28rem)] overflow-y-auto rounded-lg bg-[#111214] border border-black/40 shadow-2xl p-3 text-sm"
+          className="absolute right-0 top-full mt-1 z-50 w-[min(22rem,calc(100vw-1.5rem))] max-h-[min(70dvh,28rem)] overflow-y-auto rounded-lg bg-[var(--discord-raise)] border border-[var(--discord-line)] shadow-2xl p-3 text-sm"
         >
           <h3 className="text-heading font-semibold text-sm mb-2 px-1">
             What do these tools do?

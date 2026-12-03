@@ -507,7 +507,7 @@ async function loadChannelNameCache(
 }
 
 /** userId → public MinIO URL for the cached avatar (per-user AvatarCache). */
-async function loadAvatarCacheMap(
+export async function loadAvatarCacheMap(
   userIds: string[]
 ): Promise<Map<string, string>> {
   const map = new Map<string, string>();

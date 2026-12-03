@@ -18,7 +18,7 @@ export default async function EditorHomePage() {
 
   return (
     <>
-      <header className="h-12 min-h-12 px-2 sm:px-4 flex items-center gap-2 shadow-md border-b border-black/20 flex-shrink-0">
+      <header className="h-12 min-h-12 px-2 sm:px-4 flex items-center gap-2 shadow-md border-b border-[var(--discord-line)] flex-shrink-0">
         <MobileNavToggle />
         <div className="flex items-center gap-2 flex-1 min-w-0">
           <span className="text-xs font-semibold uppercase tracking-wide px-2 py-0.5 rounded bg-[var(--discord-accent)] text-white">
@@ -32,7 +32,7 @@ export default async function EditorHomePage() {
         className="flex-1 flex items-center justify-center"
       >
         <div className="text-center max-w-md px-6">
-          <h1 className="text-xl font-bold text-white mb-2">No sections yet</h1>
+          <h1 className="text-xl font-bold text-heading mb-2">No sections yet</h1>
           <p className="text-[var(--discord-muted)] mb-4">
             Create sections in the Admin Panel before editing.
           </p>

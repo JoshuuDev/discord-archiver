@@ -56,7 +56,7 @@ export function MessageContextMenu({ x, y, items, onClose }: Props) {
     <div
       ref={ref}
       role="menu"
-      className="fixed z-[80] min-w-[200px] py-1.5 rounded-md bg-[#111214] border border-black/40 shadow-xl text-sm"
+      className="fixed z-[80] min-w-[200px] py-1.5 rounded-md bg-[var(--discord-raise)] border border-[var(--discord-line)] shadow-xl text-sm"
       style={{ left: x, top: y }}
     >
       {items.map((item) => (

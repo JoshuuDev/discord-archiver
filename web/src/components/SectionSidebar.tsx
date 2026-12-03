@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { PanelLeftClose } from "lucide-react";
+import { BookOpen, ChevronsUpDown, PanelLeftClose } from "lucide-react";
 import { clearSharedSectionScroll } from "@/lib/scrollPosition";
 
 export interface SectionListItem {
@@ -130,31 +130,50 @@ export function SectionSidebar({
   }, [activeId, visibleSections]);
 
   const selectedChapter = chapters.find((c) => c.id === chapterId);
+  const chapterMessageTotal = visibleSections.reduce(
+    (sum, s) => sum + (s.messageCount ?? 0),
+    0
+  );
 
   return (
     <>
-      <div className="h-12 min-h-12 px-3 flex items-center shadow-md border-b border-black/20 gap-2 flex-shrink-0">
+      <div className="px-2.5 pt-2.5 pb-1 flex items-center gap-1.5 flex-shrink-0">
         {chapters.length > 0 ? (
-          <label className="flex-1 min-w-0 relative">
+          /*
+           * The chapter switcher looks like a card but stays a native select
+           * laid over it, so keyboard, screen readers and phones get the
+           * platform picker.
+           */
+          <label className="flex-1 min-w-0 relative flex items-center gap-2.5 rounded-xl border border-[var(--discord-line)] bg-[var(--discord-raise)] px-2.5 py-2 hover:border-[color-mix(in_srgb,var(--discord-accent)_45%,transparent)] focus-within:outline focus-within:outline-2 focus-within:outline-[var(--discord-focus-ring)] transition-colors">
+            <span className="w-8 h-8 rounded-lg grid place-items-center bg-[var(--discord-accent-soft)] text-accent flex-shrink-0" aria-hidden>
+              <BookOpen className="w-4 h-4" />
+            </span>
+            <span className="flex-1 min-w-0" aria-hidden>
+              <span className="block truncate text-sm font-semibold text-heading">
+                {selectedChapter?.name ?? "Select chapter"}
+              </span>
+              <span className="block truncate text-xs text-[var(--discord-muted)]">
+                {visibleSections.length}{" "}
+                {visibleSections.length === 1 ? "section" : "sections"}
+                {chapterMessageTotal > 0
+                  ? ` · ${chapterMessageTotal.toLocaleString()} messages`
+                  : ""}
+              </span>
+            </span>
+            <ChevronsUpDown className="w-4 h-4 text-[var(--discord-muted)] flex-shrink-0" aria-hidden />
             <span className="sr-only">Chapter</span>
             <select
               value={chapterId ?? ""}
               onChange={(e) => onChapterChange(e.target.value)}
-              className="w-full appearance-none bg-transparent font-semibold text-heading text-sm pr-6 py-2 focus:outline-none cursor-pointer truncate chrome-focus rounded"
+              className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
               title={selectedChapter?.name ?? "Select chapter"}
             >
               {chapters.map((c) => (
-                <option key={c.id} value={c.id} className="bg-[#2b2d31] text-white">
+                <option key={c.id} value={c.id} className="bg-[var(--discord-raise)] text-[var(--discord-text)]">
                   {c.name}
                 </option>
               ))}
             </select>
-            <span
-              className="pointer-events-none absolute right-0 top-1/2 -translate-y-1/2 text-[var(--discord-muted)] text-xs"
-              aria-hidden
-            >
-              ▾
-            </span>
           </label>
         ) : (
           <span className="font-semibold text-heading truncate px-1 flex-1 min-w-0">
@@ -175,7 +194,7 @@ export function SectionSidebar({
       </div>
       <div ref={listRef} className="flex-1 overflow-y-auto py-2 min-h-0">
         <div className="px-2 mb-1">
-          <span className="text-xs font-semibold uppercase tracking-wide text-[var(--discord-muted)] px-2">
+          <span className="text-xs font-semibold text-[var(--discord-muted)] px-2">
             Sections
           </span>
         </div>
@@ -214,7 +233,7 @@ export function SectionSidebar({
         )}
       </div>
       {showAdminLink && (
-        <div className="p-3 border-t border-black/20 text-xs text-[var(--discord-muted)] safe-pb flex-shrink-0">
+        <div className="p-3 border-t border-[var(--discord-line)] text-xs text-[var(--discord-muted)] safe-pb flex-shrink-0">
           <Link
             href="/admin"
             onClick={() => onNavigate?.()}
@@ -252,13 +271,14 @@ function SectionLink({
         clearSharedSectionScroll(s.id);
         onNavigate?.();
       }}
-      className={`flex items-center gap-2 mx-2 px-2 py-2.5 md:py-1.5 min-h-11 md:min-h-0 rounded transition-colors chrome-focus ${
+      aria-current={s.id === activeId ? "page" : undefined}
+      className={`flex items-center gap-2 mx-2 my-px px-2.5 py-2.5 md:py-1.5 min-h-11 md:min-h-0 rounded-lg transition-colors chrome-focus ${
         s.id === activeId
-          ? "bg-[var(--discord-hover)] text-heading"
+          ? "bg-[var(--discord-accent-soft)] text-heading font-semibold"
           : "text-[var(--discord-muted)] hover:bg-[var(--discord-hover)] hover:text-[var(--discord-text)]"
       }`}
     >
-      <span className="text-lg opacity-60 flex-shrink-0">#</span>
+      <span className={`flex-shrink-0 ${s.id === activeId ? "text-accent" : "opacity-60"}`} aria-hidden>#</span>
       <span className="truncate text-sm flex-1 min-w-0">{s.name}</span>
       {showMessageCounts && s.messageCount != null && (
         <span className="ml-auto text-xs text-[var(--discord-muted)] flex-shrink-0 tabular-nums">

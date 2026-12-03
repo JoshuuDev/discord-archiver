@@ -293,7 +293,9 @@ export function EditSpeakerModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/60 p-0 sm:p-4"
+      // Phones: a bottom sheet. Wider screens: a panel docked to the right, with
+      // a light scrim so the messages being edited stay readable beside it.
+      className="fixed inset-0 z-50 flex items-end sm:items-stretch justify-center sm:justify-end bg-black/50 sm:bg-black/25 p-0"
       role="dialog"
       aria-modal="true"
       aria-labelledby="edit-character-title"
@@ -301,13 +303,13 @@ export function EditSpeakerModal({
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-md rounded-t-xl sm:rounded-xl bg-[var(--discord-sidebar)] border border-black/30 shadow-2xl max-h-[min(92dvh,90vh)] overflow-y-auto safe-pb">
-        <div className="px-5 py-4 border-b border-black/20">
+      <div className="w-full max-w-md rounded-t-xl sm:rounded-none bg-[var(--discord-raise)] border border-[var(--discord-line)] sm:border-y-0 sm:border-r-0 shadow-2xl max-h-[min(92dvh,90vh)] sm:max-h-none sm:h-full overflow-y-auto safe-pb sm:animate-[edit-panel-in_.22s_ease-out]">
+        <div className="px-5 py-4 border-b border-[var(--discord-line)]">
           <h2
             id="edit-character-title"
-            className="text-lg font-semibold text-white"
+            className="text-lg font-semibold text-heading"
           >
-            Edit Character
+            Edit character
           </h2>
           <p className="text-xs text-[var(--discord-muted)] mt-1">
             Discord user ID: {message.authorId}
@@ -355,7 +357,7 @@ export function EditSpeakerModal({
                   className="mt-1"
                 />
                 <span>
-                  <span className="text-sm text-white">Session (this section)</span>
+                  <span className="text-sm text-heading">Session (this section)</span>
                   <span className="block text-xs text-[var(--discord-muted)]">
                     {COPY.sessionScope}
                   </span>
@@ -376,7 +378,7 @@ export function EditSpeakerModal({
                   className="mt-1"
                 />
                 <span>
-                  <span className="text-sm text-white">
+                  <span className="text-sm text-heading">
                     Campaign (this chapter)
                     {chapterName ? (
                       <span className="text-[var(--discord-muted)]">
@@ -407,7 +409,7 @@ export function EditSpeakerModal({
                   className="mt-1"
                 />
                 <span>
-                  <span className="text-sm text-white">Global</span>
+                  <span className="text-sm text-heading">Global</span>
                   <span className="block text-xs text-[var(--discord-muted)]">
                     {COPY.globalScope}
                   </span>
@@ -463,7 +465,7 @@ export function EditSpeakerModal({
                 type="button"
                 onClick={() => void remove()}
                 disabled={saving}
-                className="text-sm text-red-400 hover:text-red-300 px-3 py-2"
+                className="mr-auto text-sm text-[var(--discord-bad)] hover:underline px-1 py-2"
               >
                 Remove override
               </button>
@@ -471,7 +473,7 @@ export function EditSpeakerModal({
             <button
               type="button"
               onClick={onClose}
-              className="text-sm text-[var(--discord-muted)] hover:text-white px-3 py-2"
+              className="btn"
             >
               Cancel
             </button>
@@ -479,9 +481,9 @@ export function EditSpeakerModal({
               type="button"
               onClick={() => void save()}
               disabled={saving}
-              className="text-sm bg-[var(--discord-accent)] hover:bg-[#4752c4] disabled:opacity-50 text-white px-4 py-2 rounded"
+              className="btn btn-primary"
             >
-              {saving ? "Saving…" : "Save"}
+              {saving ? "Saving…" : "Save changes"}
             </button>
           </div>
         </div>

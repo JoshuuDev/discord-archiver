@@ -1,6 +1,6 @@
 import { requireCapability } from "@/lib/auth";
+import { AdminPage } from "@/components/admin/AdminPage";
 import { redirect } from "next/navigation";
-import Link from "next/link";
 import { prisma } from "@/lib/db";
 import { CombineAdmin } from "./CombineAdmin";
 
@@ -44,15 +44,7 @@ export default async function CombinePage() {
   });
 
   return (
-    <div className="min-h-screen bg-[var(--discord-bg)] text-[var(--discord-text)]">
-      <header className="bg-[var(--discord-sidebar)] border-b border-black/20 px-4 md:px-6 py-3 md:py-4 flex flex-wrap items-center gap-4">
-        <Link href="/admin" className="text-[var(--discord-muted)] hover:text-white">
-          ← Admin
-        </Link>
-        <h1 className="text-lg font-semibold text-white">Combine Channels</h1>
-      </header>
-
-      <main className="max-w-3xl mx-auto p-6">
+    <AdminPage title="Combine channels" group="Archive" width="narrow">
         <p className="text-[var(--discord-muted)] text-sm mb-6">
           Pick an origin section or an entire origin channel, then one or more
           source channels. Messages from sources that fall inside each origin
@@ -88,7 +80,6 @@ export default async function CombinePage() {
             guilds={guilds}
           />
         )}
-      </main>
-    </div>
+      </AdminPage>
   );
 }

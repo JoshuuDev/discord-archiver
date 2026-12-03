@@ -215,7 +215,7 @@ export function CharacterPresetSelector({
             type="button"
             disabled={disabled}
             onClick={onClear}
-            className="text-xs text-[var(--discord-muted)] hover:text-white shrink-0 px-1"
+            className="text-xs text-[var(--discord-muted)] hover:text-heading shrink-0 px-1"
           >
             Clear
           </button>
@@ -224,7 +224,7 @@ export function CharacterPresetSelector({
 
       {open && (
         <div className="absolute z-50 mt-1 w-full min-w-[16rem] rounded-lg border border-black/40 bg-[var(--discord-sidebar)] shadow-2xl overflow-hidden">
-          <div className="p-2 border-b border-black/20 space-y-1.5">
+          <div className="p-2 border-b border-[var(--discord-line)] space-y-1.5">
             <input
               ref={searchRef}
               type="search"
@@ -271,7 +271,7 @@ export function CharacterPresetSelector({
                   Your presets
                 </div>
                 {userPresets.map(renderRow)}
-                <div className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--discord-muted)] border-t border-black/20 mt-1">
+                <div className="px-3 pt-2 pb-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--discord-muted)] border-t border-[var(--discord-line)] mt-1">
                   Global presets
                 </div>
                 {globalPresets.map(renderRow)}

@@ -155,7 +155,7 @@ export function AvatarProfileCard({
         ) : null}
       </div>
       <div className="px-3.5 pb-3.5 pt-2.5">
-        <div className="text-base font-semibold text-white">{name}</div>
+        <div className="text-base font-semibold text-heading">{name}</div>
         {subtitle ? (
           <div className="mt-0.5 text-xs text-[var(--discord-muted)]">
             {subtitle}

@@ -284,10 +284,10 @@ export function SeparateCharacterFlow({
   return (
     <div className="fixed bottom-0 inset-x-0 z-40 pointer-events-none safe-pb">
       <div className="max-w-2xl mx-auto mb-3 sm:mb-4 px-3 sm:px-4 pointer-events-auto">
-        <div className="rounded-xl bg-[#111214] border border-[var(--discord-accent)]/50 shadow-2xl p-3 sm:p-4">
+        <div className="rounded-xl bg-[var(--discord-raise)] border border-[var(--discord-accent)]/50 shadow-2xl p-3 sm:p-4">
           {step === "mode" && (
             <div className="space-y-3">
-              <div className="text-sm font-semibold text-white">
+              <div className="text-sm font-semibold text-heading">
                 Separate Character — choose selection mode
               </div>
               <label className="flex items-start gap-2 cursor-pointer">
@@ -298,7 +298,7 @@ export function SeparateCharacterFlow({
                   className="mt-1"
                 />
                 <span>
-                  <span className="text-sm text-white">Select mode</span>
+                  <span className="text-sm text-heading">Select mode</span>
                   <span className="block text-xs text-[var(--discord-muted)]">
                     {COPY.selectMode}
                   </span>
@@ -312,7 +312,7 @@ export function SeparateCharacterFlow({
                   className="mt-1"
                 />
                 <span>
-                  <span className="text-sm text-white">Hover / range mode</span>
+                  <span className="text-sm text-heading">Hover / range mode</span>
                   <span className="block text-xs text-[var(--discord-muted)]">
                     {COPY.hoverMode}
                   </span>
@@ -322,7 +322,7 @@ export function SeparateCharacterFlow({
                 <button
                   type="button"
                   onClick={onCancel}
-                  className="text-sm text-[var(--discord-muted)] hover:text-white px-3 py-1.5"
+                  className="text-sm text-[var(--discord-muted)] hover:text-heading px-3 py-1.5"
                 >
                   Cancel
                 </button>
@@ -339,7 +339,7 @@ export function SeparateCharacterFlow({
 
           {step === "form" && (
             <div className="space-y-3">
-              <div className="text-sm font-semibold text-white">
+              <div className="text-sm font-semibold text-heading">
                 Character details
               </div>
 
@@ -393,7 +393,7 @@ export function SeparateCharacterFlow({
                 <button
                   type="button"
                   onClick={() => setStep("mode")}
-                  className="text-sm text-[var(--discord-muted)] hover:text-white px-3 py-1.5"
+                  className="text-sm text-[var(--discord-muted)] hover:text-heading px-3 py-1.5"
                 >
                   Back
                 </button>
@@ -401,7 +401,7 @@ export function SeparateCharacterFlow({
                   type="button"
                   onClick={() => void createOrUpdate()}
                   disabled={saving || !nickname.trim()}
-                  className="text-sm bg-[var(--discord-accent)] hover:bg-[#4752c4] disabled:opacity-50 text-white px-3 py-1.5 rounded"
+                  className="text-sm bg-[var(--discord-accent)] hover:bg-[color-mix(in_srgb,var(--discord-accent)_86%,#000)] disabled:opacity-50 text-white px-3 py-1.5 rounded"
                 >
                   {saving
                     ? "Saving…"

@@ -96,7 +96,7 @@ export function UserChrome({ className, sectionId, compact }: Props) {
           {showEditorLink && (
             <Link
               href={editorHref}
-              className="text-xs font-medium px-2.5 py-1.5 rounded bg-[var(--discord-accent)]/20 text-[#c9cdfb] hover:bg-[var(--discord-accent)]/30 border border-[var(--discord-accent)]/40"
+              className="text-xs font-medium px-2.5 py-1.5 rounded bg-[var(--discord-accent)]/20 text-accent hover:bg-[var(--discord-accent)]/30 border border-[var(--discord-accent)]/40"
             >
               Editor Mode
             </Link>
@@ -138,7 +138,7 @@ export function UserChrome({ className, sectionId, compact }: Props) {
                   callbackUrl: pathname || "/",
                 })
               }
-              className="text-xs font-medium px-3 py-1.5 rounded bg-[var(--discord-accent)] hover:bg-[#4752c4] text-white"
+              className="text-xs font-medium px-3 py-1.5 rounded bg-[var(--discord-accent)] hover:bg-[color-mix(in_srgb,var(--discord-accent)_86%,#000)] text-white"
             >
               Sign in with Discord
             </button>
@@ -155,7 +155,7 @@ export function UserChrome({ className, sectionId, compact }: Props) {
                   callbackUrl: pathname || "/",
                 })
               }
-              className="text-xs font-medium px-2.5 py-2 min-h-11 rounded bg-[var(--discord-accent)] hover:bg-[#4752c4] text-white chrome-focus"
+              className="text-xs font-medium px-2.5 py-2 min-h-11 rounded bg-[var(--discord-accent)] hover:bg-[color-mix(in_srgb,var(--discord-accent)_86%,#000)] text-white chrome-focus"
             >
               Sign in
             </button>
@@ -176,10 +176,10 @@ export function UserChrome({ className, sectionId, compact }: Props) {
               {menuOpen && (
                 <div
                   role="menu"
-                  className="absolute right-0 top-full mt-1 z-50 min-w-[11rem] py-1.5 rounded-lg bg-[#111214] border border-black/40 shadow-xl text-sm"
+                  className="absolute right-0 top-full mt-1 z-50 min-w-[11rem] py-1.5 rounded-lg bg-[var(--discord-raise)] border border-[var(--discord-line)] shadow-xl text-sm"
                 >
                   {signedIn && (
-                    <div className="px-3 py-2 text-heading font-medium truncate border-b border-black/20 max-w-[14rem]">
+                    <div className="px-3 py-2 text-heading font-medium truncate border-b border-[var(--discord-line)] max-w-[14rem]">
                       {name}
                     </div>
                   )}
@@ -188,7 +188,7 @@ export function UserChrome({ className, sectionId, compact }: Props) {
                       role="menuitem"
                       href={editorHref}
                       onClick={() => setMenuOpen(false)}
-                      className="block px-3 py-2.5 text-[#c9cdfb] hover:bg-[var(--discord-hover)]"
+                      className="block px-3 py-2.5 text-accent hover:bg-[var(--discord-hover)]"
                     >
                       Editor Mode
                     </Link>

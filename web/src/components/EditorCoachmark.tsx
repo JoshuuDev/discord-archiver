@@ -44,12 +44,12 @@ export function EditorCoachmark() {
         <div className="text-xs font-semibold uppercase tracking-wide text-[var(--discord-accent)] mb-2">
           Editor Mode · Step {step + 1} of {COPY.coachmark.length}
         </div>
-        <p className="text-white text-sm leading-relaxed mb-4">{text}</p>
+        <p className="text-heading text-sm leading-relaxed mb-4">{text}</p>
         <div className="flex justify-between">
           <button
             type="button"
             onClick={finish}
-            className="text-xs text-[var(--discord-muted)] hover:text-white"
+            className="text-xs text-[var(--discord-muted)] hover:text-heading"
           >
             Skip
           </button>
@@ -59,7 +59,7 @@ export function EditorCoachmark() {
               if (last) finish();
               else setStep((s) => s + 1);
             }}
-            className="text-sm bg-[var(--discord-accent)] hover:bg-[#4752c4] text-white px-4 py-1.5 rounded"
+            className="text-sm bg-[var(--discord-accent)] hover:bg-[color-mix(in_srgb,var(--discord-accent)_86%,#000)] text-white px-4 py-1.5 rounded"
           >
             {last ? "Got it" : "Next"}
           </button>
