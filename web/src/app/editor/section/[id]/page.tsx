@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 import Link from "next/link";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/db";
-import { getViewerRole } from "@/lib/auth";
+import { getViewerRole, redirectNonEditor } from "@/lib/auth";
 import { visibleMessageWhere } from "@/lib/messageVisibility";
 import { MessageList } from "@/components/MessageList";
 import { mapMessagesToDto, MESSAGE_PAGE_SIZE } from "@/lib/messages";
@@ -21,6 +21,7 @@ interface Props {
 
 export default async function EditorSectionPage({ params }: Props) {
   const { id } = await params;
+  await redirectNonEditor(`/section/${encodeURIComponent(id)}`);
 
   const section = await prisma.section.findUnique({
     where: { id },

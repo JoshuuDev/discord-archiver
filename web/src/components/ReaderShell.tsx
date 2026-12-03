@@ -3,7 +3,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import { useSession } from "next-auth/react";
-import { PanelLeft } from "lucide-react";
 import {
   SETTINGS_CHANGED_EVENT,
   persistSettings,
@@ -265,6 +264,8 @@ export function ReaderShell({
     <ReaderChromeProvider
       mobileNavOpen={mobileNavOpen}
       setMobileNavOpen={setMobileNavOpen}
+      sidebarHidden={sidebarHidden}
+      toggleSidebar={() => toggleSidebarHidden(!sidebarHidden)}
     >
       {/*
         Search state lives here (not in the header bar) so the results panel
@@ -318,17 +319,6 @@ export function ReaderShell({
           tabIndex={-1}
           className="flex-1 flex flex-col min-w-0 bg-[var(--discord-bg)] h-full overflow-hidden relative"
         >
-          {sidebarHidden && (
-            <button
-              type="button"
-              onClick={() => toggleSidebarHidden(false)}
-              title="Show section sidebar"
-              aria-label="Show section sidebar"
-              className="hidden md:inline-flex absolute left-3 top-2.5 z-20 items-center justify-center w-9 h-9 rounded-md bg-[var(--discord-sidebar)] border border-[var(--discord-line)] text-[var(--discord-muted)] hover:text-heading hover:bg-[var(--discord-hover)] shadow-md chrome-focus"
-            >
-              <PanelLeft className="w-4 h-4" />
-            </button>
-          )}
           {children}
         </main>
 
@@ -364,7 +354,6 @@ export function ReaderShell({
             activeId={activeSectionId}
             showAdminLink={showAdminLink}
             showMessageCounts={showMessageCounts}
-            onHideSidebar={() => toggleSidebarHidden(true)}
             onNavigate={() => {
               if (!isDesktop) setMobileNavOpen(false);
             }}

@@ -1,5 +1,4 @@
-import { redirect } from "next/navigation";
-import { requireEditor, auth } from "@/lib/auth";
+import { requireEditor } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { ReaderShell } from "@/components/ReaderShell";
 import { canAccessAdmin } from "@/lib/roles";
@@ -13,11 +12,11 @@ export default async function EditorLayout({
   children: React.ReactNode;
 }) {
   const editor = await requireEditor();
-  if (!editor) {
-    const session = await auth();
-    if (!session?.user) redirect("/?signin=1");
-    redirect("/?denied=editor");
-  }
+  // Someone without editor rights who follows an editor link is sent to the
+  // same place in the reader. The layout cannot see the URL, so each editor
+  // page does that redirect itself (see redirectNonEditor); here we only make
+  // sure no editor chrome is built for them.
+  if (!editor) return <>{children}</>;
 
   const [sections, chapters] = await Promise.all([
     prisma.section.findMany({

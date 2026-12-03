@@ -16,6 +16,9 @@ export interface ReaderChromeContextValue {
   toggleMobileNav: () => void;
   /** DOM id of the mobile nav drawer (for aria-controls) */
   mobileNavId: string;
+  /** Desktop: whether the section sidebar is collapsed */
+  sidebarHidden: boolean;
+  toggleSidebar: () => void;
 }
 
 const ReaderChromeContext = createContext<ReaderChromeContextValue | null>(
@@ -27,10 +30,14 @@ export const MOBILE_NAV_ID = "archiver-mobile-nav";
 export function ReaderChromeProvider({
   mobileNavOpen,
   setMobileNavOpen,
+  sidebarHidden,
+  toggleSidebar,
   children,
 }: {
   mobileNavOpen: boolean;
   setMobileNavOpen: (open: boolean | ((prev: boolean) => boolean)) => void;
+  sidebarHidden: boolean;
+  toggleSidebar: () => void;
   children: ReactNode;
 }) {
   const openMobileNav = useCallback(() => setMobileNavOpen(true), [setMobileNavOpen]);
@@ -50,8 +57,10 @@ export function ReaderChromeProvider({
       closeMobileNav,
       toggleMobileNav,
       mobileNavId: MOBILE_NAV_ID,
+      sidebarHidden,
+      toggleSidebar,
     }),
-    [mobileNavOpen, openMobileNav, closeMobileNav, toggleMobileNav]
+    [mobileNavOpen, openMobileNav, closeMobileNav, toggleMobileNav, sidebarHidden, toggleSidebar]
   );
 
   return (

@@ -1438,8 +1438,14 @@ export function MessageList({
         const showDayDivider =
           !prev || new Date(prev.createdAt).toDateString() !== dayKey;
 
+        // At the very top of a section the intro above already closes with a
+        // line, so the first date sits without its own rule and the opening
+        // channel name is left out. Later channel changes (combined sections)
+        // still get their divider.
+        const atSectionTop = !prev && !hasMoreBefore;
         const showChannelDivider =
           Boolean(msg.channelName) &&
+          !atSectionTop &&
           (!prev ||
             prev.channelId !== msg.channelId ||
             prev.channelName !== msg.channelName);
@@ -1454,7 +1460,10 @@ export function MessageList({
         return (
           <div key={msg.id}>
           {showDayDivider && (
-            <div className="day-divider" role="separator">
+            <div
+              className={cn("day-divider", atSectionTop && "day-divider-plain")}
+              role={atSectionTop ? undefined : "separator"}
+            >
               <time dateTime={msg.createdAt}>
                 {new Date(msg.createdAt).toLocaleDateString(undefined, {
                   weekday: "long",

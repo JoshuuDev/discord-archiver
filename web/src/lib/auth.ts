@@ -343,3 +343,12 @@ export async function requireAnyCapability(...capabilities: CapabilityId[]) {
 export async function requireEditor() {
   return requireCapability("editor");
 }
+
+/**
+ * Editor pages call this first: a visitor who is not an editor (signed out, or
+ * without the editor capability) is redirected to the matching reader page.
+ */
+export async function redirectNonEditor(readerPath: string): Promise<void> {
+  const editor = await requireEditor();
+  if (!editor) redirect(readerPath);
+}

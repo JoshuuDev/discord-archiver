@@ -1,15 +1,15 @@
 "use client";
 
 /**
- * The header search box.
+ * The header search trigger.
  *
- * It owns no results any more: typing writes into the shared search state
- * (SearchPanelProvider) and the results render in the sidebar, so clicking a
- * result — which navigates — no longer destroys the list. The old dropdown with
- * its result stubs, filter help and count line is gone with it.
+ * A quiet button that opens the search palette (SearchResultsPanel). The query,
+ * filters, sort and results live in SearchPanelProvider, so closing the palette
+ * and opening it again — with the button or Ctrl/Cmd+K — brings the last search
+ * back exactly as it was.
  */
-import { useEffect, useRef } from "react";
-import { Search, X } from "lucide-react";
+import { useEffect } from "react";
+import { Search } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useSearchPanel } from "./SearchPanelContext";
 
@@ -19,75 +19,48 @@ interface Props {
 
 export function ArchiveSearchBar({ className }: Props) {
   const panel = useSearchPanel();
-  const inputRef = useRef<HTMLInputElement>(null);
-  const query = panel?.query ?? "";
-  const open = panel?.open ?? false;
 
-  useEffect(() => {
-    if (open) requestAnimationFrame(() => inputRef.current?.focus());
-  }, [open]);
-
-  // Ctrl+K / Cmd+K jumps to the search box from anywhere in the reader.
+  // Ctrl+K / Cmd+K opens search from anywhere in the reader.
   useEffect(() => {
     if (!panel) return;
     const onKey = (e: KeyboardEvent) => {
       if (!(e.ctrlKey || e.metaKey) || e.key.toLowerCase() !== "k") return;
       e.preventDefault();
       panel.openPanel();
-      requestAnimationFrame(() => {
-        inputRef.current?.focus();
-        inputRef.current?.select();
-      });
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [panel]);
 
+  const query = panel?.query.trim() ?? "";
+
   return (
-    <div className={cn("relative flex items-center flex-shrink-0", className)}>
-      <div
-        className={cn(
-          "flex items-center rounded-lg bg-[var(--discord-channel)] border border-[var(--discord-line)] transition-all focus-within:border-[var(--discord-focus-ring)]",
-          open ? "w-[min(20rem,calc(100vw-8rem))] sm:w-72" : "w-9 sm:w-48"
+    <button
+      type="button"
+      onClick={() => panel?.openPanel()}
+      aria-haspopup="dialog"
+      aria-expanded={panel?.open ?? false}
+      aria-label={query ? `Search archive, last search: ${query}` : "Search archive"}
+      title="Search archive (Ctrl K)"
+      className={cn(
+        "flex-shrink-0 inline-flex items-center gap-2 rounded-lg text-sm text-[var(--discord-muted)]",
+        "w-9 h-9 justify-center sm:w-56 sm:justify-start sm:px-2.5",
+        "bg-[var(--discord-hover)] hover:text-heading hover:bg-[color-mix(in_srgb,var(--discord-hover)_70%,var(--discord-text)_8%)]",
+        "transition-colors chrome-focus",
+        className
+      )}
+    >
+      <Search className="w-4 h-4 flex-shrink-0" aria-hidden />
+      <span className="hidden sm:block truncate min-w-0 flex-1 text-left">
+        {query ? (
+          <span className="text-[var(--discord-text)]">{query}</span>
+        ) : (
+          "Search the archive"
         )}
-      >
-        <button
-          type="button"
-          onClick={() => panel?.openPanel()}
-          className="inline-flex items-center justify-center p-2 text-[var(--discord-muted)] hover:text-heading flex-shrink-0 chrome-focus rounded-l-md"
-          aria-label="Search archive"
-          title="Search archive"
-        >
-          <Search className="w-4 h-4" aria-hidden />
-        </button>
-        <input
-          ref={inputRef}
-          type="search"
-          value={query}
-          onChange={(e) => panel?.setQuery(e.target.value)}
-          onFocus={() => panel?.openPanel()}
-          placeholder="Search archive (Ctrl K)"
-          className={cn(
-            "bg-transparent text-sm text-heading placeholder:text-[var(--discord-muted)] outline-none min-w-0 flex-1 py-1.5 pr-1",
-            !open && "hidden sm:block"
-          )}
-          aria-label="Search archive with Discord-style filters"
-          aria-expanded={open}
-        />
-        {open && query && (
-          <button
-            type="button"
-            onClick={() => {
-              panel?.setQuery("");
-              inputRef.current?.focus();
-            }}
-            className="p-1.5 text-[var(--discord-muted)] hover:text-heading flex-shrink-0"
-            aria-label="Clear search"
-          >
-            <X className="w-3.5 h-3.5" />
-          </button>
-        )}
-      </div>
-    </div>
+      </span>
+      <kbd className="hidden sm:inline-block flex-shrink-0 rounded border border-[var(--discord-line)] px-1.5 py-px text-[11px] font-sans text-[var(--discord-muted)]">
+        Ctrl K
+      </kbd>
+    </button>
   );
 }
