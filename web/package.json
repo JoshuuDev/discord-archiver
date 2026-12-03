@@ -30,6 +30,7 @@
     "test:contact": "npx --yes tsx src/lib/contact.test.ts",
     "test:analytics": "npx --yes tsx src/lib/analytics/analytics.test.ts",
     "test:activity": "npx --yes tsx src/lib/analytics/activity.test.ts",
+    "test:analytics-report": "npx --yes tsx src/lib/analytics/report.test.ts",
     "test:interaction": "npx --yes tsx src/lib/interaction.test.ts",
     "test:capabilities": "npx --yes tsx src/lib/capabilities.test.ts",
     "test:optimize": "npx --yes tsx src/lib/messages.optimization.test.ts",

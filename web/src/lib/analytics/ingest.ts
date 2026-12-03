@@ -26,8 +26,14 @@ import { classifyNetwork } from "./networkType";
  * the live file is tailed from its stored offset, restarting at 0 when
  * logrotate's copytruncate empties it overnight.
  *
- * Runs lazily from the admin analytics API (catch-up on dashboard view), so
- * no cron/container/deps are needed.
+ * Runs on a timer inside the web server (see src/instrumentation.ts) and as
+ * a catch-up when the admin analytics page loads. It used to run ONLY on
+ * dashboard views, and logrotate keeps 7 days, so any week nobody opened the
+ * dashboard was lost for good.
+ *
+ * Re-reading a line is harmless: PageView has a unique request key
+ * (migration 20261203020000) and inserts skip duplicates. That matters
+ * because copytruncate copies already-ingested live lines into the archive.
  */
 
 const LOG_DIR = process.env.CADDY_LOG_DIR ?? "/caddy-logs";
@@ -51,14 +57,27 @@ async function readLogChunk(
   try {
     const stat = await fs.stat(p);
     if (start >= stat.size) return null;
-    const raw = await fs.readFile(p);
     const isGz = fileName.endsWith(".gz");
 
     let data: Buffer;
     if (isGz) {
-      data = gunzipSync(raw);
+      data = gunzipSync(await fs.readFile(p));
     } else {
-      data = start === 0 ? raw : raw.subarray(start);
+      // Only read the new tail of the live file, not the whole day's log.
+      const fh = await fs.open(p, "r");
+      try {
+        const len = stat.size - start;
+        data = Buffer.alloc(len);
+        let read = 0;
+        while (read < len) {
+          const { bytesRead } = await fh.read(data, read, len - read, start + read);
+          if (bytesRead === 0) break;
+          read += bytesRead;
+        }
+        data = data.subarray(0, read);
+      } finally {
+        await fh.close();
+      }
     }
 
     if (!isGz) {
@@ -74,8 +93,9 @@ async function readLogChunk(
       }
     }
 
-    return { text: data.toString("utf8"), nextOffset: stat.size };
-  } catch {
+    return { text: data.toString("utf8"), nextOffset: isGz ? stat.size : start + data.length };
+  } catch (err) {
+    console.error(`[analytics] could not read ${fileName}:`, err);
     return null;
   }
 }
@@ -144,10 +164,38 @@ export function seenArchiveHashes(
   );
 }
 
+/**
+ * Memoize a per-IP classifier. The crawler/network lookups scan a few
+ * thousand ranges each, and one visitor's IP repeats on every line.
+ */
+export function memoByIp<T>(fn: (ip: string) => T): (ip: string) => T {
+  const cache = new Map<string, T>();
+  return (ip) => {
+    let v = cache.get(ip);
+    if (v === undefined && !cache.has(ip)) {
+      v = fn(ip);
+      if (cache.size > 50_000) cache.clear();
+      cache.set(ip, v);
+    }
+    return v as T;
+  };
+}
+
+export interface IpClassifiers {
+  crawler: (ip: string) => string | null;
+  network: (ip: string) => ReturnType<typeof classifyNetwork>;
+}
+
+const directClassifiers: IpClassifiers = {
+  crawler: matchCrawlerIp,
+  network: classifyNetwork,
+};
+
 /** One parsed log line → a PageView row (null for garbage/skipped paths). */
 export function lineToPageView(
   line: string,
-  secret: string
+  secret: string,
+  ip: IpClassifiers = directClassifiers
 ): Prisma.PageViewCreateManyInput | null {
   const parsed = parseCaddyLine(line);
   if (!parsed) return null;
@@ -160,7 +208,7 @@ export function lineToPageView(
   if (parsed.isPrefetch) return null;
 
   const uaBot = matchBotUa(parsed.userAgent);
-  const ipBot = matchCrawlerIp(parsed.remoteIp);
+  const ipBot = ip.crawler(parsed.remoteIp);
   // Empty/missing UA = a script (real browsers always send one).
   const isBot = parsed.userAgent ? uaBot !== null || ipBot !== null : true;
 
@@ -174,7 +222,7 @@ export function lineToPageView(
     isBot,
     botName: isBot ? (uaBot ?? ipBot ?? "unknown") : null,
     deviceType: classifyDeviceType(parsed.userAgent),
-    networkType: classifyNetwork(parsed.remoteIp),
+    networkType: ip.network(parsed.remoteIp),
     status: parsed.status,
     durationMs: parsed.durationMs,
     size: parsed.size,
@@ -182,8 +230,28 @@ export function lineToPageView(
   };
 }
 
-// In-process lock: two dashboard views in parallel must not double-ingest.
+// In-process lock: the timer and a dashboard view must not ingest at once.
 let ingestLock: Promise<IngestResult> | null = null;
+
+/** Outcome of the most recent ingest run, shown on the dashboard. */
+export interface IngestStatus {
+  lastRunAt: Date | null;
+  lastSuccessAt: Date | null;
+  lastError: string | null;
+  lastResult: IngestResult | null;
+}
+const status: IngestStatus = {
+  lastRunAt: null,
+  lastSuccessAt: null,
+  lastError: null,
+  lastResult: null,
+};
+export function ingestStatus(): IngestStatus {
+  return { ...status };
+}
+
+const RETENTION_EVERY_MS = 60 * 60_000;
+let lastRetentionAt = 0;
 
 async function runIngest(): Promise<IngestResult> {
   const secret = process.env.AUTH_SECRET ?? process.env.NEXTAUTH_SECRET ?? "analytics";
@@ -202,11 +270,20 @@ async function runIngest(): Promise<IngestResult> {
   let filesProcessed = 0;
   let rowsInserted = 0;
   const batches: Prisma.PageViewCreateManyInput[] = [];
+  const classifiers: IpClassifiers = {
+    crawler: memoByIp(matchCrawlerIp),
+    network: memoByIp(classifyNetwork),
+  };
 
   const flush = async () => {
     if (batches.length === 0) return;
-    await prisma.pageView.createMany({ data: batches });
-    rowsInserted += batches.length;
+    // Lines already stored (copytruncate copies, re-read archives) are
+    // skipped by the PageView_request_key unique index.
+    const { count } = await prisma.pageView.createMany({
+      data: batches,
+      skipDuplicates: true,
+    });
+    rowsInserted += count;
     batches.length = 0;
   };
 
@@ -248,7 +325,7 @@ async function runIngest(): Promise<IngestResult> {
     }
 
     for (const line of chunk.text.split("\n")) {
-      const row = lineToPageView(line, secret);
+      const row = lineToPageView(line, secret, classifiers);
       if (row) {
         batches.push(row);
         if (batches.length >= BATCH) await flush();
@@ -265,19 +342,60 @@ async function runIngest(): Promise<IngestResult> {
     });
   }
 
-  // Retention: keep the last 90 days of event rows.
-  const cutoff = new Date(Date.now() - RETENTION_DAYS * 86_400_000);
-  await prisma.searchEvent.deleteMany({ where: { createdAt: { lt: cutoff } } });
-  await prisma.pageView.deleteMany({ where: { createdAt: { lt: cutoff } } });
+  // Retention: keep the last 90 days of event rows (checked hourly at most).
+  if (Date.now() - lastRetentionAt > RETENTION_EVERY_MS) {
+    const cutoff = new Date(Date.now() - RETENTION_DAYS * 86_400_000);
+    await prisma.searchEvent.deleteMany({ where: { createdAt: { lt: cutoff } } });
+    await prisma.pageView.deleteMany({ where: { createdAt: { lt: cutoff } } });
+    lastRetentionAt = Date.now();
+  }
 
   return { filesProcessed, rowsInserted };
 }
 
 export function ingestCaddyLogs(): Promise<IngestResult> {
   if (!ingestLock) {
-    ingestLock = runIngest().finally(() => {
-      ingestLock = null;
-    });
+    status.lastRunAt = new Date();
+    ingestLock = runIngest()
+      .then(
+        (result) => {
+          status.lastSuccessAt = new Date();
+          status.lastError = null;
+          status.lastResult = result;
+          if (result.rowsInserted > 0) {
+            console.log(
+              `[analytics] ingested ${result.rowsInserted} pageviews from ${result.filesProcessed} log file(s)`
+            );
+          }
+          return result;
+        },
+        (err: unknown) => {
+          status.lastError = err instanceof Error ? err.message : String(err);
+          console.error("[analytics] log ingest failed:", err);
+          throw err;
+        }
+      )
+      .finally(() => {
+        ingestLock = null;
+      });
   }
   return ingestLock;
+}
+
+/**
+ * Wait for an ingest run, but give up waiting after `ms` so a large catch-up
+ * never holds the dashboard hostage. The run keeps going in the background
+ * and the next load sees its rows. Errors are reported via ingestStatus().
+ */
+export async function ingestWithin(ms: number): Promise<IngestResult | null> {
+  const run = ingestCaddyLogs().catch(() => null);
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<null>((resolve) => {
+    timer = setTimeout(() => resolve(null), ms);
+  });
+  try {
+    return await Promise.race([run, timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
 }

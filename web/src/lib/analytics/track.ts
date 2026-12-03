@@ -81,8 +81,15 @@ export function trackView(sectionId: string): void {
   enqueue({ type: "view", sectionId });
 }
 
+/** `durationMs` = active time since the previous report for this section. */
 export function trackScroll(sectionId: string, depth: number, durationMs: number): void {
-  enqueue({ type: "scroll", sectionId, depth, durationMs });
+  // The server rejects anything over an hour; clamp rather than lose the event.
+  enqueue({
+    type: "scroll",
+    sectionId,
+    depth: Math.max(0, Math.min(100, Math.round(depth))),
+    durationMs: Math.max(0, Math.min(3_600_000, Math.round(durationMs))),
+  });
 }
 
 export function trackClick(
