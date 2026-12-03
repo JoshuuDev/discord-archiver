@@ -247,7 +247,17 @@ export function SearchPanelProvider({
   useEffect(() => {
     if (!state.open) return;
     const trimmed = state.query.trim();
-    if (trimmed === submittedRef.current && state.submitted === trimmed) return;
+    // Reopening with the same query keeps its results. But if an edit was
+    // typed and undone before its request went out (e.g. a filter chip added
+    // then deleted), the results were already cleared and loading is set, so
+    // the query has to run again rather than spin forever.
+    if (
+      trimmed === submittedRef.current &&
+      state.submitted === trimmed &&
+      !state.loading
+    ) {
+      return;
+    }
 
     abortRef.current?.abort();
     abortRef.current = null;

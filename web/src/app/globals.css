@@ -836,6 +836,9 @@ html[data-theme="oled"] body {
   height: 1px;
   background: var(--discord-line);
 }
+.day-divider-plain::after {
+  content: none;
+}
 
 /* Bot tag beside an author name */
 .bot-tag {
@@ -993,4 +996,16 @@ html[data-layout="journal"] .archive-message-list .discord-content {
   [class*="edit-panel-in"] {
     animation: none !important;
   }
+}
+
+/* Search palette: result rows sit on the palette's own selection highlight */
+.search-hit > [role="button"] {
+  border-bottom: 0;
+}
+.search-hit > [role="button"]:hover {
+  background: transparent;
+}
+.search-palette input[type="search"]::-webkit-search-cancel-button {
+  -webkit-appearance: none;
+  appearance: none;
 }

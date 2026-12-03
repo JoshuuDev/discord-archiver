@@ -3,10 +3,12 @@ import { prisma } from "@/lib/db";
 import { UserChrome } from "@/components/UserChrome";
 import { MobileNavToggle } from "@/components/MobileNavToggle";
 import { redirect } from "next/navigation";
+import { redirectNonEditor } from "@/lib/auth";
 
 export const dynamic = "force-dynamic";
 
 export default async function EditorHomePage() {
+  await redirectNonEditor("/");
   const first = await prisma.section.findFirst({
     orderBy: { order: "asc" },
     select: { id: true },

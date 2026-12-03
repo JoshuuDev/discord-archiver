@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BookOpen, ChevronsUpDown, PanelLeftClose } from "lucide-react";
+import { BookOpen, ChevronsUpDown } from "lucide-react";
 import { clearSharedSectionScroll } from "@/lib/scrollPosition";
 
 export interface SectionListItem {
@@ -23,7 +23,6 @@ interface Props {
   activeId?: string | null;
   showAdminLink?: boolean;
   showMessageCounts?: boolean;
-  onHideSidebar?: () => void;
   /** Called when user picks a section (close mobile drawer) */
   onNavigate?: () => void;
 }
@@ -37,7 +36,6 @@ export function SectionSidebar({
   activeId,
   showAdminLink = false,
   showMessageCounts = true,
-  onHideSidebar,
   onNavigate,
 }: Props) {
   const listRef = useRef<HTMLDivElement | null>(null);
@@ -179,17 +177,6 @@ export function SectionSidebar({
           <span className="font-semibold text-heading truncate px-1 flex-1 min-w-0">
             Discord Archiver
           </span>
-        )}
-        {onHideSidebar && (
-          <button
-            type="button"
-            onClick={onHideSidebar}
-            title="Hide section sidebar"
-            aria-label="Hide section sidebar"
-            className="hidden md:inline-flex flex-shrink-0 items-center justify-center w-9 h-9 ml-1 rounded-md text-[var(--discord-muted)] hover:text-heading hover:bg-[var(--discord-hover)] chrome-focus"
-          >
-            <PanelLeftClose className="w-4 h-4" />
-          </button>
         )}
       </div>
       <div ref={listRef} className="flex-1 overflow-y-auto py-2 min-h-0">
