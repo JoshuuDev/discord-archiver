@@ -117,8 +117,8 @@ export function SettingsModal({ open, onClose }: Props) {
         if (e.target === e.currentTarget) onClose();
       }}
     >
-      <div className="w-full max-w-3xl h-[min(100dvh,100%)] sm:h-auto max-h-[100dvh] sm:max-h-[min(90dvh,90vh)] rounded-t-xl sm:rounded-xl bg-[var(--discord-sidebar)] border border-black/30 shadow-2xl flex flex-col overflow-hidden safe-pb">
-        <div className="flex items-center justify-between px-4 sm:px-5 py-3 sm:py-4 border-b border-black/20 flex-shrink-0 safe-pt">
+      <div className="w-full max-w-3xl h-[min(100dvh,100%)] sm:h-auto max-h-[100dvh] sm:max-h-[min(90dvh,90vh)] rounded-t-xl sm:rounded-xl bg-[var(--discord-sidebar)] border border-[var(--discord-line)] shadow-2xl flex flex-col overflow-hidden safe-pb">
+        <div className="flex items-center justify-between px-4 sm:px-5 py-3 sm:py-4 border-b border-[var(--discord-line)] flex-shrink-0 safe-pt">
           <h2 id="settings-title" className="text-lg font-semibold text-heading">
             Settings
           </h2>
@@ -134,7 +134,7 @@ export function SettingsModal({ open, onClose }: Props) {
         <div className="flex flex-col md:flex-row flex-1 min-h-0">
           {/* Categories: horizontal tabs on mobile, side nav on desktop */}
           <nav
-            className="flex-shrink-0 border-b md:border-b-0 md:border-r border-black/20 bg-[var(--discord-channel)]/40 p-2 md:w-52 overflow-x-auto md:overflow-y-auto flex md:flex-col gap-1"
+            className="flex-shrink-0 border-b md:border-b-0 md:border-r border-[var(--discord-line)] bg-[var(--discord-channel)]/40 p-2 md:w-52 overflow-x-auto md:overflow-y-auto flex md:flex-col gap-1"
             aria-label="Settings categories"
           >
             {categories.map((c) => (
@@ -155,7 +155,7 @@ export function SettingsModal({ open, onClose }: Props) {
 
             {/* Footer links: pinned below the categories on desktop, trailing
                 the tab strip on mobile */}
-            <div className="md:mt-auto flex md:flex-col gap-1 md:gap-0.5 border-l md:border-l-0 border-t-0 md:border-t border-black/20 pl-1 md:pl-0 md:pt-2">
+            <div className="md:mt-auto flex md:flex-col gap-1 md:gap-0.5 border-l md:border-l-0 border-t-0 md:border-t border-[var(--discord-line)] pl-1 md:pl-0 md:pt-2">
               <Link
                 href="/terms"
                 data-track="setting-link:terms"
@@ -328,7 +328,7 @@ export function SettingsModal({ open, onClose }: Props) {
                           "flex items-start gap-3 cursor-pointer rounded-lg border px-3 py-2.5",
                           (settings.theme || "default") === t.id
                             ? "border-[var(--discord-accent)] bg-[var(--discord-accent)]/10"
-                            : "border-black/20 hover:bg-[var(--discord-hover)]"
+                            : "border-[var(--discord-line)] hover:bg-[var(--discord-hover)]"
                         )}
                       >
                         <input
@@ -377,7 +377,7 @@ export function SettingsModal({ open, onClose }: Props) {
                               : "cursor-pointer",
                             (settings.layout || "default") === l.id
                               ? "border-[var(--discord-accent)] bg-[var(--discord-accent)]/10"
-                              : "border-black/20 hover:bg-[var(--discord-hover)]"
+                              : "border-[var(--discord-line)] hover:bg-[var(--discord-hover)]"
                           )}
                         >
                           <input
@@ -509,7 +509,7 @@ export function SettingsModal({ open, onClose }: Props) {
                   <p className="text-sm">July 20, 2026</p>
                 </div>
 
-                <footer className="pt-3 border-t border-black/20 text-xs text-[var(--discord-muted)]">
+                <footer className="pt-3 border-t border-[var(--discord-line)] text-xs text-[var(--discord-muted)]">
                   © {new Date().getFullYear()} Discord Archiver. All rights reserved.
                 </footer>
               </div>

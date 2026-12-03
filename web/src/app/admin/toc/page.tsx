@@ -1,7 +1,7 @@
 import { requireCapability } from "@/lib/auth";
+import { AdminPage } from "@/components/admin/AdminPage";
 import { prisma } from "@/lib/db";
 import { redirect } from "next/navigation";
-import Link from "next/link";
 import { TocForm } from "./TocForm";
 
 export const dynamic = "force-dynamic";
@@ -16,15 +16,7 @@ export default async function TocPage() {
   const guildNames = Object.fromEntries(guilds.map((g) => [g.id, g.name]));
 
   return (
-    <div className="min-h-screen bg-[var(--discord-bg)] text-[var(--discord-text)]">
-      <header className="bg-[var(--discord-sidebar)] border-b border-black/20 px-4 md:px-6 py-3 md:py-4 flex flex-wrap items-center gap-4">
-        <Link href="/admin" className="text-[var(--discord-muted)] hover:text-white">
-          ← Admin
-        </Link>
-        <h1 className="text-lg font-semibold text-white">TOC → Sections</h1>
-      </header>
-
-      <main className="max-w-4xl mx-auto p-4 md:p-6">
+    <AdminPage title="Import a table of contents" group="Archive" width="narrow">
         <p className="text-[var(--discord-muted)] mb-6 text-sm">
           Paste the table of contents exactly as it appears in Discord. The full heading
           becomes the section name, and sections are listed in paste order. Links from
@@ -59,7 +51,6 @@ export default async function TocPage() {
         </p>
 
         <TocForm guildNames={guildNames} />
-      </main>
-    </div>
+      </AdminPage>
   );
 }

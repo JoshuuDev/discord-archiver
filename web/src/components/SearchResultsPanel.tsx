@@ -56,7 +56,7 @@ function SortMenu({
         aria-haspopup="menu"
         aria-expanded={open}
         title={`Sort: ${current.label}`}
-        className="inline-flex items-center gap-1.5 text-xs px-2 py-1.5 min-h-9 rounded bg-[var(--discord-channel)] border border-black/30 text-[var(--discord-text)] hover:bg-[var(--discord-hover)] chrome-focus"
+        className="inline-flex items-center gap-1.5 text-xs px-2 py-1.5 min-h-9 rounded bg-[var(--discord-channel)] border border-[var(--discord-line)] text-[var(--discord-text)] hover:bg-[var(--discord-hover)] chrome-focus"
       >
         <ArrowDownUp className="w-3.5 h-3.5" aria-hidden />
         <span className="hidden sm:inline">{current.label}</span>
@@ -65,7 +65,7 @@ function SortMenu({
       {open && (
         <div
           role="menu"
-          className="absolute right-0 top-full mt-1 z-50 min-w-[10rem] py-1 rounded-lg bg-[#111214] border border-black/40 shadow-xl text-sm"
+          className="absolute right-0 top-full mt-1 z-50 min-w-[10rem] py-1 rounded-lg bg-[var(--discord-raise)] border border-[var(--discord-line)] shadow-xl text-sm"
         >
           {SORT_OPTIONS.map((option) => (
             <button
@@ -182,9 +182,9 @@ export function SearchResultsPanel({ sectionId }: { sectionId: string | null }) 
       role="region"
       aria-label="Search results"
       aria-busy={loading || paging}
-      className="bg-[var(--discord-sidebar)] border-l border-black/30 flex flex-col safe-pt safe-pb w-full lg:w-[25rem] lg:flex-shrink-0 max-lg:fixed max-lg:inset-0 max-lg:z-50"
+      className="bg-[var(--discord-sidebar)] border-l border-[var(--discord-line)] flex flex-col safe-pt safe-pb w-full lg:w-[25rem] lg:flex-shrink-0 max-lg:fixed max-lg:inset-0 max-lg:z-50"
     >
-      <header className="h-12 min-h-12 px-3 flex items-center gap-2 border-b border-black/20 flex-shrink-0">
+      <header className="h-12 min-h-12 px-3 flex items-center gap-2 border-b border-[var(--discord-line)] flex-shrink-0">
         <h2 className="text-sm font-semibold text-heading truncate min-w-0">
           {submitted
             ? loading
@@ -273,7 +273,7 @@ export function SearchResultsPanel({ sectionId }: { sectionId: string | null }) 
       </div>
 
       {submitted && !loading && !error && (
-        <footer className="h-11 min-h-11 px-2 flex items-center gap-2 border-t border-black/20 flex-shrink-0 text-xs text-[var(--discord-muted)]">
+        <footer className="h-11 min-h-11 px-2 flex items-center gap-2 border-t border-[var(--discord-line)] flex-shrink-0 text-xs text-[var(--discord-muted)]">
           <button
             type="button"
             onClick={panel.prevPage}

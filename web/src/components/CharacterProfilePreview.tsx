@@ -30,7 +30,7 @@ export function CharacterProfilePreview({
   return (
     <div
       className={cn(
-        "flex items-center gap-3 rounded-lg bg-black/20 border border-black/20 px-3 py-2",
+        "flex items-center gap-3 rounded-lg bg-black/20 border border-[var(--discord-line)] px-3 py-2",
         className
       )}
     >
@@ -56,7 +56,7 @@ export function CharacterProfilePreview({
         </div>
       )}
       <div className="min-w-0 flex-1">
-        <div className="text-sm font-medium text-white truncate">{display}</div>
+        <div className="text-sm font-medium text-heading truncate">{display}</div>
         {subtitle ? (
           <div className="text-xs text-[var(--discord-muted)] truncate">
             {subtitle}

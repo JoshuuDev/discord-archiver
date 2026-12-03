@@ -84,6 +84,10 @@ interface Props {
   chapterName?: string | null;
   chapterSectionCount?: number;
   chapterVersion?: number;
+  /** Shown above the first message once the start of the section is loaded. */
+  intro?: React.ReactNode;
+  /** Replaces the "End of section" line once the last message is loaded. */
+  outro?: React.ReactNode;
 }
 
 /**
@@ -262,6 +266,8 @@ export function MessageList({
   chapterName = null,
   chapterSectionCount = 0,
   chapterVersion = 0,
+  intro = null,
+  outro = null,
 }: Props) {
   const router = useRouter();
   const { toast } = useToast();
@@ -1397,12 +1403,13 @@ export function MessageList({
           (it is only visible to a reader already at the top of the window). */}
       <div ref={topSentinelRef} data-top-sentinel className="relative h-0">
         {loadingOlder && (
-          <div className="absolute top-1 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 px-2 py-0.5 rounded-full bg-[var(--discord-sidebar)] border border-black/20 shadow-md text-xs text-[var(--discord-muted)] whitespace-nowrap">
+          <div className="absolute top-1 left-1/2 -translate-x-1/2 z-10 flex items-center gap-2 px-2 py-0.5 rounded-full bg-[var(--discord-sidebar)] border border-[var(--discord-line)] shadow-md text-xs text-[var(--discord-muted)] whitespace-nowrap">
             <span className="inline-block w-3 h-3 border-2 border-[var(--discord-muted)] border-t-transparent rounded-full animate-spin" />
             Loading older messages…
           </div>
         )}
       </div>
+      {!hasMoreBefore && intro}
       {messages.map((msg, idx) => {
         const prev = messages[idx - 1];
         const prevKey = prev?.effectiveAuthorKey ?? (prev ? `user:${prev.authorId}` : null);
@@ -1426,6 +1433,11 @@ export function MessageList({
           Boolean(msg.replyToId) ||
           Boolean(interaction);
 
+        // A new calendar day gets a divider; the header then only needs the time.
+        const dayKey = new Date(msg.createdAt).toDateString();
+        const showDayDivider =
+          !prev || new Date(prev.createdAt).toDateString() !== dayKey;
+
         const showChannelDivider =
           Boolean(msg.channelName) &&
           (!prev ||
@@ -1441,6 +1453,18 @@ export function MessageList({
 
         return (
           <div key={msg.id}>
+          {showDayDivider && (
+            <div className="day-divider" role="separator">
+              <time dateTime={msg.createdAt}>
+                {new Date(msg.createdAt).toLocaleDateString(undefined, {
+                  weekday: "long",
+                  month: "long",
+                  day: "numeric",
+                  year: "numeric",
+                })}
+              </time>
+            </div>
+          )}
           {showChannelDivider && (
             <div
               className="flex items-center gap-2 my-3 px-1 text-xs text-[var(--discord-muted)]"
@@ -1557,7 +1581,7 @@ export function MessageList({
               </button>
             ) : (
               <div className="w-8 sm:w-10 flex-shrink-0 flex justify-center pt-0.5">
-                <span className="text-[10px] text-[var(--discord-muted)] opacity-0 group-hover:opacity-100 leading-5 whitespace-nowrap">
+                <span className="text-[11px] text-[var(--discord-muted)] opacity-0 group-hover:opacity-100 leading-5 whitespace-nowrap">
                   {new Date(msg.createdAt).toLocaleTimeString(undefined, {
                     hour: "numeric",
                     minute: "2-digit",
@@ -1606,20 +1630,23 @@ export function MessageList({
                     }
                   >
                     {msg.authorName}
-                    {msg.authorBot && (
-                      <span className="ml-1 text-[10px] font-semibold uppercase bg-[var(--discord-accent)] text-white px-1 py-0.5 rounded align-middle">
-                        Bot
-                      </span>
-                    )}
+                    {msg.authorBot && <span className="bot-tag">BOT</span>}
                   </button>
                   {msg.isHidden && isAdmin && (
                     <span className="text-[10px] uppercase tracking-wide text-amber-400 flex-shrink-0">
                       Hidden
                     </span>
                   )}
-                  <span className="text-xs text-[var(--discord-muted)] whitespace-nowrap flex-shrink-0">
-                    {formatDiscordTimestamp(msg.createdAt)}
-                  </span>
+                  <time
+                    dateTime={msg.createdAt}
+                    title={formatDiscordTimestamp(msg.createdAt)}
+                    className="text-xs text-[var(--discord-muted)] whitespace-nowrap flex-shrink-0"
+                  >
+                    {new Date(msg.createdAt).toLocaleTimeString(undefined, {
+                      hour: "numeric",
+                      minute: "2-digit",
+                    })}
+                  </time>
                 </div>
               )}
 
@@ -1738,7 +1765,7 @@ export function MessageList({
               <button
                 type="button"
                 aria-label="Message actions"
-                className="absolute right-1 top-0.5 p-1 rounded opacity-0 group-hover:opacity-100 focus:opacity-100 bg-[var(--discord-sidebar)] border border-black/30 text-[var(--discord-muted)] hover:text-heading"
+                className="absolute right-1 top-0.5 p-1 rounded opacity-0 group-hover:opacity-100 focus:opacity-100 bg-[var(--discord-sidebar)] border border-[var(--discord-line)] text-[var(--discord-muted)] hover:text-heading"
                 onClick={(e) => {
                   e.stopPropagation();
                   const el = e.currentTarget;
@@ -1766,12 +1793,13 @@ export function MessageList({
             Loading more…
           </div>
         )}
-        {!hasMore && messages.length > 0 && (
-          <span className="text-xs text-[var(--discord-muted)] opacity-60">
+        {!hasMore && messages.length > 0 && !outro && (
+          <span className="text-xs text-[var(--discord-muted)]">
             End of section
           </span>
         )}
       </div>
+      {!hasMore && messages.length > 0 && outro}
     </div>
 
     {menu &&
@@ -1814,7 +1842,7 @@ export function MessageList({
           if (e.target === e.currentTarget) setEditContentMsg(null);
         }}
       >
-        <div className="w-full max-w-lg rounded-xl bg-[var(--discord-sidebar)] border border-black/30 shadow-2xl p-4 space-y-3">
+        <div className="w-full max-w-lg rounded-xl bg-[var(--discord-sidebar)] border border-[var(--discord-line)] shadow-2xl p-4 space-y-3">
           <h3 className="text-heading font-semibold text-sm">Edit message content</h3>
           <p className="text-xs text-[var(--discord-muted)]">
             Overlay edit — archive source is unchanged. Visible to everyone; hidden
@@ -1824,7 +1852,7 @@ export function MessageList({
             value={editContentDraft}
             onChange={(e) => setEditContentDraft(e.target.value)}
             rows={8}
-            className="w-full rounded-md bg-[var(--discord-channel)] border border-black/30 text-sm text-heading p-3 focus:outline-none focus:border-[var(--discord-accent)]"
+            className="w-full rounded-md bg-[var(--discord-channel)] border border-[var(--discord-line)] text-sm text-heading p-3 focus:outline-none focus:border-[var(--discord-accent)]"
           />
           <div className="flex justify-end gap-2">
             <button

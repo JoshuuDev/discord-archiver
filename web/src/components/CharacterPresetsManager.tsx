@@ -117,10 +117,10 @@ export function CharacterPresetsManager({
   const isUser = variant === "user";
   const accentBorder = isUser
     ? "border-[var(--preset-user-accent)]/40"
-    : "border-black/20";
+    : "border-[var(--discord-line)]";
   const accentBadge = isUser
     ? "bg-[var(--preset-user-accent)]/15 text-[var(--preset-user-accent)]"
-    : "bg-[var(--discord-accent)]/15 text-[#c9cdfb]";
+    : "bg-[var(--discord-accent)]/15 text-accent";
 
   /** Header row of the catalog card — the scroll anchor when paging. */
   const listTopRef = useRef<HTMLDivElement | null>(null);
@@ -444,7 +444,7 @@ export function CharacterPresetsManager({
               "text-sm disabled:opacity-50 text-white px-4 py-2 rounded",
               isUser
                 ? "bg-[var(--preset-user-accent)] hover:opacity-90"
-                : "bg-[var(--discord-accent)] hover:bg-[#4752c4]"
+                : "bg-[var(--discord-accent)] hover:bg-[color-mix(in_srgb,var(--discord-accent)_86%,#000)]"
             )}
           >
             {loading
@@ -464,7 +464,7 @@ export function CharacterPresetsManager({
       >
         <div
           ref={listTopRef}
-          className="px-4 py-3 border-b border-black/20 flex flex-wrap items-center gap-3"
+          className="px-4 py-3 border-b border-[var(--discord-line)] flex flex-wrap items-center gap-3"
         >
           <div className="text-xs font-semibold uppercase tracking-wide text-[var(--discord-muted)]">
             {catalogLabel}
@@ -592,7 +592,7 @@ export function CharacterPresetsManager({
         )}
 
         {paged.total > 0 && paged.pageCount > 1 && (
-          <div className="px-4 py-3 border-t border-black/20 flex flex-wrap items-center justify-between gap-3">
+          <div className="px-4 py-3 border-t border-[var(--discord-line)] flex flex-wrap items-center justify-between gap-3">
             <span className="text-xs text-[var(--discord-muted)]">
               {listHint}
             </span>
@@ -616,7 +616,7 @@ export function CharacterPresetsManager({
             if (e.target === e.currentTarget) setDeleteTarget(null);
           }}
         >
-          <div className="w-full max-w-md rounded-t-xl sm:rounded-xl bg-[var(--discord-sidebar)] border border-black/30 shadow-2xl p-5 space-y-4 safe-pb">
+          <div className="w-full max-w-md rounded-t-xl sm:rounded-xl bg-[var(--discord-sidebar)] border border-[var(--discord-line)] shadow-2xl p-5 space-y-4 safe-pb">
             <h3 className="text-lg font-semibold text-heading">
               Delete “{deleteTarget.name}”?
             </h3>

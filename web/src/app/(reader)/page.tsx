@@ -4,7 +4,7 @@ import { MobileNavToggle } from "@/components/MobileNavToggle";
 export default function HomePage() {
   return (
     <>
-      <header className="h-12 min-h-12 px-2 sm:px-4 flex items-center gap-1 sm:gap-2 shadow-md border-b border-black/20 flex-shrink-0 safe-pt">
+      <header className="h-12 min-h-12 px-2 sm:px-4 flex items-center gap-1 sm:gap-2 shadow-md border-b border-[var(--discord-line)] flex-shrink-0 safe-pt">
         <MobileNavToggle />
         <h1 className="font-semibold text-heading truncate min-w-0 flex-1">
           Archive

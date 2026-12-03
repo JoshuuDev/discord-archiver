@@ -223,7 +223,7 @@ export function SectionsForm({
           type="button"
           disabled={loading}
           onClick={() => refreshAssignments(true)}
-          className="bg-[var(--discord-accent)] hover:bg-[#4752c4] disabled:opacity-40 text-white px-3 py-1.5 rounded text-sm font-medium"
+          className="bg-[var(--discord-accent)] hover:bg-[color-mix(in_srgb,var(--discord-accent)_86%,#000)] disabled:opacity-40 text-heading px-3 py-1.5 rounded text-sm font-medium"
         >
           Refresh selected
         </button>
@@ -285,7 +285,7 @@ export function SectionsForm({
               filtered.map((s) => {
                 const globalIdx = sections.findIndex((x) => x.id === s.id);
                 return (
-                  <tr key={s.id} className="border-t border-black/20">
+                  <tr key={s.id} className="border-t border-[var(--discord-line)]">
                     <td className="p-2 text-center">
                       <input
                         type="checkbox"

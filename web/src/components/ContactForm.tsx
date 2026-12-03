@@ -15,7 +15,7 @@ const contactErrorSchema = z.object({ error: z.string().optional() });
 const contactTypeSchema = z.enum(CONTACT_TYPES);
 
 const inputClass =
-  "w-full rounded-md bg-[var(--discord-channel)] border border-black/30 text-sm p-3 focus:outline-none focus:border-[var(--discord-accent)]";
+  "w-full rounded-md bg-[var(--discord-channel)] border border-[var(--discord-line)] text-sm p-3 focus:outline-none focus:border-[var(--discord-accent)]";
 
 type Status = "idle" | "sending" | "sent" | "error";
 
@@ -64,7 +64,7 @@ export function ContactForm() {
 
   if (status === "sent") {
     return (
-      <div className="space-y-3 rounded-lg border border-black/30 bg-[var(--discord-sidebar)] p-6 text-sm">
+      <div className="space-y-3 rounded-lg border border-[var(--discord-line)] bg-[var(--discord-sidebar)] p-6 text-sm">
         <p className="text-heading text-base font-semibold">Message sent</p>
         <p className="leading-relaxed">
           Thanks{name ? `, ${name}` : ""}! Your message has been delivered to
@@ -126,7 +126,7 @@ export function ContactForm() {
             be acted on.
           </p>
         ) : (
-          <div className="space-y-3 rounded-lg border border-black/30 bg-[var(--discord-sidebar)] p-4 text-sm">
+          <div className="space-y-3 rounded-lg border border-[var(--discord-line)] bg-[var(--discord-sidebar)] p-4 text-sm">
             <p className="leading-relaxed">
               You need to sign in with Discord to submit a personal-data
               request, so we can verify your identity.
@@ -135,7 +135,7 @@ export function ContactForm() {
               type="button"
               onClick={() => signIn("discord", { callbackUrl: "/contact" })}
               disabled={sessionStatus === "loading"}
-              className="rounded bg-[var(--discord-accent)] px-3 py-1.5 text-sm font-medium text-white hover:bg-[#4752c4] disabled:opacity-50"
+              className="rounded bg-[var(--discord-accent)] px-3 py-1.5 text-sm font-medium text-white hover:bg-[color-mix(in_srgb,var(--discord-accent)_86%,#000)] disabled:opacity-50"
             >
               Sign in with Discord
             </button>

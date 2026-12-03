@@ -230,7 +230,7 @@ export function LazyImage({
       {isSpoiler && !revealed && (
         <button
           type="button"
-          className="absolute inset-0 z-[2] flex items-center justify-center bg-black/40 text-white text-xs font-semibold uppercase tracking-wide"
+          className="absolute inset-0 z-[2] flex items-center justify-center bg-black/40 text-heading text-xs font-semibold uppercase tracking-wide"
           onClick={revealSpoiler}
         >
           Spoiler
