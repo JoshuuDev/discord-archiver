@@ -6,7 +6,7 @@ Next.js 16.3 App Router, basePath `/archive` (next.config.ts). Reader at `/archi
 - `npm run dev` — next dev.
 - `npm run build` — `next build`; the real gate (typecheck only; Next 16 no longer lints in build). `npm run lint` works (eslint.config.mjs points typescript-eslint at the TS 6 API from `@typescript/typescript6`, since it refuses TS 7) but reports a pre-existing backlog of ~51 errors / 13 warnings, mostly React Compiler `react-hooks/*` rules; not CI-gated.
 - `npx tsc --noEmit` — typecheck.
-- Unit tests: no `npm test`. `npm run test:<toc|markdown|mentions|roles|overlay|search|where|identity|guards|highlight|search-paging|multidto|scroll|paging|combine|presets|preset-paging|clipboard|selection|contact|analytics|activity|interaction|capabilities|remote-images|avatarcard|client-ip|optimize>` — per-file tsx scripts (src/lib/*.test.ts). They import prisma, so source env first:
+- Unit tests: no `npm test`. `npm run test:<toc|markdown|mentions|roles|overlay|search|where|identity|guards|highlight|search-paging|multidto|scroll|paging|combine|presets|preset-paging|clipboard|selection|contact|analytics|analytics-report|activity|interaction|capabilities|remote-images|avatarcard|client-ip|optimize>` — per-file tsx scripts (src/lib/*.test.ts). They import prisma, so source env first:
   `set -a; source ../.env; set +a; export DATABASE_URL="postgresql://discord:${POSTGRES_PASSWORD}@127.0.0.1:5432/discord_archive"`
 
 ## Test site (host dev server — no containers)
@@ -31,6 +31,12 @@ npm run dev -- -H 127.0.0.1 -p 3000
 - `src/lib/messages.ts` — Message → DTO mapping; avatar/mention/attachment resolution happens here per page load. Most logic lives in src/lib/*.ts with a matching *.test.ts.
 - `src/app/api/` — route handlers: `/api/sections/[id]/messages` (public reads), `/api/editor/*`, `/api/admin/*`, `/api/search`, `/api/settings`, `/api/user/*`. Path alias `@/*` → `./src/*`.
 - `src/app/(reader)/` — public pages; `src/app/editor/` + `src/app/admin/` — gated areas.
+
+## Analytics
+- **Pageviews come from the Caddy access log**, ingested by `src/lib/analytics/ingest.ts` on a timer started in `src/instrumentation.ts` (every `ANALYTICS_INGEST_MINUTES`, default 10, 0 = off) plus a capped catch-up (1.5 s) when the dashboard loads. logrotate keeps only 7 days, so ingestion must never depend on someone opening the dashboard.
+- **Re-reading log lines is safe.** `PageView_request_key` (unique, NULLS NOT DISTINCT, hand-written in migration 20261203020000) + `createMany({ skipDuplicates: true })` drop lines that copytruncate copied into the archive. Keep both if you touch ingest.
+- **The dashboard aggregates in SQL** (`src/lib/analytics/report.ts`), bucketed in the viewer's time zone with a window starting at local midnight. Don't go back to loading rows into Node.
+- **Read progress is one atomic upsert** (`recordSectionProgress`), and `durationMs` from the client is a delta since its previous report, not a running total.
 
 ## Archive search
 `GET /api/search` (`src/app/api/search/route.ts`) serves the header search box; results render in the sidebar (`SearchResultsPanel`, state in `SearchPanelContext`, both mounted by `ReaderShell`). Keep these invariants:

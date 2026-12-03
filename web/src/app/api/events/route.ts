@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { clientIp } from "@/lib/clientIp";
 import { createRateLimiter } from "@/lib/searchGuards";
-import { eventBatchSchema, handleTrackEvent } from "@/lib/analytics/events";
+import { handleTrackEvent, validEvents } from "@/lib/analytics/events";
 
 export const dynamic = "force-dynamic";
 
@@ -21,18 +21,19 @@ export async function POST(req: NextRequest) {
   }
 
   const body = await req.json().catch(() => null);
-  const parsed = eventBatchSchema.safeParse(body);
-  if (!parsed.success) {
+  const events = validEvents(body);
+  if (events.length === 0) {
     return NextResponse.json({ ok: false, error: "invalid event" }, { status: 400 });
   }
 
   const session = await auth();
   const userId = session?.user?.discordId ?? null;
 
-  const events = Array.isArray(parsed.data) ? parsed.data : [parsed.data];
-  await Promise.allSettled(
-    events.map((evt) => handleTrackEvent(evt, { userId, ip }))
-  );
+  // In order, one at a time: a batch often holds a view and a scroll for the
+  // same section, and they update the same progress row.
+  for (const evt of events) {
+    await handleTrackEvent(evt, { userId, ip });
+  }
 
   return NextResponse.json({ ok: true });
 }

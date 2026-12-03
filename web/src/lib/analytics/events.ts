@@ -46,6 +46,21 @@ export type SectionEvent = Extract<TrackEvent, { type: "view" | "scroll" }>;
 
 export const eventBatchSchema = z.union([eventSchema, z.array(eventSchema).min(1).max(20)]);
 
+/**
+ * The valid events of a beacon body (one event or a batch of up to 20).
+ * Invalid entries are dropped one by one, so a single bad event no longer
+ * throws away the rest of its batch.
+ */
+export function validEvents(body: unknown): TrackEvent[] {
+  const items = Array.isArray(body) ? body.slice(0, 20) : [body];
+  const out: TrackEvent[] = [];
+  for (const item of items) {
+    const r = eventSchema.safeParse(item);
+    if (r.success) out.push(r.data);
+  }
+  return out;
+}
+
 /** 5-minute view dedupe: same user (or IP for anonymous) + section. */
 const VIEW_DEDUPE_WINDOW_MS = 5 * 60_000;
 const viewSeen = new Map<string, number>();
@@ -63,6 +78,15 @@ function dedupeView(key: string): boolean {
   return true;
 }
 
+/**
+ * Fold one view/scroll event into the user's read progress in a single
+ * atomic upsert. The old read-then-upsert let two events for the same
+ * section race: the slower one hit the unique key and was silently dropped,
+ * and a stale read could lower maxScrollDepth.
+ *
+ * `durationMs` is the active time since the client's previous report for
+ * this section (a delta), so it is added, never re-counted.
+ */
 async function recordSectionProgress(
   evt: SectionEvent,
   userId: string
@@ -70,30 +94,20 @@ async function recordSectionProgress(
   const sectionId = evt.sectionId;
   if (!sectionId) return;
 
-  const where = { userId_sectionId: { userId, sectionId } };
-  const existing = await prisma.userSectionView.findUnique({ where });
-
-  const depth = Math.max(existing?.maxScrollDepth ?? 0, evt.depth ?? 0);
+  const depth = evt.depth ?? 0;
   const seconds = evt.durationMs ? Math.round(evt.durationMs / 1000) : 0;
+  const views = evt.type === "view" ? 1 : 0;
 
-  const update: Prisma.UserSectionViewUpdateInput = {
-    lastViewedAt: new Date(),
-    maxScrollDepth: Math.max(existing?.maxScrollDepth ?? 0, evt.depth ?? 0),
-    totalSeconds: { increment: seconds },
-  };
-  if (evt.type === "view") update.viewCount = { increment: 1 };
-
-  await prisma.userSectionView.upsert({
-    where,
-    create: {
-      userId,
-      sectionId,
-      viewCount: evt.type === "view" ? 1 : 0,
-      maxScrollDepth: depth,
-      totalSeconds: seconds,
-    },
-    update,
-  });
+  await prisma.$executeRaw`
+    INSERT INTO "UserSectionView"
+      ("userId", "sectionId", "viewCount", "maxScrollDepth", "totalSeconds",
+       "firstViewedAt", "lastViewedAt")
+    VALUES (${userId}, ${sectionId}, ${views}, ${depth}, ${seconds}, now(), now())
+    ON CONFLICT ("userId", "sectionId") DO UPDATE SET
+      "viewCount"      = "UserSectionView"."viewCount" + EXCLUDED."viewCount",
+      "maxScrollDepth" = GREATEST("UserSectionView"."maxScrollDepth", EXCLUDED."maxScrollDepth"),
+      "totalSeconds"   = "UserSectionView"."totalSeconds" + EXCLUDED."totalSeconds",
+      "lastViewedAt"   = now()`;
 }
 
 /**
@@ -126,8 +140,9 @@ export async function handleTrackEvent(
       if (!dedupeView(dedupeKey)) return;
     }
     await recordSectionProgress(evt, ctx.userId);
-  } catch {
+  } catch (err) {
     // Analytics is best-effort; never fail the page/request over a log write.
+    console.error("[analytics] event write failed:", err);
   }
 }
 

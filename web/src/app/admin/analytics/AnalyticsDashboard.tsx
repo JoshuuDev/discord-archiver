@@ -5,7 +5,13 @@ import { useEffect, useState } from "react";
 
 interface AnalyticsData {
   windowDays: number;
-  ingest: { filesProcessed: number; rowsInserted: number };
+  ingest: {
+    filesProcessed: number;
+    rowsInserted: number;
+    pending: boolean;
+    lastSuccessAt: string | null;
+    lastError: string | null;
+  };
   daily: { day: string; views: number; visitors: number }[];
   hourly: {
     hourOfDay: number[];
@@ -162,6 +168,16 @@ export function AnalyticsDashboard() {
         <p className="text-xs text-[var(--discord-muted)]">
           Ingested {data.ingest.rowsInserted} new log rows from {data.ingest.filesProcessed} file
           {data.ingest.filesProcessed === 1 ? "" : "s"}.
+        </p>
+      )}
+      {data.ingest.pending && (
+        <p className="text-xs text-[var(--discord-muted)]">
+          Still reading new log entries in the background; reload in a minute for the latest.
+        </p>
+      )}
+      {data.ingest.lastError && (
+        <p className="text-xs text-red-400">
+          Log collection failed: {data.ingest.lastError}
         </p>
       )}
 

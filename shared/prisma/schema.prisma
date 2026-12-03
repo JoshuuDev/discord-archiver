@@ -566,6 +566,10 @@ model PageView {
 
   @@index([createdAt])
   @@index([routeType, createdAt])
+  // Plus a hand-written unique index "PageView_request_key" on
+  // (createdAt, path, visitorHash, status, durationMs) NULLS NOT DISTINCT
+  // (migration 20261203020000): Prisma can't express NULLS NOT DISTINCT.
+  // Ingest relies on it via createMany({ skipDuplicates: true }).
 }
 
 /// Byte-offset watermark for Caddy log ingestion (one row per file).
