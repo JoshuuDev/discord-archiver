@@ -113,8 +113,8 @@ ROOT_USER="$(grep -E '^MINIO_ROOT_USER=' .env | head -1 | cut -d= -f2- | tr -d '
 ROOT_PASS="$(grep -E '^MINIO_ROOT_PASSWORD=' .env | head -1 | cut -d= -f2- | tr -d '\"')"
 if [[ -n "$NETWORK" && -n "$ROOT_USER" && -n "$ROOT_PASS" ]]; then
   if docker run --rm --network "$NETWORK" \
-      -e "MC_HOST_local=http://$ROOT_USER:$ROOT_PASS@minio:9000" \
-      minio/mc:latest rm --recursive --force "local/avatars/users/$ID/" >/dev/null 2>&1; then
+      -e "MC_HOST_local=http://$ROOT_USER:$ROOT_PASS@storage:9000" \
+      pgsty/mc:latest rm --recursive --force "local/avatars/users/$ID/" >/dev/null 2>&1; then
     echo "MinIO: removed cached avatar objects for users/$ID/ (if any)"
   else
     echo "MinIO: cleanup skipped (no objects or mc unavailable) — non-fatal"

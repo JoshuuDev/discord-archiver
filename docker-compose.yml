@@ -29,33 +29,38 @@ services:
       timeout: 3s
       retries: 10
 
-  minio:
-    image: minio/minio:latest
+  # S3-compatible object storage (Versity S3 Gateway, posix backend).
+  # Objects are plain files under the storage_data volume: one directory per
+  # bucket, object keys as paths, Content-Type and ETag kept in user.* xattrs
+  # (back up with tar --xattrs or rsync -X to keep them).
+  storage:
+    image: versity/versitygw:v1.12.0
     restart: unless-stopped
-    command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER must be set}
-      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set}
+      VGW_BACKEND: posix
+      VGW_BACKEND_ARG: /data
+      VGW_PORT: ":9000"
+      VGW_HEALTH: /health
+      ROOT_ACCESS_KEY_ID: ${MINIO_ROOT_USER:?MINIO_ROOT_USER must be set}
+      ROOT_SECRET_ACCESS_KEY: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set}
     volumes:
-      - minio_data:/data
-    # Not published publicly — browsers reach objects via Caddy /files/*
-    # Optional local console only (not exposed to the internet):
-    ports:
-      - "127.0.0.1:9001:9001"
+      - storage_data:/data
+    # Not published. Browsers reach objects via Caddy /files/*
     healthcheck:
-      test: ["CMD", "curl", "-f", "http://localhost:9000/minio/health/live"]
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://localhost:9000/health"]
       interval: 10s
       timeout: 5s
       retries: 5
 
   createbuckets:
-    image: minio/mc:latest
+    # Community build of the MinIO client (minio/mc is no longer published).
+    image: pgsty/mc:latest
     depends_on:
-      minio:
+      storage:
         condition: service_healthy
     entrypoint: >
       /bin/sh -c "
-      mc alias set local http://minio:9000 $${MINIO_ROOT_USER} $${MINIO_ROOT_PASSWORD};
+      mc alias set local http://storage:9000 $${MINIO_ROOT_USER} $${MINIO_ROOT_PASSWORD};
       mc mb --ignore-existing local/attachments;
       mc mb --ignore-existing local/avatars;
       mc anonymous set-json /policies/attachments-anonymous-read.json local/attachments || exit 1;
@@ -65,7 +70,7 @@ services:
     # Anonymous reads are s3:GetObject only. The canned `download` policy also
     # grants s3:ListBucket, which would let anyone enumerate every object key.
     volumes:
-      - ./minio/policies:/policies:ro
+      - ./storage/policies:/policies:ro
     environment:
       MINIO_ROOT_USER: ${MINIO_ROOT_USER:?MINIO_ROOT_USER must be set}
       MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:?MINIO_ROOT_PASSWORD must be set}
@@ -79,7 +84,7 @@ services:
     environment:
       DATABASE_URL: postgresql://discord:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/discord_archive
       REDIS_URL: redis://redis:6379
-      MINIO_ENDPOINT: minio
+      MINIO_ENDPOINT: storage
       MINIO_PORT: 9000
       MINIO_USE_SSL: "false"
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?MINIO_ROOT_USER must be set}
@@ -91,7 +96,7 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      minio:
+      storage:
         condition: service_healthy
       createbuckets:
         condition: service_completed_successfully
@@ -114,7 +119,7 @@ services:
     environment:
       DATABASE_URL: postgresql://discord:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/discord_archive
       REDIS_URL: redis://redis:6379
-      MINIO_ENDPOINT: minio
+      MINIO_ENDPOINT: storage
       MINIO_PORT: 9000
       MINIO_USE_SSL: "false"
       MINIO_ACCESS_KEY: ${MINIO_ROOT_USER:?MINIO_ROOT_USER must be set}
@@ -141,7 +146,7 @@ services:
         condition: service_healthy
       redis:
         condition: service_healthy
-      minio:
+      storage:
         condition: service_healthy
     volumes:
       # Source mount removed so the production build (.next/) from the image is used.
@@ -169,11 +174,12 @@ services:
       - caddy_config:/config
     depends_on:
       - web
-      - minio
+      - storage
 
 volumes:
   postgres_data:
   redis_data:
-  minio_data:
+  minio_data: # old MinIO data, kept until the migration is verified
+  storage_data:
   caddy_data:
   caddy_config:

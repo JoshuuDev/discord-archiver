@@ -14,7 +14,7 @@ deletion requests. Everything below keys on the **Discord user ID (snowflake)**.
 | Store | Where | Contents |
 |---|---|---|
 | PostgreSQL | `postgres_data` volume, db `discord_archive` | All tables below |
-| MinIO | `minio_data` volume, buckets `avatars` + `attachments` | Cached avatars `users/{userId}/{uuid}{ext}`, message attachments `messages/{messageId}/{uuid}{ext}`, uploaded preset/override avatars (keys in `avatarKey`/`storageKey` columns), copies of images a message only linked to `remote/{sha256}{ext}` |
+| Object storage | `storage_data` volume (Versity S3 Gateway), buckets `avatars` + `attachments` | Cached avatars `users/{userId}/{uuid}{ext}`, message attachments `messages/{messageId}/{uuid}{ext}`, uploaded preset/override avatars (keys in `avatarKey`/`storageKey` columns), copies of images a message only linked to `remote/{sha256}{ext}` |
 | Caddy logs | `./caddy-logs/` | IPs/timestamps of web requests (transient log data) |
 | Contact form | — | Emails via Resend (3rd-party provider); **nothing stored** in our systems |
 

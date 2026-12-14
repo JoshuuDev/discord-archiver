@@ -14,11 +14,11 @@
 		reverse_proxy web:3000
 	}
 
-	# MinIO path-style URLs: /files/{bucket}/{key} → /{bucket}/{key}
+	# Object storage path-style URLs: /files/{bucket}/{key} → /{bucket}/{key}
 	handle_path /files/* {
 		# Object reads only: GET/HEAD on a key inside a public bucket, no query
 		# string. Bucket roots, dot segments and S3 sub-resources (?list-type,
-		# ?acl, ?uploads, ...) never reach MinIO, so keys cannot be listed.
+		# ?acl, ?uploads, ...) never reach the storage service, so keys cannot be listed.
 		@object {
 			method GET HEAD
 			path_regexp ^/(attachments|avatars)/[^/]
@@ -28,7 +28,7 @@
 		}
 		handle @object {
 			# Object keys are content addressed (uuid or avatar hash) and are never
-			# rewritten, so a browser may keep them forever. Without this MinIO's
+			# rewritten, so a browser may keep them forever. Without this the storage service's
 			# Last-Modified/ETag alone leave browsers revalidating on almost every
 			# page load.
 			header Cache-Control "public, max-age=31536000, immutable"
@@ -37,7 +37,7 @@
 			# script cannot run with the reader's cookies. <img>/<video> embeds are
 			# unaffected.
 			header Content-Security-Policy "sandbox"
-			reverse_proxy minio:9000
+			reverse_proxy storage:9000
 		}
 		handle {
 			respond 404
