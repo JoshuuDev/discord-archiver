@@ -624,9 +624,10 @@ export type OverrideResolver = {
   /** Resolve an author's override inside one section. */
   for: OverrideLookup;
   /**
-   * Flat userId → override view, for the page-wide mention-name map: a mention
-   * carries no section of its own, so mentions resolve against the global rows
-   * plus every section in the set (later sections win).
+   * Flat userId → override view across every section in the set (later
+   * sections win). Only for page-wide lookups that do not depend on the
+   * section, such as preset notes. Never use it for a name: names resolve per
+   * section through `for`.
    */
   flat: Map<string, AuthorOverride>;
 };
@@ -783,6 +784,7 @@ async function buildMessageDtos(
   // Load reply parents early so we can collect mention ids + authors from them
   type ParentRow = {
     id: string;
+    sectionId: string | null;
     content: string;
     authorId: string;
     authorUsername: string;
@@ -795,6 +797,7 @@ async function buildMessageDtos(
       where: { id: { in: [...new Set(parentIds)] } },
       select: {
         id: true,
+        sectionId: true,
         content: true,
         authorId: true,
         authorUsername: true,
@@ -804,21 +807,62 @@ async function buildMessageDtos(
     });
   }
 
+  // A reply preview shows the parent as its OWN session shows it (character
+  // range included), so the parents' sections join the overlay set.
+  for (const p of loadedParents) {
+    if (p.sectionId && !sections.includes(p.sectionId)) sections.push(p.sectionId);
+  }
+
   // Collect mention snowflakes from content, embeds, reply parents, and raw.mentions
   const userIdSet = new Set<string>();
   const channelIdSet = new Set<string>();
   const roleIdSet = new Set<string>();
-  const rawMentionsList: (NormalizedMentions | null)[] = [];
   const parsedRaw = new Map<string, RawMessage>();
   for (const m of messages) {
     parsedRaw.set(m.id, rawMessageSchema.parse(m.raw));
   }
 
-  const ingestText = (text: string) => {
+  // Mention names are resolved per section: the same person can go by
+  // different names in two sessions, and a search page mixes sessions. Each
+  // section only gets the ids its own messages (and their reply previews) use.
+  type SectionMentions = {
+    userIds: Set<string>;
+    channelIds: Set<string>;
+    roleIds: Set<string>;
+    rawMentionsList: (NormalizedMentions | null)[];
+    texts: string[];
+  };
+  const mentionsBySection = new Map<string, SectionMentions>();
+  const sectionMentions = (sectionKey: string): SectionMentions => {
+    let entry = mentionsBySection.get(sectionKey);
+    if (!entry) {
+      entry = {
+        userIds: new Set(),
+        channelIds: new Set(),
+        roleIds: new Set(),
+        rawMentionsList: [],
+        texts: [],
+      };
+      mentionsBySection.set(sectionKey, entry);
+    }
+    return entry;
+  };
+
+  const ingestText = (text: string, sectionKey: string) => {
     const ids = collectMentionIdsFromText(text);
-    for (const id of ids.userIds) userIdSet.add(id);
-    for (const id of ids.channelIds) channelIdSet.add(id);
-    for (const id of ids.roleIds) roleIdSet.add(id);
+    const entry = sectionMentions(sectionKey);
+    for (const id of ids.userIds) {
+      userIdSet.add(id);
+      entry.userIds.add(id);
+    }
+    for (const id of ids.channelIds) {
+      channelIdSet.add(id);
+      entry.channelIds.add(id);
+    }
+    for (const id of ids.roleIds) {
+      roleIdSet.add(id);
+      entry.roleIds.add(id);
+    }
   };
 
   // Content overrides must be ingested before mention/emoji maps so edited
@@ -861,16 +905,36 @@ async function buildMessageDtos(
   const parents = loadedParents.filter((p) => !hiddenParentIds.has(p.id));
   const replyAuthorIds = parents.map((p) => p.authorId);
 
+  // Sections that show a preview of each reply parent: the preview text is
+  // rendered with the replying message's mention names.
+  const sectionsByParent = new Map<string, Set<string>>();
   for (const m of messages) {
+    if (!m.replyToId) continue;
+    const set = sectionsByParent.get(m.replyToId) ?? new Set<string>();
+    set.add(m.sectionId ?? "");
+    sectionsByParent.set(m.replyToId, set);
+  }
+
+  for (const m of messages) {
+    const sectionKey = m.sectionId ?? "";
     const raw = parsedRaw.get(m.id) ?? EMPTY_RAW;
     const ovContent = contentOvMap.get(m.id)?.content;
-    ingestText(ovContent != null ? ovContent : m.content);
-    for (const t of textsFromRaw(raw)) ingestText(t);
-    rawMentionsList.push(getRawMentions(raw));
+    const text = ovContent != null ? ovContent : m.content;
+    const entry = sectionMentions(sectionKey);
+    ingestText(text, sectionKey);
+    entry.texts.push(text);
+    for (const t of textsFromRaw(raw)) {
+      ingestText(t, sectionKey);
+      entry.texts.push(t);
+    }
+    entry.rawMentionsList.push(getRawMentions(raw));
   }
   for (const p of parents) {
     const ovContent = contentOvMap.get(p.id)?.content;
-    ingestText(ovContent != null ? ovContent : p.content || "");
+    const text = ovContent != null ? ovContent : p.content || "";
+    for (const sectionKey of sectionsByParent.get(p.id) ?? []) {
+      ingestText(text, sectionKey);
+    }
   }
 
   // Overrides for authors, reply authors, and anyone mentioned in content.
@@ -930,42 +994,67 @@ async function buildMessageDtos(
     ...[...overrides.flat.values()].map((o) => o.presetId ?? ""),
   ]);
 
-  const mentionNames = buildMentionNameMaps({
-    userIds: userIdSet,
-    channelIds: channelIdSet,
-    roleIds: roleIdSet,
-    overrideMap: overrides.flat,
-    authorCache,
-    channelDbNames,
-    rawMentionsList,
-  });
+  // One mention-name map per section, each resolved against that section's own
+  // overrides. Messages of a section share the same object.
+  const mentionNamesBySection = new Map<string, MentionNames>();
+  for (const [sectionKey, entry] of mentionsBySection) {
+    const overrideMap = new Map<string, AuthorOverride>();
+    for (const id of entry.userIds) {
+      const ov = overrides.for(sectionKey || null, id);
+      if (ov) overrideMap.set(id, ov);
+    }
+    for (const mentions of entry.rawMentionsList) {
+      for (const u of mentions?.users ?? []) {
+        const ov = overrides.for(sectionKey || null, u.id);
+        if (ov) overrideMap.set(u.id, ov);
+      }
+    }
+    const sectionChannelNames = new Map<string, string>();
+    for (const id of entry.channelIds) {
+      const name = channelDbNames.get(id);
+      if (name != null) sectionChannelNames.set(id, name);
+    }
+    mentionNamesBySection.set(
+      sectionKey,
+      buildMentionNameMaps({
+        userIds: entry.userIds,
+        channelIds: entry.channelIds,
+        roleIds: entry.roleIds,
+        overrideMap,
+        authorCache,
+        channelDbNames: sectionChannelNames,
+        rawMentionsList: entry.rawMentionsList,
+      })
+    );
+  }
+  const EMPTY_MENTIONS: MentionNames = { users: {}, roles: {}, channels: {} };
 
   // Reply previews with author overrides (and content overrides so edited
-  // reply parents show the same text the reader would). A reply parent carries
-  // no section of its own here, so the preview is resolved once per referencing
-  // section, then fall back to any section for the rare cross-section reply.
-  const sectionsByParent = new Map<string, Set<string>>();
-  for (const m of messages) {
-    if (!m.replyToId) continue;
-    const set = sectionsByParent.get(m.replyToId) ?? new Set<string>();
-    set.add(m.sectionId ?? "");
-    sectionsByParent.set(m.replyToId, set);
-  }
+  // reply parents show the same text the reader would). The preview names the
+  // parent the way the parent's OWN session shows it: a character range there
+  // wins over a speaker override, like it does on the parent message itself.
+  // A parent with no session falls back to the replying message's session.
   const fullReplyMap = new Map<string, ReplyPreviewDto>();
   const replyByParent = new Map<string, ReplyPreviewDto>();
   for (const p of parents) {
     const ovContent = contentOvMap.get(p.id)?.content;
     const content = ovContent != null ? ovContent : p.content || "";
     for (const sectionKey of sectionsByParent.get(p.id) ?? new Set([""])) {
-      const ov = overrides.for(sectionKey || null, p.authorId);
+      const nameSection = p.sectionId ?? (sectionKey || null);
+      const ov = overrides.for(nameSection, p.authorId);
+      const split = findSplitForMessage(splitsFor(nameSection), p.authorId, p.id);
+      const fallbackAvatar =
+        getMinioUrl(ov?.avatarKey, "avatars") ||
+        avatarCacheMap.get(p.authorId) ||
+        p.authorAvatarUrl ||
+        null;
       const preview: ReplyPreviewDto = {
         id: p.id,
-        authorName: ov?.nickname || p.authorDisplayName || p.authorUsername,
-        authorAvatar:
-          getMinioUrl(ov?.avatarKey, "avatars") ||
-          avatarCacheMap.get(p.authorId) ||
-          p.authorAvatarUrl ||
-          null,
+        authorName:
+          split?.nickname || ov?.nickname || p.authorDisplayName || p.authorUsername,
+        authorAvatar: split
+          ? split.avatarUrl || getMinioUrl(split.avatarKey, "avatars") || fallbackAvatar
+          : fallbackAvatar,
         content,
       };
       fullReplyMap.set(`${sectionKey}|${p.id}`, preview);
@@ -991,6 +1080,18 @@ async function buildMessageDtos(
   }
   if (extraContents.length) {
     Object.assign(emojiUrls, await resolveEmojiUrls(extraContents));
+  }
+
+  // Each section gets the emoji its own messages use, like its mention names.
+  const emojiUrlsBySection = new Map<string, Record<string, string>>();
+  for (const [sectionKey, entry] of mentionsBySection) {
+    const subset: Record<string, string> = {};
+    for (const text of entry.texts) {
+      for (const id of collectEmojiIds(text)) {
+        if (emojiUrls[id]) subset[id] = emojiUrls[id];
+      }
+    }
+    emojiUrlsBySection.set(sectionKey, subset);
   }
 
   // Channel metadata when not already joined
@@ -1179,8 +1280,8 @@ async function buildMessageDtos(
       replyTo: m.replyToId ? replyFor(m.sectionId ?? null, m.replyToId) : null,
       attachments,
       raw: projectRawForClient(m.raw, remoteImageMap),
-      emojiUrls,
-      mentionNames,
+      emojiUrls: emojiUrlsBySection.get(m.sectionId ?? "") ?? {},
+      mentionNames: mentionNamesBySection.get(m.sectionId ?? "") ?? EMPTY_MENTIONS,
       effectiveAuthorKey,
       isEdited,
       authorIsCharacter,

@@ -209,6 +209,60 @@ async function main() {
     }
   }
 
+  {
+    // A reply preview names the parent the way the parent itself is shown: a
+    // character range over the parent wins over the player's speaker override.
+    // Before the fix, reply previews showed the player's override name while
+    // the parent message showed the character name.
+    const splits = await prisma.characterSplit.findMany({
+      where: { deletedAt: null },
+      select: { sectionId: true, discordUserId: true, startMessageId: true, endMessageId: true },
+      take: 500,
+    });
+    let reply: Awaited<ReturnType<typeof pageOf>>[number] | null = null;
+    for (const s of splits) {
+      const parents = await prisma.message.findMany({
+        where: {
+          sectionId: s.sectionId,
+          authorId: s.discordUserId,
+          id: { gte: s.startMessageId, lte: s.endMessageId },
+        },
+        select: { id: true },
+        take: 200,
+      });
+      if (parents.length === 0) continue;
+      const found = await prisma.message.findFirst({
+        where: { replyToId: { in: parents.map((p) => p.id) }, sectionId: s.sectionId },
+        include: messageInclude,
+      });
+      if (found) {
+        reply = found;
+        break;
+      }
+    }
+    if (!reply?.sectionId || !reply.replyToId) {
+      console.log("  - no reply to a message inside a character range; skipping preview check");
+    } else {
+      const parentRow = await prisma.message.findUniqueOrThrow({
+        where: { id: reply.replyToId },
+        include: messageInclude,
+      });
+      const [parentDto] = await mapMessagesToDto([parentRow], parentRow.sectionId ?? reply.sectionId, "ADMINISTRATOR");
+      const [replyDto] = await mapMessagesToDto([reply], reply.sectionId, "ADMINISTRATOR");
+      assertEqual(
+        replyDto.replyTo?.authorName,
+        parentDto.authorName,
+        `reply ${reply.id}: preview uses the character name the parent shows`
+      );
+      const [searchDto] = await mapMessagesToDtoMultiSection([reply], "ADMINISTRATOR");
+      assertEqual(
+        searchDto.replyTo?.authorName,
+        parentDto.authorName,
+        "search shows the same character name in the preview"
+      );
+    }
+  }
+
   console.log(`\nmultiSection: ${passed} passed, ${failed} failed`);
   await prisma.$disconnect();
   if (failed > 0) process.exit(1);
