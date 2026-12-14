@@ -5,7 +5,7 @@ Discord archive viewer behind archive.example.com. Monorepo: `bot/` (discord.js 
 ## Stack
 - Node 24 in Docker (`node:24-alpine`). Use Node 24 on the host too.
 - npm per package: `bot/` and `web/` each own package.json + lockfile. Root package.json only holds the prisma CLI. Never install at the root.
-- Next.js 16.3 App Router, basePath `/archive` (web/next.config.ts). Prisma 7 + Postgres 16. S3 object storage via Versity S3 Gateway (posix backend, service `storage`; app env vars keep their `MINIO_*` names). discord.js 14. Caddy reverse proxy.
+- Next.js 16.3 App Router, basePath `/archive` (web/next.config.ts). Prisma 7 + Postgres 18. S3 object storage via Versity S3 Gateway (posix backend, service `storage`; app env vars keep their `MINIO_*` names). discord.js 14. Caddy reverse proxy.
 
 ## Commands
 - Live system runs via docker-compose; per-package npm scripts exist for dev/typecheck only.
@@ -40,7 +40,7 @@ Discord archive viewer behind archive.example.com. Monorepo: `bot/` (discord.js 
 ## Testing / Verification
 - Web logic: per-file tsx tests (Commands section) with env sourced.
 - Typecheck: web `npx tsc --noEmit`, bot `npm run build`.
-- Migrations without touching prod: `docker run --rm -d -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:16-alpine`, then `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres npx prisma migrate deploy --schema=…`, then `docker rm -f <name>`.
+- Migrations without touching prod: `docker run --rm -d -e POSTGRES_PASSWORD=postgres -p 127.0.0.1:55432:5432 postgres:18-alpine`, then `DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/postgres npx prisma migrate deploy --schema=…`, then `docker rm -f <name>`.
 - Deploy: `docker compose build bot web` (background) → `docker compose exec -T web npx prisma migrate deploy --schema=./shared/prisma/schema.prisma` → `docker compose up -d bot web` (background=true) → verify: `curl -s -o /dev/null -w '%{http_code}' https://archive.example.com/archive`, spot-check `authorAvatar` is a archive.example.com/files URL, `docker compose logs` for errors.
 - One-shot data scripts run in the container: `docker compose exec -T bot node dist/backfillAvatars.js` (rebuild the bot image first so dist/ is fresh). The derived-image backfill must run on the compose network because MinIO is not published to the host: `docker compose run --rm -v "$PWD/out:/out" bot node dist/backfillImages.js --apply --kind=attachments --report=/out/images.json` (reports only without `--apply`; `--kind=avatars` also re-points overlay avatar keys at the small copy, `--no-swap` to skip that). Linked images (URLs a message only mentions) are swept the same way and also need the compose network: `docker compose run --rm --no-deps -v "$PWD/out:/out" bot node dist/backfillRemoteImages.js --apply --report=/out/linked.json`.
 - Web iteration without containers: host dev server at http://127.0.0.1:3000/archive against prod DB + bot API (hot reload, no rebuilds) — full recipe + env overrides in web/AGENTS.md ("Test site" section). No second docker stack (hardcoded published ports collide, one Discord token can't run two sessions, fresh DB is empty).

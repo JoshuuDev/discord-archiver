@@ -1,13 +1,15 @@
 services:
   postgres:
-    image: postgres:16-alpine
+    image: postgres:18-alpine
     restart: unless-stopped
     environment:
       POSTGRES_USER: discord
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}
       POSTGRES_DB: discord_archive
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      # Postgres 18 images keep data in /var/lib/postgresql/18/docker, so the
+      # volume mounts one level up. postgres_data (v16) is kept for rollback.
+      - postgres18_data:/var/lib/postgresql
     ports:
       - "127.0.0.1:5432:5432"  # Only accessible from localhost on server
     healthcheck:
@@ -17,14 +19,16 @@ services:
       retries: 10
 
   redis:
-    image: redis:7-alpine
+    # Valkey (BSD-licensed Redis fork). Service name stays `redis` so REDIS_URL
+    # is unchanged. Valkey cannot read Redis 7.4 RDB files, so it uses a new volume.
+    image: valkey/valkey:8-alpine
     restart: unless-stopped
     volumes:
-      - redis_data:/data
+      - valkey_data:/data
     ports:
       - "127.0.0.1:6379:6379"  # Only accessible from localhost on server
     healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
+      test: ["CMD", "valkey-cli", "ping"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -177,6 +181,9 @@ services:
       - storage
 
 volumes:
+  postgres18_data:
+  valkey_data:
+  # Pre-upgrade volumes (Postgres 16, Redis 7), kept for rollback.
   postgres_data:
   redis_data:
   minio_data: # old MinIO data, kept until the migration is verified
