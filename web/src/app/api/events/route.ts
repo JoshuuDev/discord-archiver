@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 /**
  * Public client-events beacon: view/scroll/click events from the reader.
  * Rate-limited per IP (in-memory — single long-lived container, same
- * rationale as the contact limiter), zod-validated, best-effort writes.
+ * rationale as the search limiter), zod-validated, best-effort writes.
  */
 // Bursts of up to 120 events, refilled at 120 per minute.
 const limiter = createRateLimiter({ capacity: 120, refillPerSecond: 2 });

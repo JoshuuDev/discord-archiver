@@ -16,7 +16,7 @@ Discord Archiver archives Discord server history and serves it under `/archive`.
 | **Infra** | `docker-compose.yml`, `Caddyfile`, `*/Dockerfile`, `shared/prisma/`, `.github/` | Caddy is the only public listener (80/443); Postgres bound to 127.0.0.1; MinIO buckets `attachments`/`avatars` allow anonymous `s3:GetObject` only (`minio/policies/`, no listing), served via `/files/*`. |
 
 ## Trust boundaries and entry points
-- **Internet → Caddy → web** (`/archive*`): anyone. Public: reader pages, `GET /api/sections/[id]/messages`, `GET /api/search`, `POST /api/events` (analytics beacon), `POST /api/contact`. Signed-in (any Discord account): `/api/settings`, `/api/user/*`. TRUSTED+: `/api/editor/*`. Admin/capability-gated: `/api/admin/*`.
+- **Internet → Caddy → web** (`/archive*`): anyone. Public: reader pages, `GET /api/sections/[id]/messages`, `GET /api/search`, `POST /api/events` (analytics beacon). Signed-in (any Discord account): `/api/settings`, `/api/user/*`. TRUSTED+: `/api/editor/*`. Admin/capability-gated: `/api/admin/*`.
 - **Internet → Caddy → MinIO** (`/files/*`): anonymous GET/HEAD of a single object key; Caddy rejects bucket roots, dot segments and query strings. Keys are UUID / sha256 / Discord id based and cannot be listed.
 - **Discord → bot**: slash commands (`/extract` gated by server admin or `ADMIN_USER_IDS`/`ADMIN_ROLE_IDS`), message content and embed URLs from any server member (stored and later rendered; remote images fetched server-side).
 - **Caddy → X-Forwarded-For**: local-admin login (`localAccess.ts`) and the per-IP rate limiters (`clientIp.ts`) both trust only the rightmost XFF entry, which Caddy appends; anything left of it is client-supplied.
@@ -31,7 +31,7 @@ Discord Archiver archives Discord server history and serves it under `/archive`.
 - The host and analytics data (IPs, user activity).
 
 ## Attacker profiles
-- Anonymous internet visitor (public reader, search, events, contact, `/files/*`).
+- Anonymous internet visitor (public reader, search, events, `/files/*`).
 - Any Discord user who signs in (gets USER automatically; inferred from `upsertAppUserFromDiscord`).
 - Discord server member who posts content later archived (stored XSS, SSRF via linked images).
 - **(user)** Trusted editors are fully trusted (friends/mods): abuse that needs the TRUSTED role or the editor capability is low priority.
@@ -41,7 +41,7 @@ Discord Archiver archives Discord server history and serves it under `/archive`.
 - Single visibility rule `visibleMessageWhere` for hidden messages.
 - Archive tables immutable from web code; editors write overlay tables only.
 - Remote image fetch guard: public-address check per hop, 5 redirects, timeout, size cap, content-type allow-list.
-- Rate limits: search 120/min, events 120/min, contact 3/hour per IP (in-memory).
+- Rate limits: search 120/min, events 120/min per IP (in-memory).
 - Caddy security headers (`nosniff`, referrer policy); internal services not published.
 
 ## Out of scope / accepted risk

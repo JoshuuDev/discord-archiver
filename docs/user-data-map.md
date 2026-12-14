@@ -1,7 +1,7 @@
 # User Data Map — retrieval & deletion runbook
 
 Where data about a person lives in the Discord Archiver stack, and how to retrieve or
-delete it. Written 2026-08-11 to support contact-form personal-data and
+delete it. Use it to answer personal-data and
 deletion requests. Everything below keys on the **Discord user ID (snowflake)**.
 
 > **There is a script for this now:** `docs/user-data.sh <discordId>` exports
@@ -16,7 +16,6 @@ deletion requests. Everything below keys on the **Discord user ID (snowflake)**.
 | PostgreSQL | `postgres_data` volume, db `discord_archive` | All tables below |
 | Object storage | `storage_data` volume (Versity S3 Gateway), buckets `avatars` + `attachments` | Cached avatars `users/{userId}/{uuid}{ext}`, message attachments `messages/{messageId}/{uuid}{ext}`, uploaded preset/override avatars (keys in `avatarKey`/`storageKey` columns), copies of images a message only linked to `remote/{sha256}{ext}` |
 | Caddy logs | `./caddy-logs/` | IPs/timestamps of web requests (transient log data) |
-| Contact form | — | Emails via Resend (3rd-party provider); **nothing stored** in our systems |
 
 ## Tables by category
 
@@ -47,7 +46,7 @@ deletion requests. Everything below keys on the **Discord user ID (snowflake)**.
 - **`Message`** — `authorId`, `authorUsername`, `authorDisplayName`,
   `authorAvatarUrl` are snapshots captured at extraction; `content`/`raw`
   contain the user's messages. Part of the permanent historical record;
-  the privacy policy states archive content generally remains visible.
+  archived content generally remains visible.
 - **`MessageReaction`** — `userId`, `username` per reaction.
 - **`Attachment`** — message-scoped (MinIO bytes under the message id).
 - **`AvatarCache`** — `userId` → cached avatar MinIO key (one row per user).
@@ -95,16 +94,6 @@ Decide per category — recommended defaults:
 
 After any deletion, restart-free: the reader resolves overrides per page
 load, so changes apply immediately.
-
-## Contact-form requests
-
-The contact form's "Request Personal Data" / "Delete My Data" types require
-Discord sign-in and email the operator the visitor's Discord ID, username,
-display name, email, and role alongside the message (see
-`web/src/lib/contact.ts`). The operator then runs `docs/user-data.sh
-<discordId>` to export, or `<discordId> --delete` to delete. Emails are the
-only copy of the request — keep them for the response SLA; they are not
-stored in the database.
 
 ## Raw SQL gotcha
 

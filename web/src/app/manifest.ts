@@ -9,8 +9,8 @@ import { withBasePath } from "@/lib/basePath";
 export default function manifest(): MetadataRoute.Manifest {
   return {
     name: "Discord Archiver",
-    short_name: "Discord Archiver",
-    description: "Read the archived Discord Archiver campaign.",
+    short_name: "Archiver",
+    description: "Read and search an archive of Discord channels.",
     start_url: withBasePath("/"),
     display: "standalone",
     background_color: "#313338",

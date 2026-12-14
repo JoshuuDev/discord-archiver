@@ -4,8 +4,8 @@
 #
 # Usage (run from anywhere; resolves the repo root itself):
 #   docs/user-data.sh <discordId>             Export everything known about the
-#                                             user (fulfils a "Request Personal
-#                                             Data" contact-form request).
+#                                             user (for a personal-data
+#                                             request).
 #   docs/user-data.sh <discordId> --delete    Delete the user's data.
 #
 # What is DELETED (see docs/user-data-map.md for the full map + rationale):

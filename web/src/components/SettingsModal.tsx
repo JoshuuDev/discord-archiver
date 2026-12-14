@@ -1,11 +1,9 @@
 "use client";
-import Link from "next/link";
 import { withBasePath } from "@/lib/basePath";
 
 import { useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
 import { COPY } from "@/lib/copy";
-import { OPERATOR_NAME } from "@/lib/legal";
 import {
   LAYOUT_OPTIONS,
   MESSAGE_TEXT_SIZE_OPTIONS,
@@ -100,7 +98,7 @@ export function SettingsModal({ open, onClose }: Props) {
     { id: "general", label: "General" },
     { id: "appearance", label: "Theme & Layout" },
     { id: "user-presets", label: "User Character Presets" },
-    { id: "about", label: "About the Archive" },
+    { id: "about", label: "About" },
   ];
 
   const isMobileViewport =
@@ -152,32 +150,6 @@ export function SettingsModal({ open, onClose }: Props) {
                 {c.label}
               </button>
             ))}
-
-            {/* Footer links: pinned below the categories on desktop, trailing
-                the tab strip on mobile */}
-            <div className="md:mt-auto flex md:flex-col gap-1 md:gap-0.5 border-l md:border-l-0 border-t-0 md:border-t border-[var(--discord-line)] pl-1 md:pl-0 md:pt-2">
-              <Link
-                href="/terms"
-                data-track="setting-link:terms"
-                className="text-left text-sm px-3 py-2.5 md:py-2 rounded-md transition-colors whitespace-nowrap flex-shrink-0 min-h-11 md:min-h-0 chrome-focus text-[var(--discord-muted)] hover:bg-[var(--discord-hover)] hover:text-heading"
-              >
-                Terms of Service
-              </Link>
-              <Link
-                href="/privacy"
-                data-track="setting-link:privacy"
-                className="text-left text-sm px-3 py-2.5 md:py-2 rounded-md transition-colors whitespace-nowrap flex-shrink-0 min-h-11 md:min-h-0 chrome-focus text-[var(--discord-muted)] hover:bg-[var(--discord-hover)] hover:text-heading"
-              >
-                Privacy Policy
-              </Link>
-              <Link
-                href="/contact"
-                data-track="setting-link:contact"
-                className="text-left text-sm px-3 py-2.5 md:py-2 rounded-md transition-colors whitespace-nowrap flex-shrink-0 min-h-11 md:min-h-0 chrome-focus text-[var(--discord-muted)] hover:bg-[var(--discord-hover)] hover:text-heading"
-              >
-                Contact
-              </Link>
-            </div>
           </nav>
 
           {/* Content */}
@@ -486,31 +458,31 @@ export function SettingsModal({ open, onClose }: Props) {
               <div className="space-y-5 max-w-lg">
                 <div>
                   <h3 className="text-sm font-semibold text-heading mb-1">
-                    About the project
+                    About Discord Archiver
                   </h3>
                   <p className="text-sm leading-relaxed">
-                    Discord Archiver is a read-only archive of Discord server history.
-                    Messages, attachments, and media are preserved as a
-                    browsable, searchable record.
+                    Discord Archiver keeps a permanent, read-only copy of
+                    Discord channels. Its bot copies messages, attachments,
+                    reactions, and avatars into the archive, and this reader
+                    shows them the way Discord does, with search across every
+                    message.
                   </p>
                 </div>
 
                 <div>
                   <h3 className="text-sm font-semibold text-heading mb-1">
-                    Authors
+                    Organizing the archive
                   </h3>
-                  <p className="text-sm">{OPERATOR_NAME}</p>
-                </div>
-
-                <div>
-                  <h3 className="text-sm font-semibold text-heading mb-1">
-                    Project started
-                  </h3>
-                  <p className="text-sm">July 20, 2026</p>
+                  <p className="text-sm leading-relaxed">
+                    Admins split channels into sections and chapters, combine
+                    channels into one timeline, and give speakers display names
+                    and avatars. Edits sit on top of the original messages, so
+                    the archived record itself never changes.
+                  </p>
                 </div>
 
                 <footer className="pt-3 border-t border-[var(--discord-line)] text-xs text-[var(--discord-muted)]">
-                  © {new Date().getFullYear()} Discord Archiver. All rights reserved.
+                  Discord Archiver is open source under the MIT license.
                 </footer>
               </div>
             )}
