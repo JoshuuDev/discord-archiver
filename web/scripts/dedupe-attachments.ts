@@ -13,8 +13,11 @@
  */
 
 import { Prisma, PrismaClient } from "@prisma/client";
+import { PrismaPg } from "@prisma/adapter-pg";
 
-const prisma = new PrismaClient();
+const prisma = new PrismaClient({
+  adapter: new PrismaPg({ connectionString: process.env.DATABASE_URL }),
+});
 const apply = process.argv.includes("--apply");
 const sectionIdx = process.argv.indexOf("--section");
 const sectionId = sectionIdx >= 0 ? process.argv[sectionIdx + 1] : null;

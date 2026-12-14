@@ -5,7 +5,7 @@ Discord archive viewer behind archive.example.com. Monorepo: `bot/` (discord.js 
 ## Stack
 - Node 24 in Docker (`node:24-alpine`). Use Node 24 on the host too.
 - npm per package: `bot/` and `web/` each own package.json + lockfile. Root package.json only holds the prisma CLI. Never install at the root.
-- Next.js 16.3 App Router, basePath `/archive` (web/next.config.ts). Prisma 6 + Postgres 16. MinIO. discord.js 14. Caddy reverse proxy.
+- Next.js 16.3 App Router, basePath `/archive` (web/next.config.ts). Prisma 7 + Postgres 16. MinIO. discord.js 14. Caddy reverse proxy.
 
 ## Commands
 - Live system runs via docker-compose; per-package npm scripts exist for dev/typecheck only.
@@ -30,6 +30,7 @@ Discord archive viewer behind archive.example.com. Monorepo: `bot/` (discord.js 
 - Big images are served from a small second copy, never by rewriting the original. `ImageDerivative` rows (written by the bot at extraction or by the image backfill) hold the derived object's key; the archive row keeps pointing at the original bytes, which are never modified or deleted. New uploads derive a copy at extraction time, so a fresh image is optimized without a backfill run.
 - MinIO keys: attachments `messages/{messageId}/{uuid}{ext}`; avatars `users/{userId}/{uuid}{ext}` (non-deterministic); emoji `emojis/{emojiId}{ext}` (deterministic, `objectExists` dedupe).
 - Commits: short plain-language titles describing the user-visible change, conventional prefixes (`fix(web): …`, `feat(bot): …`). No class names/ratios/jargon in titles.
+- Prisma 7: the DB URL comes from `prisma.config.ts` (root, bot/, web/ each have one; it reads `DATABASE_URL` from the environment, Prisma no longer loads `.env` itself), not from schema.prisma. PrismaClient needs the `@prisma/adapter-pg` adapter (see bot/src/db.ts, web/src/lib/db.ts); any new script that makes its own client must pass it too. `prisma db execute` no longer takes `--schema`/`--url`.
 - Prisma client regen gotcha: `npx prisma generate --schema=../shared/prisma/schema.prisma` resolves the schema's realpath to the REPO-ROOT package.json and regenerates into root node_modules. Correct host-side regen (matches Dockerfile): `cd web && cp -r ../shared/prisma ./prisma && npx prisma generate --schema=./prisma/schema.prisma && rm -rf ./prisma` (same for bot/).
 
 ## Boundaries

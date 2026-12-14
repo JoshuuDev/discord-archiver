@@ -72,7 +72,7 @@ jobs:
       - name: Apply migrations (test DB)
         run: npx prisma migrate deploy --schema=../shared/prisma/schema.prisma
       - name: Seed test fixture (for DB-backed tests)
-        run: npx prisma db execute --schema=../shared/prisma/schema.prisma --file=scripts/ci-seed.sql
+        run: npx prisma db execute --file=scripts/ci-seed.sql
       - name: Typecheck
         run: npx tsc --noEmit
       - name: Unit tests (every test:* script in package.json)
