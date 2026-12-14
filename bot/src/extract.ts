@@ -18,6 +18,7 @@ import {
 } from "./remoteImages.js";
 import {
   downloadDiscordFile,
+  objectExists,
   uploadAttachment,
   uploadEmoji,
   sha256,
@@ -666,6 +667,40 @@ async function processAttachment(
   derivedCache: Map<string, DerivativeResult[]>
 ) {
   try {
+    // Re-extract or retry: this Discord attachment is already stored for this
+    // message. Discord never changes an attachment's bytes, so keep the copy
+    // (and its small copies) instead of downloading and storing it again.
+    const stored = await prisma.attachment.findUnique({
+      where: { messageId_discordId: { messageId, discordId: att.id } },
+      select: {
+        storageKey: true,
+        contentHash: true,
+        contentType: true,
+        isImage: true,
+      },
+    });
+    if (
+      stored?.storageKey &&
+      stored.contentHash &&
+      (await objectExists(config.MINIO_BUCKET_ATTACHMENTS, stored.storageKey))
+    ) {
+      seenHashes.set(stored.contentHash, stored.storageKey);
+      return {
+        discordId: att.id,
+        discordUrl: att.url,
+        filename: att.name || "file",
+        contentType: stored.contentType,
+        size: att.size,
+        width: att.width ?? null,
+        height: att.height ?? null,
+        storageKey: stored.storageKey,
+        contentHash: stored.contentHash,
+        isImage: stored.isImage,
+        isSpoiler: att.spoiler,
+        derived: null,
+      };
+    }
+
     if (att.size > config.ATTACHMENT_WARN_SIZE) {
       console.warn(
         `[extract] Large attachment (${(att.size / 1024 / 1024).toFixed(1)} MB): ${att.name} on message ${messageId}`
@@ -682,7 +717,8 @@ async function processAttachment(
         buffer,
         att.name || "file",
         contentType || att.contentType,
-        messageId
+        messageId,
+        contentHash
       );
       seenHashes.set(contentHash, storageKey);
     }

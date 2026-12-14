@@ -39,14 +39,32 @@ export async function objectExists(bucket: string, key: string): Promise<boolean
   }
 }
 
+/**
+ * Object key for an attachment's original bytes. It is named by the file's
+ * sha256, so the same file in the same message always lands on the same key:
+ * a retried or re-run extract finds the copy it already made instead of adding
+ * another full one.
+ */
+export function attachmentKey(
+  messageId: string,
+  contentHash: string,
+  filename: string
+): string {
+  const ext = path.extname(filename) || "";
+  return `messages/${messageId}/${contentHash}${ext}`;
+}
+
 export async function uploadAttachment(
   buffer: Buffer,
   filename: string,
   contentType: string | null,
-  messageId: string
+  messageId: string,
+  contentHash: string = sha256(buffer)
 ): Promise<string> {
-  const ext = path.extname(filename) || "";
-  const key = `messages/${messageId}/${randomUUID()}${ext}`;
+  const key = attachmentKey(messageId, contentHash, filename);
+
+  // Same key means same bytes: never upload a file that is already there.
+  if (await objectExists(config.MINIO_BUCKET_ATTACHMENTS, key)) return key;
 
   await s3.send(
     new PutObjectCommand({
