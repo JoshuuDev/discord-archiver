@@ -1,11 +1,11 @@
 # Discord Archiver
 
-Discord archive viewer behind archive.example.com. Monorepo: `bot/` (discord.js extractor), `web/` (Next.js reader/editor), `shared/` (Prisma schema + migrations). Runs as docker-compose on this host (postgres, redis, minio, bot, web, caddy).
+Discord archive viewer behind archive.example.com. Monorepo: `bot/` (discord.js extractor), `web/` (Next.js reader/editor), `shared/` (Prisma schema + migrations). Runs as docker-compose on this host (postgres, redis, storage, bot, web, caddy).
 
 ## Stack
 - Node 24 in Docker (`node:24-alpine`). Use Node 24 on the host too.
 - npm per package: `bot/` and `web/` each own package.json + lockfile. Root package.json only holds the prisma CLI. Never install at the root.
-- Next.js 16.3 App Router, basePath `/archive` (web/next.config.ts). Prisma 7 + Postgres 18. MinIO. discord.js 14. Caddy reverse proxy.
+- Next.js 16.3 App Router, basePath `/archive` (web/next.config.ts). Prisma 7 + Postgres 18. S3 object storage via Versity S3 Gateway (posix backend, service `storage`; app env vars keep their `MINIO_*` names). discord.js 14. Caddy reverse proxy.
 
 ## Commands
 - Live system runs via docker-compose; per-package npm scripts exist for dev/typecheck only.
@@ -19,8 +19,8 @@ Discord archive viewer behind archive.example.com. Monorepo: `bot/` (discord.js 
 - `bot/` — extractor: `/extract` snapshots channel history into immutable Message rows, downloads attachments to MinIO, caches avatars/emoji. See bot/AGENTS.md.
 - `web/` — reader + editor/admin. `src/lib/messages.ts` maps Messages → DTOs (avatar/mention/attachment resolution per page load). See web/AGENTS.md.
 - `shared/prisma/` — single source of truth: `schema.prisma` + hand-written migrations, bind-mounted into both containers. `ImageDerivative` (added 2026-09) points at the small second copies of big images (thumb / video / poster) and records `originalKey`; the archive rows are never touched by it. `RemoteImage` (added 2026-09) holds one copy per image a message only *links* to (a pasted URL or an embed card), keyed by the canonical URL — the bytes Discord and Tenor are free to drop later.
-- `docker-compose.yml` — all services; postgres on 127.0.0.1:5432; minio console on 127.0.0.1:9001 only; browsers reach objects via Caddy `/files/*` → `MINIO_PUBLIC_URL`.
-- `Caddyfile` — `{$SITE_ADDRESS}` (localhost vs archive.example.com); `/archive*` → web:3000, `/files/*` → minio:9000.
+- `docker-compose.yml` — all services; postgres on 127.0.0.1:5432; object storage (`storage`) is not published; browsers reach objects via Caddy `/files/*` → `MINIO_PUBLIC_URL`.
+- `Caddyfile` — `{$SITE_ADDRESS}` (localhost vs archive.example.com); `/archive*` → web:3000, `/files/*` → storage:9000.
 - `.env` — real secrets (gitignored); `.env.example` documents every var. Never echo/print .env values.
 
 ## Conventions

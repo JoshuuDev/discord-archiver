@@ -8,10 +8,10 @@ Public web reader for archived Discord messages + admin tools for extraction, TO
 - **Web**: Next.js 15 (App Router) + Tailwind
 - **DB**: PostgreSQL + Prisma
 - **Queue**: Redis + BullMQ (ready for jobs)
-- **Files**: MinIO (S3-compatible)
+- **Files**: Versity S3 Gateway (S3-compatible, posix backend: objects are plain files on the `storage_data` volume)
 - **Auth**: Discord OAuth for all visitors (roles + Editor Mode). Reader remains public for guests.
 - **Deploy**: Docker Compose + **Caddy** (HTTPS reverse proxy)
-- **Public paths**: `/archive` (web app), `/files` (MinIO objects); `/` redirects to `/archive/`
+- **Public paths**: `/archive` (web app), `/files` (stored objects); `/` redirects to `/archive/`
 
 ## Features
 
@@ -70,12 +70,12 @@ Canonical production host: **`<domain>.com`**.
 |------------|---------|
 | `https://<domain>.com/` | Redirect → `/archive/` |
 | `https://<domain>.com/archive` | Next.js reader + admin |
-| `https://<domain>.com/files/{bucket}/{key}` | MinIO objects (attachments, avatars) |
+| `https://<domain>.com/files/{bucket}/{key}` | Stored objects (attachments, avatars) |
 
 Key points:
 - **Caddy** listens on host **80** and **443** (TLS via Let’s Encrypt when `SITE_ADDRESS` is a real domain).
-- Web and MinIO are **not** published publicly; only Caddy proxies to them on the Docker network.
-- Postgres/Redis stay on localhost binds only; MinIO console is optional `127.0.0.1:9001` only.
+- Web and object storage are **not** published publicly; only Caddy proxies to them on the Docker network.
+- Postgres/Redis stay on localhost binds only; object storage has no published ports.
 - Next.js uses `basePath: "/archive"`.
 - After changing `.env`, recreate affected services:  
   `docker compose up -d --build --force-recreate caddy web`
@@ -263,8 +263,8 @@ Open http://127.0.0.1:3000/archive. Notes:
 
 ## Security Notes
 
-- Reader is public by design; `/files/*` serves single objects anonymously (GET/HEAD, `s3:GetObject` only via `minio/policies/`). Bucket listing is denied, so object keys cannot be enumerated.
-- Only Caddy should be internet-facing for HTTP(S). Keep Postgres, Redis, MinIO API, and Next.js off public ports.
+- Reader is public by design; `/files/*` serves single objects anonymously (GET/HEAD, `s3:GetObject` only via `storage/policies/`). Bucket listing is denied, so object keys cannot be enumerated.
+- Only Caddy should be internet-facing for HTTP(S). Keep Postgres, Redis, the object storage API, and Next.js off public ports.
 - Web `/archive/admin` requires Administrator (env `ADMIN_USER_IDS` forces Administrator on sign-in).
 - Editor Mode requires Trusted or higher. Overlay edits never mutate archive message rows.
 - `/extract` is allowed for guild Server Administrators **or** `ADMIN_USER_IDS` / `ADMIN_ROLE_IDS` (enforced by the bot, not Discord defaults).
