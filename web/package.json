@@ -22,6 +22,7 @@
     "test:multidto": "npx --yes tsx src/lib/messages.multiSection.test.ts",
     "test:scroll": "npx --yes tsx src/lib/scrollPosition.test.ts",
     "test:paging": "npx --yes tsx src/lib/messagePaging.test.ts",
+    "test:md-lookups": "npx --yes tsx src/lib/markdownLookups.test.ts",
     "test:combine": "npx --yes tsx src/lib/combineRange.test.ts",
     "test:presets": "npx --yes tsx src/lib/presetSort.test.ts",
     "test:preset-paging": "npx --yes tsx src/lib/presetPaging.test.ts",

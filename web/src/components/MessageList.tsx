@@ -14,6 +14,7 @@ import {
 } from "@/lib/utils";
 import type { DiscordMarkdownOptions } from "@/lib/discordMarkdown";
 import type { MessageDto } from "@/lib/messages";
+import { mergeMarkdownLookups } from "@/lib/markdownLookups";
 import { COPY } from "@/lib/copy";
 import {
   readLocalSettings,
@@ -1362,24 +1363,22 @@ export function MessageList({
   }, [messages]);
 
   /**
-   * One markdown options object for the whole page.
+   * One markdown options object for the whole list.
    *
-   * The reader hands every message the same emoji/mention lookup objects (they
-   * are built once per page in `buildMessageDtos`), so this is the same object
-   * the per-message copy was rebuilt from on every render. Keeping one stable
-   * identity is what lets the markdown memo in `MessageContentBody` actually
-   * hold across re-renders.
+   * Each page the server sends carries only the emoji/mention names its own
+   * messages use, and scrolling loads more pages into this list, so the lookups
+   * are the union of every loaded message's maps (`mergeMarkdownLookups`).
+   * Reading only the first message's maps left mentions on later pages as
+   * "@user". Keeping one stable identity per `messages` value is what lets the
+   * markdown memo in `MessageContentBody` hold across re-renders.
    */
-  const mdOpts = useMemo<DiscordMarkdownOptions>(() => {
-    const first = messages[0];
-    return {
-      emojiUrls: first?.emojiUrls ?? {},
-      userNames: first?.mentionNames.users ?? {},
-      roleNames: first?.mentionNames.roles ?? {},
-      channelNames: first?.mentionNames.channels ?? {},
+  const mdOpts = useMemo<DiscordMarkdownOptions>(
+    () => ({
+      ...mergeMarkdownLookups(messages),
       showLanguageLabels: Boolean(settings.showCodeLanguageLabels),
-    };
-  }, [messages, settings.showCodeLanguageLabels]);
+    }),
+    [messages, settings.showCodeLanguageLabels]
+  );
 
   if (messages.length === 0) {
     return (
