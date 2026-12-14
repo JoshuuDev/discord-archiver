@@ -8,9 +8,7 @@ RUN apk add --no-cache --virtual .build-deps \
   && apk add --no-cache \
     openssl \
     libc6-compat \
-    ffmpeg \
-    python3 \
-    py3-pip
+    ffmpeg
 
 WORKDIR /app
 

@@ -133,7 +133,7 @@ export default function PrivacyPage() {
       <LegalSection title="5. Storage and Security">
         <LegalP>
           Information is stored on our own self-hosted infrastructure
-          (PostgreSQL database, and MinIO object storage) on
+          (PostgreSQL database and S3-compatible object storage) on
           servers operated by us. Data is transferred to your browser over
           HTTPS. Access to the systems that hold your information is limited
           to the operators, and secrets (such as Discord credentials) are

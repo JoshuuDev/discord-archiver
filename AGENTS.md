@@ -1,6 +1,6 @@
 # Discord Archiver
 
-Discord archive viewer behind archive.example.com. Monorepo: `bot/` (discord.js extractor), `web/` (Next.js reader/editor), `shared/` (Prisma schema + migrations). Runs as docker-compose on this host (postgres, redis, storage, bot, web, caddy).
+Discord archive viewer behind archive.example.com. Monorepo: `bot/` (discord.js extractor), `web/` (Next.js reader/editor), `shared/` (Prisma schema + migrations). Runs as docker-compose on this host (postgres, storage, bot, web, caddy).
 
 ## Stack
 - Node 24 in Docker (`node:24-alpine`). Use Node 24 on the host too.

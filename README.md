@@ -7,7 +7,6 @@ Public web reader for archived Discord messages + admin tools for extraction, TO
 - **Bot**: TypeScript + discord.js 14
 - **Web**: Next.js 15 (App Router) + Tailwind
 - **DB**: PostgreSQL + Prisma
-- **Queue**: Redis + BullMQ (ready for jobs)
 - **Files**: Versity S3 Gateway (S3-compatible, posix backend: objects are plain files on the `storage_data` volume)
 - **Auth**: Discord OAuth for all visitors (roles + Editor Mode). Reader remains public for guests.
 - **Deploy**: Docker Compose + **Caddy** (HTTPS reverse proxy)
@@ -60,7 +59,7 @@ One message belongs to exactly one section. Archive is static (manual re-extract
 
 ## Hosting Notes
 
-200k messages + ~20 concurrent users is very light. A single small VM (2 vCPU / 4–8 GB) is more than enough. Postgres + Next.js + MinIO will sit almost idle. No expected performance problems.
+200k messages + ~20 concurrent users is very light. A single small VM (2 vCPU / 4–8 GB, arm64 or x86) is more than enough. Postgres + Next.js + MinIO will sit almost idle. No expected performance problems.
 
 ## Production Deployment (Caddy + HTTPS)
 
@@ -75,7 +74,7 @@ Canonical production host: **`<domain>.com`**.
 Key points:
 - **Caddy** listens on host **80** and **443** (TLS via Let’s Encrypt when `SITE_ADDRESS` is a real domain).
 - Web and object storage are **not** published publicly; only Caddy proxies to them on the Docker network.
-- Postgres/Redis stay on localhost binds only; object storage has no published ports.
+- Postgres stays on a localhost bind only; object storage has no published ports.
 - Next.js uses `basePath: "/archive"`.
 - After changing `.env`, recreate affected services:  
   `docker compose up -d --build --force-recreate caddy web`
@@ -264,9 +263,13 @@ Open http://127.0.0.1:3000/archive. Notes:
 ## Security Notes
 
 - Reader is public by design; `/files/*` serves single objects anonymously (GET/HEAD, `s3:GetObject` only via `storage/policies/`). Bucket listing is denied, so object keys cannot be enumerated.
-- Only Caddy should be internet-facing for HTTP(S). Keep Postgres, Redis, the object storage API, and Next.js off public ports.
+- Only Caddy should be internet-facing for HTTP(S). Keep Postgres, the object storage API, and Next.js off public ports.
 - Web `/archive/admin` requires Administrator (env `ADMIN_USER_IDS` forces Administrator on sign-in).
 - Editor Mode requires Trusted or higher. Overlay edits never mutate archive message rows.
 - `/extract` is allowed for guild Server Administrators **or** `ADMIN_USER_IDS` / `ADMIN_ROLE_IDS` (enforced by the bot, not Discord defaults).
 - Bot should only be invited to the specific servers you control.
 - Keep `.env` out of git.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

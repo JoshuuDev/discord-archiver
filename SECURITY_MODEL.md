@@ -1,9 +1,9 @@
 # Discord Archiver threat model
 
-_Built from the code (discord-archiver). Statements marked **(user)** come from the owner; everything else is inferred from the code._
+_Built from the code. Statements marked **(user)** come from the owner; everything else is inferred from the code._
 
 ## System overview
-Discord Archiver archives Discord server history and serves it at `archive.example.com/archive`. A single host runs docker-compose (`docker-compose.yml`): Postgres, Redis, MinIO, the discord.js bot, the Next.js web app, Caddy.
+Discord Archiver archives Discord server history and serves it under `/archive`. A single host runs docker-compose (`docker-compose.yml`): Postgres, S3-compatible object storage, the discord.js bot, the Next.js web app and Caddy.
 
 ## Components
 | Name | Code | Notes |
@@ -13,7 +13,7 @@ Discord Archiver archives Discord server history and serves it at `archive.examp
 | **Editor** | `web/src/app/editor/`, `web/src/app/api/editor/`, `web/src/app/api/user/`, `web/src/app/api/settings/` | Trusted users write overlay tables (speaker overrides, splits, presets, avatars); users manage private presets/settings. |
 | **Admin** | `web/src/app/admin/`, `web/src/app/api/admin/` (excluding local-login) | Roles/permissions, TOC/sections/chapters, combine, analytics. |
 | **Bot** | `bot/src/` (extract, storage, remoteImages, avatars, images) | Holds the Discord bot token; fetches attacker-influenced URLs from message text (guarded in `downloadRemoteImage`). |
-| **Infra** | `docker-compose.yml`, `Caddyfile`, `*/Dockerfile`, `shared/prisma/`, `.github/` | Caddy is the only public listener (80/443); Postgres/Redis/MinIO console bound to 127.0.0.1; MinIO buckets `attachments`/`avatars` allow anonymous `s3:GetObject` only (`minio/policies/`, no listing), served via `/files/*`. |
+| **Infra** | `docker-compose.yml`, `Caddyfile`, `*/Dockerfile`, `shared/prisma/`, `.github/` | Caddy is the only public listener (80/443); Postgres bound to 127.0.0.1; MinIO buckets `attachments`/`avatars` allow anonymous `s3:GetObject` only (`minio/policies/`, no listing), served via `/files/*`. |
 
 ## Trust boundaries and entry points
 - **Internet → Caddy → web** (`/archive*`): anyone. Public: reader pages, `GET /api/sections/[id]/messages`, `GET /api/search`, `POST /api/events` (analytics beacon), `POST /api/contact`. Signed-in (any Discord account): `/api/settings`, `/api/user/*`. TRUSTED+: `/api/editor/*`. Admin/capability-gated: `/api/admin/*`.

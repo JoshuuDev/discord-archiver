@@ -7,6 +7,5 @@ caddy-logs/
 .DS_Store
 postgres_data/
 minio_data/
-redis_data/
 bot_node_modules/
 web_node_modules/

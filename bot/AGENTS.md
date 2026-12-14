@@ -14,7 +14,7 @@ Snapshots Discord channel history into the immutable archive (Message, Attachmen
 - `npm run backfill:images` re-reads the `ImageDerivative` table, so it is resumable: a second run only touches what is missing.
 
 ## Conventions
-- Env parsed/validated in src/config.ts (zod). Required: DISCORD_BOT_TOKEN, DATABASE_URL. MinIO/Redis vars have defaults; `dotenv/config` loads .env.
+- Env parsed/validated in src/config.ts (zod). Required: DISCORD_BOT_TOKEN, DATABASE_URL. MinIO vars have defaults; `dotenv/config` loads .env.
 - Access: `/extract` allowed for guild Server Administrators OR ADMIN_USER_IDS/ADMIN_ROLE_IDS (src/config.ts `canRunExtract`). Never gate on Discord's default command permissions. A `channel_id` in another server is only extracted when that server is in ALLOWED_GUILD_IDS or the caller is in ADMIN_USER_IDS/ADMIN_ROLE_IDS (`canExtractFromGuild` in src/index.ts) — a guild Administrator only has authority over their own server.
 - Extraction jobs (src/jobs.ts): one run per channel at a time (in-process claim + `running` row check, refused with an ephemeral reply); jobs left `running` by a previous process are marked `failed` (`interrupted by restart`) at boot; the public failure embed shows only the job id, never the raw error (that stays in the log and `ExtractionJob.error`).
 - Extraction writes archive rows in batches (BATCH_SIZE 100); `force` re-snapshots. Adding fields to Message/Attachment requires a hand-written migration + client regen.

@@ -8,7 +8,7 @@ services:
       POSTGRES_DB: discord_archive
     volumes:
       # Postgres 18 images keep data in /var/lib/postgresql/18/docker, so the
-      # volume mounts one level up. postgres_data (v16) is kept for rollback.
+      # volume mounts one level up.
       - postgres18_data:/var/lib/postgresql
     ports:
       - "127.0.0.1:5432:5432"  # Only accessible from localhost on server
@@ -16,21 +16,6 @@ services:
       test: ["CMD-SHELL", "pg_isready -U discord -d discord_archive"]
       interval: 5s
       timeout: 5s
-      retries: 10
-
-  redis:
-    # Valkey (BSD-licensed Redis fork). Service name stays `redis` so REDIS_URL
-    # is unchanged. Valkey cannot read Redis 7.4 RDB files, so it uses a new volume.
-    image: valkey/valkey:8-alpine
-    restart: unless-stopped
-    volumes:
-      - valkey_data:/data
-    ports:
-      - "127.0.0.1:6379:6379"  # Only accessible from localhost on server
-    healthcheck:
-      test: ["CMD", "valkey-cli", "ping"]
-      interval: 5s
-      timeout: 3s
       retries: 10
 
   # S3-compatible object storage (Versity S3 Gateway, posix backend).
@@ -87,7 +72,6 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql://discord:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/discord_archive
-      REDIS_URL: redis://redis:6379
       MINIO_ENDPOINT: storage
       MINIO_PORT: 9000
       MINIO_USE_SSL: "false"
@@ -97,8 +81,6 @@ services:
       MINIO_BUCKET_AVATARS: avatars
     depends_on:
       postgres:
-        condition: service_healthy
-      redis:
         condition: service_healthy
       storage:
         condition: service_healthy
@@ -122,7 +104,6 @@ services:
     env_file: .env
     environment:
       DATABASE_URL: postgresql://discord:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/discord_archive
-      REDIS_URL: redis://redis:6379
       MINIO_ENDPOINT: storage
       MINIO_PORT: 9000
       MINIO_USE_SSL: "false"
@@ -147,8 +128,6 @@ services:
       - "3000"
     depends_on:
       postgres:
-        condition: service_healthy
-      redis:
         condition: service_healthy
       storage:
         condition: service_healthy
@@ -182,11 +161,6 @@ services:
 
 volumes:
   postgres18_data:
-  valkey_data:
-  # Pre-upgrade volumes (Postgres 16, Redis 7), kept for rollback.
-  postgres_data:
-  redis_data:
-  minio_data: # old MinIO data, kept until the migration is verified
   storage_data:
   caddy_data:
   caddy_config:

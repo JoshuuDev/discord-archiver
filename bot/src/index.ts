@@ -67,9 +67,7 @@ const extractCommand = new SlashCommandBuilder()
       .setRequired(false)
   );
 
-
 const commands = [extractCommand].map((c) => c.toJSON());
-
 
 // ---------- Helpers ----------
 async function registerCommands() {
@@ -258,9 +256,7 @@ async function runExtract(
 client.once(Events.ClientReady, async (c) => {
   console.log(`[bot] Logged in as ${c.user.tag}`);
 
-  // Register all commands (extract) to allowed guilds
   await registerCommands();
-
 });
 
 client.on(Events.InteractionCreate, async (interaction) => {
