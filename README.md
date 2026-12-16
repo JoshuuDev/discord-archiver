@@ -5,7 +5,7 @@ Public web reader for archived Discord messages + admin tools for extraction, TO
 ## Stack
 
 - **Bot**: TypeScript + discord.js 14
-- **Web**: Next.js 15 (App Router) + Tailwind
+- **Web**: Next.js 16 (App Router) + Tailwind
 - **DB**: PostgreSQL + Prisma
 - **Files**: Versity S3 Gateway (S3-compatible, posix backend: objects are plain files on the `storage_data` volume)
 - **Auth**: Discord OAuth for all visitors (roles + Editor Mode). Reader remains public for guests.
@@ -28,7 +28,7 @@ Public web reader for archived Discord messages + admin tools for extraction, TO
 - Optional `after` — only messages after a message ID (works with force)
 - Fetches messages in batches of 100
 - Writes to DB every 100 messages (resume-friendly)
-- Downloads attachments to MinIO (logs warning if >50 MB, still keeps them)
+- Downloads attachments to object storage (logs warning if >50 MB, still keeps them)
 - Saves reactions with **who reacted** (per emoji + user) in `MessageReaction` and in `raw.reactions[].users`
 - Live progress embed on the reply message (created / updated counts)
 - Handles thousands of messages without loading everything into memory
@@ -56,10 +56,6 @@ Public web reader for archived Discord messages + admin tools for extraction, TO
 - If no chapters exist yet, the sidebar falls back to a flat list of all sections.
 
 One message belongs to exactly one section. Archive is static (manual re-extract when needed; then use Section Editor → Refresh).
-
-## Hosting Notes
-
-200k messages + ~20 concurrent users is very light. A single small VM (2 vCPU / 4–8 GB, arm64 or x86) is more than enough. Postgres + Next.js + MinIO will sit almost idle. No expected performance problems.
 
 ## Production Deployment (Caddy + HTTPS)
 
@@ -105,8 +101,7 @@ These are operator steps on DNS / cloud / Discord (not done by Compose alone):
    docker compose logs caddy   # confirm certificate issuance
    ```
 4. **Discord Developer Portal** → OAuth2 → Redirects → add  
-   `https://<domain>.com/archive/api/auth/callback/discord`  
-   (remove old `http://IP/...` redirects after cutover).
+   `https://<domain>.com/archive/api/auth/callback/discord`.
 5. **Smoke-test**
    ```bash
    curl -I https://<domain>.com/          # → redirect to /archive/
@@ -156,19 +151,10 @@ Local lab (HTTP, no certs): keep `SITE_ADDRESS=localhost`,
    npx prisma migrate deploy --schema=./shared/prisma/schema.prisma
    ```
 
-   After schema changes that add Prisma fields (e.g. `Attachment.discordId`), also **rebuild** bot/web so `prisma generate` runs in the image:
+   After schema changes, also **rebuild** bot/web so `prisma generate` runs in the image:
    ```bash
    docker compose up -d --build bot web
    ```
-   If extract still says “Unknown field `discordId`”, an old volume may be shadowing `node_modules`. Remove only those volumes (not Postgres data):
-   ```bash
-   docker compose stop bot web
-   docker volume rm discord-archiver_bot_node_modules discord-archiver_web_node_modules 2>/dev/null || true
-   # volume names may be prefixed with the compose project name — check: docker volume ls | grep node_modules
-   docker compose up -d --build bot web
-   docker compose exec web npx prisma migrate deploy --schema=./shared/prisma/schema.prisma
-   ```
-
 4. Invite the bot to your test server with **Read Message History**, **View Channel**, **Send Messages**, **Embed Links**.
 
 5. In Discord: `/extract` in a channel (guild Server Admin **or** listed in `ADMIN_USER_IDS` / `ADMIN_ROLE_IDS`).
@@ -181,30 +167,6 @@ Local lab (HTTP, no certs): keep `SITE_ADDRESS=localhost`,
    Root **http://localhost/** redirects to `/archive/`.  
    (Bare `cd web && npm run dev` serves at `http://localhost:3000/archive` without MinIO path proxy.)
 
-## Test site (host dev server — no containers)
-
-Iterate on the web app without touching the Docker stack: `next dev` on the host, pointed at the **production DB and bot API** (Turbopack hot reload, no rebuilds, no container churn). This is the sanctioned workflow on this host — there is deliberately no second Docker stack (hardcoded published ports collide, one Discord token can't run two sessions, and a fresh DB is empty).
-
-From the repo root:
-
-```bash
-cd web
-export NVM_DIR="$HOME/.nvm"; . "$NVM_DIR/nvm.sh" >/dev/null; nvm use 24 >/dev/null
-set -a; source ../.env; set +a
-export DATABASE_URL="postgresql://discord:${POSTGRES_PASSWORD}@127.0.0.1:5432/discord_archive"
-export NEXTAUTH_URL="http://localhost:3000/archive"
-npm run dev -- -H 127.0.0.1 -p 3000
-```
-
-Open http://127.0.0.1:3000/archive. Notes:
-
-- **Bind localhost** (`-H 127.0.0.1`) — this server is internet-facing; never expose the dev server.
-- **`NEXTAUTH_URL`** must match the dev origin or Discord OAuth redirects break.
-- **Dev sign-in** needs `http://localhost:3000/archive/api/auth/callback/discord` registered in the Discord app's OAuth2 redirects (one-time addition alongside the prod URL).
-- **It reads AND writes the production database** — not sandboxed. Edits land in prod.
-- Sanity check: `/archive` → 200, `/archive/admin` → 307 (sign-in).
-- Same recipe, agent-facing: `web/AGENTS.md` → "Test site" section.
-
 ## Project Layout
 
 ```
@@ -216,7 +178,7 @@ Open http://127.0.0.1:3000/archive. Notes:
 ├── bot/
 │   ├── src/
 │   │   ├── index.ts              # bot entry + /extract command
-│   │   ├── extract.ts            # efficient batch extraction + MinIO
+│   │   ├── extract.ts            # batch extraction + object storage
 │   │   ├── config.ts
 │   │   ├── db.ts
 │   │   └── storage.ts
@@ -230,45 +192,6 @@ Open http://127.0.0.1:3000/archive. Notes:
     ├── Dockerfile
     └── package.json
 ```
-
-## Status
-
-**Done**
-- Extraction bot with progress + attachment storage
-- Public Discord-style reader with sections and chapter dropdown
-- TOC paste → create sections + assign message ranges (by timestamp / snowflake; multi-guild)
-- Section Editor (rename / reorder / delete / refresh assignments after extract)
-- Chapter Editor (CRUD + exclusive section membership, guild-filtered picker)
-- Combine Channels (time-window merge into origin section)
-- User Overrides (global + per-section nickname, custom avatar upload to MinIO)
-- Extraction job list
-- Docker Compose setup
-- Caddy reverse proxy with path routing (`/archive`, `/files`) and HTTPS readiness
-
-**Still nice-to-have**
-- Bot command to read a TOC channel automatically
-- Reactions / components / polls UI
-- Resource limits, private MinIO + signed URLs, optional `www` → apex redirect
-- Use `/extract force:true` to backfill forwards, interaction metadata, emoji cache, attachment content hashes, and reaction users without losing section assignments
-
-### Maintenance
-- Deduplicate legacy double image attachments (dry-run by default):
-  ```bash
-  cd web && npm run dedupe:attachments
-  # apply: npm run dedupe:attachments -- --apply
-  # one section: npm run dedupe:attachments -- --section <sectionId> --apply
-  ```
-- Markdown unit tests: `cd web && npm run test:markdown`
-
-## Security Notes
-
-- Reader is public by design; `/files/*` serves single objects anonymously (GET/HEAD, `s3:GetObject` only via `storage/policies/`). Bucket listing is denied, so object keys cannot be enumerated.
-- Only Caddy should be internet-facing for HTTP(S). Keep Postgres, the object storage API, and Next.js off public ports.
-- Web `/archive/admin` requires Administrator (env `ADMIN_USER_IDS` forces Administrator on sign-in).
-- Editor Mode requires Trusted or higher. Overlay edits never mutate archive message rows.
-- `/extract` is allowed for guild Server Administrators **or** `ADMIN_USER_IDS` / `ADMIN_ROLE_IDS` (enforced by the bot, not Discord defaults).
-- Bot should only be invited to the specific servers you control.
-- Keep `.env` out of git.
 
 ## License
 
