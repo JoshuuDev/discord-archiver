@@ -15,21 +15,21 @@
     "prisma:deploy": "prisma migrate deploy --schema=../shared/prisma/schema.prisma"
   },
   "dependencies": {
-    "@aws-sdk/client-s3": "^3.1180.0",
+    "@aws-sdk/client-s3": "^3.1198.0",
     "@prisma/adapter-pg": "^7.10.1",
     "@prisma/client": "^7.10.1",
-    "discord.js": "^14.28.1",
+    "discord.js": "^14.29.0",
     "dotenv": "^17.4.2",
     "sharp": "^0.35.6",
-    "undici": "^8.14.0",
+    "undici": "^8.14.1",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@oxlint/plugins": "^1.95.0",
+    "@oxlint/plugins": "^1.100.0",
     "@types/node": "^24",
-    "oxlint": "^1.95.0",
+    "oxlint": "^1.100.0",
     "prisma": "^7.10.1",
-    "tsx": "^4.23.15",
-    "typescript": "^7.0.2"
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2"
   }
 }
